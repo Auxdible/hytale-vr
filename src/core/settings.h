@@ -26,6 +26,9 @@ struct Settings {
     float hud_width = 1.9f;         // meters
     float world_scale = 1.0f;       // Hytale blocks per meter of head movement
     float render_scale = 1.0f;      // Hytale draws at this many times the window's size while in VR (1 = off)
+    // Instead, as many times as makes it as tall as each eye's image in the
+    // headset, so the picture isn't stretched up and down (and blurry).
+    bool sharpness_auto = true;
     int turn_mode = 0;              // 0 snap, 1 smooth
     float snap_degrees = 30.0f;
     float smooth_speed = 120.0f;    // degrees per second at full stick

@@ -60,6 +60,15 @@
 - Uninstall.bat puts back Hytale's own view bobbing, camera shake, sprint zoom
   and field of view settings from before VR, for each one still at its VR
   value.
+- Sharper picture: Hytale now draws as tall as each eye's image in the
+  headset. At the window's own size (1920x1080) every pixel was stretched
+  about twice as tall as wide in a Quest 2. "Sharpness to match the headset"
+  (World tab, on by default) sets it; untick it to use the slider.
+- Particles from a held item (a torch's embers, an item's glow) follow the
+  item into your hand instead of hanging in front of your face.
+- No more hitch every 5 seconds: leftover diagnostic logging read Hytale's
+  buffers back from the GPU. It's now off unless the
+  `HYTALEVR_LOG_FIRST_PERSON` environment variable is set.
 
 ## 2.3.2
 

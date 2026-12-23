@@ -286,7 +286,8 @@ void tab_world(Settings& s) {
     changed |= slider("HUD distance", &s.hud_distance, 0.6f, 5.0f, "%.1f m");
     changed |= slider("HUD width", &s.hud_width, 0.6f, 6.0f, "%.1f m");
     changed |= slider("World scale", &s.world_scale, 0.25f, 4.0f, "%.2fx");
-    changed |= slider("Sharpness", &s.render_scale, 1.0f, 2.5f, "%.2fx window");
+    changed |= ImGui::Checkbox("Sharpness to match the headset", &s.sharpness_auto);
+    if (!s.sharpness_auto) changed |= slider("Sharpness", &s.render_scale, 1.0f, 2.5f, "%.2fx window");
     hint(app::render_status().c_str());
     ImGui::Spacing();
     ImGui::TextUnformatted("Hands");

@@ -19,6 +19,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hud_width", s.hud_width);
     visit("world_scale", s.world_scale);
     visit("sharpness", s.render_scale);
+    visit("sharpness_auto", s.sharpness_auto);
     visit("show_arms", s.show_arms);
     visit("hytale_hand", s.hytale_hand);
     visit("held_item_size", s.item_size);  // "item_scale" was for the item without a hand to hold it
