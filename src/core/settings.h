@@ -9,7 +9,7 @@ namespace hvr {
 namespace scancode {
 constexpr int A = 4, D = 7, E = 8, F = 9, Q = 20, R = 21, S = 22, W = 26;
 constexpr int Escape = 41, Tab = 43, Space = 44;
-constexpr int F1 = 58, F6 = 63, F12 = 69;
+constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104;
 constexpr int LCtrl = 224, LShift = 225;
 }  // namespace scancode
 
@@ -90,18 +90,22 @@ struct Settings {
     int key_left = scancode::A;
     int key_right = scancode::D;
     // Hytale's ability, rotate and pick keys (its defaults). Ability 4 has no
-    // keyboard key in Hytale until you give it one in Hytale's controls; set
-    // the same key here (0 = none).
+    // keyboard key in Hytale, so the mod gives it F13 (a key no keyboard
+    // presses by accident) in Hytale's settings; a key you bound in Hytale's
+    // controls is used instead (0 = none).
     int key_ability1 = scancode::Q;
     int key_ability2 = scancode::E;
     int key_ability3 = scancode::R;
-    int key_ability4 = 0;
+    int key_ability4 = scancode::F13;
     int key_rotate_block = scancode::R;
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.
     bool swing_releases_charge = true;
     // Raising your other hand in front of you with a shield there blocks.
     bool raise_shield = true;
+    // Pointing a crossbow at the floor for a moment reloads it (Ability 4),
+    // the way a real one is cocked with its front on the ground.
+    bool crossbow_floor_reload = true;
 
     // Menu
     int menu_key = scancode::F6;

@@ -259,6 +259,33 @@ void test_item_shape() {
     }
 }
 
+void test_ability4_binding() {
+    using namespace hvr;
+    {
+        std::string json = "{\"InputActions\": {\"ToggleVoiceChat\": {\"Name\": \"ToggleVoiceChat\", \"Id\": 50, "
+                           "\"Bindings\": [{\"SourceType\": 0, \"Scancode\": 15}]}}, \"X\": 1}";
+        check(ability4_key(json) == 0, "no ability 4 key yet");
+        check(bind_ability4(json, 104) == 104, "ability 4 gets F13");
+        check(ability4_key(json) == 104, "and reads back");
+        check(json.find("\"Id\": 15") != std::string::npos && json.find("ToggleVoiceChat") != std::string::npos,
+              "keeps the other bindings");
+        const std::string once = json;
+        check(bind_ability4(json, 104) == 104 && json == once, "binding again changes nothing");
+    }
+    {
+        std::string json = "{\"InputActions\": {\"Ability4ItemAction\": {\"Name\": \"Ability4ItemAction\", \"Id\": 15, "
+                           "\"Bindings\": [{\"SourceType\": 1, \"Scancode\": 3}, {\"SourceType\": 0, \"Scancode\": 10}]}}}";
+        check(bind_ability4(json, 104) == 10, "a key the player chose is kept");
+    }
+    {
+        std::string json = "{\"InputActions\": {}}";
+        check(bind_ability4(json, 104) == 104 && json.find("{}") == std::string::npos && json.back() == '}',
+              "binds into an empty list");
+        std::string bare = "{\"A\": 1}";
+        check(bind_ability4(bare, 104) == 104 && bare.find("\"InputActions\": {") == 1, "adds the list when missing");
+    }
+}
+
 void test_held_moves() {
     using namespace hvr;
     {
@@ -333,6 +360,7 @@ void test_held_moves() {
 
 int main() {
     test_held_moves();
+    test_ability4_binding();
     test_stereo_math();
     test_screen_placement_and_hits();
     test_rigid_inverse();

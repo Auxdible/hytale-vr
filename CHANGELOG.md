@@ -7,7 +7,11 @@
   Right grip with the right stick's click picks a block, and with a push of
   the right stick left or right rotates the block you're placing. A tap of
   the right grip still interacts; it now goes on release (or once held a
-  moment) so it doesn't fire along with an ability.
+  moment) so it doesn't fire along with an ability. Hytale has no keyboard
+  key for Ability 4, so it's bound to F13 in Hytale's settings (from
+  Hytale's next start), unless you bound it yourself.
+- Point a crossbow at the floor for a moment to reload it, as a real one is
+  cocked with its front on the ground.
 - Charged moves come from your arm: hold the trigger to charge, then swing
   or throw to let it go. Swords thrust, daggers lunge, longswords, axes and
   claws do their charged swings, spears, bombs, kunai, darts and throwing

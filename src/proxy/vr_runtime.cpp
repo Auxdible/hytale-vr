@@ -905,6 +905,29 @@ void controls(const FrameContext& context, float dt) {
     // Ability, rotate and pick presses are held a few frames so Hytale sees them.
     static int ability_frames[4] = {}, rotate_frames = 0, pick_frames = 0;
     if (chord.ability >= 0) ability_frames[chord.ability] = 4;
+    // A crossbow pointed at the floor for a moment reloads (Ability 4), as a
+    // real one is cocked with its front on the ground.
+    {
+        static float down_for = 0;
+        static bool reload_armed = true;
+        const HandView& bow = g_view.hands[item_hand(s)];
+        const bool trigger = s.left_handed ? left_trigger.down : right_trigger.down;
+        if (s.crossbow_floor_reload && play && !pointer_mode && g_world_frame && g_held_kind == "crossbow" &&
+            bow.valid && !trigger) {
+            const float y = normalize(transform_direction(bow.pose, {0, 0, -1})).y;
+            down_for = y < -0.94f ? down_for + dt : 0;
+            if (y > -0.7f) reload_armed = true;
+            if (reload_armed && down_for > 0.4f) {
+                reload_armed = false;
+                ability_frames[3] = 4;
+                if (g_actions.haptic[item_hand(s)])
+                    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[item_hand(s)], 0, 0.15f, 60.0f, 0.7f,
+                                                                ::vr::k_ulInvalidInputValueHandle);
+            }
+        } else {
+            down_for = 0;
+        }
+    }
     if (chord.rotate_block) rotate_frames = 4;
     if (chord.pick_block) pick_frames = 4;
     {

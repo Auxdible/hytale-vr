@@ -78,6 +78,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_rotate_block", s.key_rotate_block);
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
+    visit("crossbow_floor_reload", s.crossbow_floor_reload);
     visit("menu_key", s.menu_key);
     visit("menu_scale", s.menu_scale);
 }
