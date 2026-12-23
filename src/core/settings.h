@@ -106,6 +106,8 @@ struct Settings {
     // Pointing a crossbow at the floor for a moment reloads it (Ability 4),
     // the way a real one is cocked with its front on the ground.
     bool crossbow_floor_reload = true;
+    // A spyglass raised to your eye zooms by this much (1 = off), as Hytale's zoom does.
+    float spyglass_zoom = 4.0f;
 
     // Menu
     int menu_key = scancode::F6;

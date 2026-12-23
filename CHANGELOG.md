@@ -10,6 +10,9 @@
   moment) so it doesn't fire along with an ability. Hytale has no keyboard
   key for Ability 4, so it's bound to F13 in Hytale's settings (from
   Hytale's next start), unless you bound it yourself.
+- Raise a spyglass to your eye to look through it: the view zooms (4x by
+  default, set in the VR menu) inside a round lens, and Hytale's own
+  spyglass use, which reveals map markers, is held while it's there.
 - Point a crossbow at the floor for a moment to reload it, as a real one is
   cocked with its front on the ground.
 - Charged moves come from your arm: hold the trigger to charge, then swing

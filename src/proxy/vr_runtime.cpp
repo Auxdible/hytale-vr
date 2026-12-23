@@ -253,6 +253,8 @@ uint64_t g_aim_at = 0, g_aim_asked = 0;
 std::string g_held_kind = "none";
 // What your character is doing, from the plugin along with the held kind.
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
+float g_scope = 0;  // 0..1: how far a spyglass is up to your eye (eased)
+float g_zoom = 1;   // how far that zooms the view now (1 = not at all)
 // From the plugin: where Hytale's camera should look (its own axes) to hit
 // the middle of what the hand's ray reaches.
 Vec3 g_aim_look;
@@ -793,6 +795,18 @@ void controls(const FrameContext& context, float dt) {
         const Vec3 mouth = transform_point(g_hmd, {0, -0.09f, -0.06f});
         eating = length(position_of(g_view.hands[holder].pose * translation(kPalm)) - mouth) < 0.16f;
     }
+    // A spyglass raised to your eye: the view zooms through a round lens,
+    // and Hytale's own spyglass use (which reveals map markers) is held.
+    bool scoping = false;
+    if (in_world && g_held_kind == "spyglass" && g_view.hands[holder].valid && g_hmd_valid && s.spyglass_zoom > 1.01f) {
+        const Vec3 local =
+            transform_point(inverse_rigid(g_hmd), position_of(g_view.hands[holder].pose * translation(kPalm)));
+        // Within a hand's width of the eye, in front of the face.
+        scoping = length(Vec3{local.x, local.y + 0.03f, local.z + 0.06f}) < (g_scope > 0.5f ? 0.17f : 0.13f);
+    }
+    g_scope += ((scoping ? 1.0f : 0.0f) - g_scope) * std::fmin(1.0f, 10.0f * dt);
+    if (g_scope < 0.01f) g_scope = 0;
+    g_zoom = 1 + (s.spyglass_zoom - 1) * g_scope;
     // A shield raised in front of you blocks: your other hand with a shield
     // in the off-hand slot, or the item hand holding one. Hytale's guard is
     // its use button, held while the shield is up.
@@ -816,7 +830,7 @@ void controls(const FrameContext& context, float dt) {
     Vec3 origin, direction;
     // Not with a glider, whose use opens it above your head.
     const bool act = s.aim_actions_by_hand && in_world && (primary || use) && !eating && g_hmd_valid &&
-                     g_held_kind != "glider" && action_ray(s, drawing, origin, direction);
+                     g_held_kind != "glider" && g_held_kind != "spyglass" && action_ray(s, drawing, origin, direction);
     if (act) {
         const bool fresh = g_plugin_connected && g_aim_distance > 0 && GetTickCount64() - g_aim_at < 500;
         // A weapon swing's click turns to the mob its blade passed through.
@@ -851,7 +865,7 @@ void controls(const FrameContext& context, float dt) {
         if (g_taps.use > 0) --g_taps.use;
     }
     input::mouse_button(1, primary && through);
-    input::mouse_button(3, (use && through) || eating || blocking);
+    input::mouse_button(3, (use && through) || eating || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
         const Pressed* triggers[2] = {&left_trigger, &right_trigger};
@@ -1102,7 +1116,11 @@ Mat4 eye_view(int eye) {
 }
 
 Mat4 eye_projection_near(int eye) {
-    return from_rows44(::vr::VRSystem()->GetProjectionMatrix(eye == 0 ? ::vr::Eye_Left : ::vr::Eye_Right, 0.05f, 200.0f).m);
+    Mat4 p = from_rows44(::vr::VRSystem()->GetProjectionMatrix(eye == 0 ? ::vr::Eye_Left : ::vr::Eye_Right, 0.05f, 200.0f).m);
+    // Zoom narrows each eye's view about its own middle.
+    if (g_zoom > 1.001f)
+        for (int c = 0; c < 4; ++c) p.at(0, c) *= g_zoom, p.at(1, c) *= g_zoom;
+    return p;
 }
 
 void submit(int eye, GLuint texture) {
@@ -1430,11 +1448,12 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.lift = g_crouch.lift;
     // An open glider is held above your head by both arms, as Hytale draws
     // it in first person, not in one controller's hand.
-    setup.show_arms = s.show_arms || g_gliding;
+    setup.show_arms = (s.show_arms || g_gliding) && g_scope < 0.5f;
     // Hytale's hand and item go on the attack hand: from the controller's tip
     // back to the palm, tipped forward by item_tilt.
     const int grip_hand = item_hand(s);
-    setup.hytale_hand = s.hytale_hand && !g_gliding;
+    // A spyglass at your eye isn't drawn over the view through it.
+    setup.hytale_hand = s.hytale_hand && !g_gliding && g_scope < 0.5f;
     setup.item_size = s.item_size;
     setup.item_hand = grip_hand;
     setup.held = g_held_kind == "bow"     ? stereo::EyeSetup::Held::Bow
@@ -1553,6 +1572,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         const float target = settings.vignette * g_motion;
         g_vignette += (target - g_vignette) * std::fmin(1.0f, (target > g_vignette ? 6.0f : 3.0f) * g_frame_dt);
         g_view.vignette = g_vignette * 0.85f;
+        g_view.scope = g_scope;
         // The hands follow how bright the world is, so they don't glow at night.
         const float brightness = g_scene.measure_brightness(world.eye_fbo[0], world.width, world.height);
         if (brightness >= 0) {

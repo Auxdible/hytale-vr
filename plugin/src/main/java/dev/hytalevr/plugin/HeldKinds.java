@@ -11,7 +11,8 @@ import java.util.Locale;
  * held attack is let go), staff (cast by holding), throw (bombs, kunai, darts
  * and throwing arrows), shield, glider, farm (hoes, sickles, shears and
  * watering cans: Hytale's own click does their work), weapon, tool, food,
- * drill (runs while the trigger is held, not swung), block, item or none.
+ * drill (runs while the trigger is held, not swung), spyglass (raised to the eye to
+ * look through), block, item or none.
  */
 final class HeldKinds {
     private HeldKinds() {}
@@ -37,6 +38,7 @@ final class HeldKinds {
         if (isFarming(name) || isFarming(anim)) return "farm";
         // A drill runs while its trigger is held; a swing would be one plain hit.
         if (name.startsWith("tool_drill") || anim.equals("drill")) return "drill";
+        if (name.startsWith("tool_spyglass") || name.contains("spyglass")) return "spyglass";
         // The map is a tool by name only: it's opened, not swung.
         if (name.equals("tool_map")) return "item";
         if (weapon) return "weapon";

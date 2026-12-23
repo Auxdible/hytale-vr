@@ -79,6 +79,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
+    visit("spyglass_zoom", s.spyglass_zoom);
     visit("menu_key", s.menu_key);
     visit("menu_scale", s.menu_scale);
 }
@@ -149,6 +150,7 @@ void clamp(Settings& s) {
     s.look_speed = std::clamp(s.look_speed, 100.0f, 4000.0f);
     s.deadzone = std::clamp(s.deadzone, 0.0f, 0.6f);
     s.menu_scale = std::clamp(s.menu_scale, 0.6f, 2.0f);
+    s.spyglass_zoom = std::clamp(s.spyglass_zoom, 1.0f, 8.0f);
     s.key_jump = clamp_key(s.key_jump, defaults.key_jump);
     s.key_sprint = clamp_key(s.key_sprint, defaults.key_sprint);
     s.key_crouch = clamp_key(s.key_crouch, defaults.key_crouch);

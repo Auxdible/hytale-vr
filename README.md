@@ -73,6 +73,7 @@ puts it back.
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
 | Point a crossbow at the floor for a moment | Reload it (Ability 4) |
+| Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |
 

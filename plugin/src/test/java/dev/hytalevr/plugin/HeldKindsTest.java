@@ -52,6 +52,7 @@ class HeldKindsTest {
         assertEquals("farm", kind("Farming_Collar", "Item", false, true));
         assertEquals("drill", kind("Tool_Drill_Scrap", "Drill", false, true));
         assertEquals("item", kind("Tool_Map", "Block", false, true));
+        assertEquals("spyglass", kind("Tool_Spyglass", "Item", false, false));
         assertEquals("tool", kind("Tool_Pickaxe_Wood", "Pickaxe", false, true));
         assertEquals("tool", kind("Tool_Shovel_Thorium", "Shovel", false, true));
     }
