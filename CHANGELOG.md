@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Swings with an empty hand or a tool hit what your hand points at again.
+  Since the last build they went up the held item's axis, out of the top of
+  your fist, so they missed what was in front of you (a plant, say).
+- A weapon swing still clicks with a server plugin older than this build:
+  if the plugin doesn't answer within a moment, Hytale's own click happens.
+
+## Unreleased
+
 - Sharper picture: Hytale now draws as tall as each eye's image in the
   headset. At the window's own size (1920x1080) every pixel was stretched
   about twice as tall as wide in a Quest 2. "Sharpness to match the headset"
