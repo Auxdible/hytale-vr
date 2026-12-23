@@ -21,13 +21,13 @@ struct Settings {
     // World view: Hytale's own 3D, drawn once per eye
     bool world_view = true;
     bool room_walk = false;         // walking in your room walks your character
-    bool no_occlusion = true;       // turn off Hytale's occlusion culling in 3D (stops pop-in)
+    bool no_occlusion = false;      // turn off Hytale's occlusion culling in 3D (stops pop-in, but draws far more)
     float hud_distance = 1.6f;      // meters
     float hud_width = 1.9f;         // meters
     float world_scale = 1.0f;       // Hytale blocks per meter of head movement
     float render_scale = 1.0f;      // Hytale draws at this many times the window's size while in VR (1 = off)
-    // Instead, as many times as makes it as tall as each eye's image in the
-    // headset, so the picture isn't stretched up and down (and blurry).
+    // Instead, as many times as gives it as many pixels as each eye's image in
+    // the headset, so the picture is sharp without drawing more than it shows.
     bool sharpness_auto = true;
     int turn_mode = 0;              // 0 snap, 1 smooth
     float snap_degrees = 30.0f;

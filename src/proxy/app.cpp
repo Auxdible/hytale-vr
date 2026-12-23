@@ -58,14 +58,14 @@ void apply_sharpness(float scale, int pixels_w, int pixels_h) {
 }
 
 // The Sharpness setting: the slider, or by default as many times the window
-// as makes Hytale's picture as tall as each eye's image in the headset. The
-// window is wide (16:9) and the eyes nearly square, so at the window's own
-// size every Hytale pixel was stretched about twice as tall as wide.
-float sharpness_setting(int pixels_h) {
+// as gives Hytale's picture as many pixels as each eye's image in the headset.
+// Matching its height instead would nearly double that, since the window is
+// wide (16:9) and the eyes nearly square, and most of the extra is thrown away.
+float sharpness_setting(int pixels_w, int pixels_h) {
     if (!g_settings.sharpness_auto) return g_settings.render_scale;
-    const int eye_h = session::eye_height();
-    if (eye_h <= 0 || pixels_h <= 0) return 1.0f;
-    const float fit = static_cast<float>(eye_h) / static_cast<float>(pixels_h);
+    const float eye = static_cast<float>(session::eye_pixels());
+    if (eye <= 0 || pixels_w <= 0 || pixels_h <= 0) return 1.0f;
+    const float fit = std::sqrt(eye / (static_cast<float>(pixels_w) * static_cast<float>(pixels_h)));
     // Rounded, so a window a pixel off doesn't resize everything again.
     return std::clamp(std::round(fit * 20.0f) / 20.0f, 1.0f, 2.5f);
 }
@@ -73,7 +73,7 @@ float sharpness_setting(int pixels_h) {
 // Called after the frame is shown: picks the size for the next one.
 void update_sharpness(bool vr_active, int pixels_w, int pixels_h) {
     float want = 1.0f;
-    const float setting = sharpness_setting(pixels_h);
+    const float setting = sharpness_setting(pixels_w, pixels_h);
     if (g_sharp.gave_up && setting != g_sharp.gave_up_at && !g_dirty) g_sharp.gave_up = false;
     if (vr_active && !g_sharp.gave_up && sdl::installed()) want = setting;
     if (want < 1.05f) want = 1.0f;

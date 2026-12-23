@@ -97,6 +97,7 @@ private:
     int arm_first_[2] = {}, arm_count_[2] = {};
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
+    int light_age_ = 0;  // frames since it was copied
     int width_ = 0, height_ = 0;
     Vec3 eye_;
 };

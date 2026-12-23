@@ -52,6 +52,8 @@ PFN_glDeleteTextures real_glDeleteTextures = nullptr;
 PFN_glCap real_glEnable = nullptr;
 PFN_glCap real_glDisable = nullptr;
 PFN_glBlendFunc real_glBlendFunc = nullptr;
+using PFN_glGetIntegerv = void(APIENTRY*)(GLenum, GLint*);
+PFN_glGetIntegerv real_glGetIntegerv = nullptr;
 
 // Stands in for an export the real library lacks, so a call returns 0
 // instead of jumping to nowhere.
@@ -87,10 +89,11 @@ bool load_real_library() {
     real_glEnable = reinterpret_cast<PFN_glCap>(GetProcAddress(g_real, "glEnable"));
     real_glDisable = reinterpret_cast<PFN_glCap>(GetProcAddress(g_real, "glDisable"));
     real_glBlendFunc = reinterpret_cast<PFN_glBlendFunc>(GetProcAddress(g_real, "glBlendFunc"));
+    real_glGetIntegerv = reinterpret_cast<PFN_glGetIntegerv>(GetProcAddress(g_real, "glGetIntegerv"));
     hvr::logf("Loaded %ls (%d of %d forwarded exports missing)", path, missing, kForwardedExportCount);
     return real_wglGetProcAddress && real_wglSwapBuffers && real_glClear && real_glViewport && real_glDrawArrays &&
            real_glDrawElements && real_glBindTexture && real_glDrawBuffer && real_glReadBuffer && real_glTexImage2D && real_glDeleteTextures &&
-           real_glEnable && real_glDisable && real_glBlendFunc;
+           real_glEnable && real_glDisable && real_glBlendFunc && real_glGetIntegerv;
 }
 
 }  // namespace
@@ -122,6 +125,7 @@ PROC WINAPI hvr_wglGetProcAddress(LPCSTR name) {
 
 BOOL WINAPI hvr_wglSwapBuffers(HDC dc) {
     if (hvr::internal_call()) return real_wglSwapBuffers(dc);
+    hvr::stereo::settle();
     hvr::app::before_swap(dc);
     const BOOL result = real_wglSwapBuffers(dc);
     hvr::app::after_swap();
@@ -131,6 +135,7 @@ BOOL WINAPI hvr_wglSwapBuffers(HDC dc) {
 void APIENTRY hvr_glClear(GLbitfield mask) {
     if (hvr::internal_call()) return real_glClear(mask);
     hvr::census::on_clear(mask);
+    hvr::stereo::settle();
     real_glClear(mask);
     hvr::stereo::after_clear(mask);
 }
@@ -162,6 +167,7 @@ void APIENTRY hvr_glBindTexture(GLenum target, GLuint texture) {
 // Choosing BACK while "the window" is our high-resolution buffer means its
 // color attachment instead.
 void APIENTRY hvr_glDrawBuffer(GLenum mode) {
+    if (!hvr::internal_call()) hvr::stereo::settle();
     real_glDrawBuffer(hvr::internal_call() ? mode : hvr::stereo::map_color_buffer(true, mode));
 }
 
@@ -179,6 +185,12 @@ void APIENTRY hvr_glTexImage2D(GLenum target, GLint level, GLint internal_format
 void APIENTRY hvr_glDeleteTextures(GLsizei count, const GLuint* textures) {
     real_glDeleteTextures(count, textures);
     if (!hvr::internal_call()) hvr::stereo::on_layout_change();
+}
+
+// Hytale asking what's bound should hear its own framebuffer, not our copy.
+void APIENTRY hvr_glGetIntegerv(GLenum name, GLint* values) {
+    if (name == 0x8CA6 /* DRAW_FRAMEBUFFER_BINDING */ && !hvr::internal_call()) hvr::stereo::settle();
+    real_glGetIntegerv(name, values);
 }
 
 // Tracked so stereo never has to ask the driver what's on.

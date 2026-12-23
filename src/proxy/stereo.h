@@ -24,7 +24,7 @@ struct EyeSetup {
     Mat4 eye_to_head[2];         // GetEyeToHeadTransform
     Mat4 head;                   // headset pose in Hytale's axes, relative to where the camera sits
     float world_scale = 1;       // world units per meter
-    bool no_occlusion = true;    // skip Hytale's occluder pass so nothing near the edges of the eyes gets culled
+    bool no_occlusion = false;   // skip Hytale's occluder pass, so terrain behind other terrain is drawn too
     // Where the head's neutral spot sits, horizontally, in world units. When
     // world_locked it's a fixed world position (x, z), so the view stays put
     // while the character catches up; otherwise it's an offset from the camera.
@@ -111,6 +111,7 @@ void on_bind_texture_unit(GLuint unit, GLuint texture);
 void on_bind_image_texture(GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer, GLenum access,
                            GLenum format);
 void on_bind_framebuffer(GLenum target, GLuint framebuffer);
+void on_bind_vertex_array(GLuint array);
 void on_use_program(GLuint program);
 void on_link(GLuint program);
 void on_shader_source(GLuint shader, const std::string& source);
@@ -137,7 +138,14 @@ void on_blend_func(GLenum src_rgb, GLenum dst_rgb, GLenum src_alpha, GLenum dst_
 // Draw doubling. Returns true when the draw must run a second time: call
 // draw, second(), draw again, then finish(). When it returns false nothing
 // was changed.
+//
+// To halve the switching between the eyes' targets, the driver is left on the
+// eye drawn last (right eye's framebuffer and camera block), and the next draw
+// starts there. settle() puts Hytale's own bindings back; call it before
+// anything that isn't a doubled draw uses the draw framebuffer or runs a
+// shader. It's nearly free when there's nothing to put back.
 bool draw_begin(GLenum mode, GLsizei count);
+void settle();
 // What an indexed draw reads its indices from, so a held item's mesh can be
 // read back. indexed is false for draws without indices.
 struct DrawElements {

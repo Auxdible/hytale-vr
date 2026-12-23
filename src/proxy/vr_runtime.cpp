@@ -33,7 +33,7 @@ namespace {
 std::atomic<State> g_state{State::Off};
 std::atomic<bool> g_stop_requested{false};
 std::atomic<bool> g_gl_ready{false};
-std::atomic<int> g_eye_height{0};
+std::atomic<int> g_eye_pixels{0};
 std::mutex g_text_mutex;
 std::string g_status = "VR is off";
 std::string g_headset;
@@ -1080,7 +1080,7 @@ void recenter() { g_recenter = true; }
 void force_world() { g_force_world = true; }
 bool take_menu_button() { return g_menu_button.exchange(false); }
 bool plugin_connected() { return g_plugin_connected; }
-int eye_height() { return g_gl_ready ? g_eye_height.load() : 0; }
+int eye_pixels() { return g_gl_ready ? g_eye_pixels.load() : 0; }
 
 void begin_frame(const FrameContext& context) {
     g_context = context;
@@ -1104,7 +1104,7 @@ void begin_frame(const FrameContext& context) {
             return;
         }
         logf("Eye targets %ux%u", width, height);
-        g_eye_height = static_cast<int>(height);
+        g_eye_pixels = static_cast<int>(width * height);
         g_gl_ready = true;
         QueryPerformanceCounter(&g_last_frame);
     }
@@ -1525,9 +1525,51 @@ void prepare_world(const Settings& s, bool showed_world) {
     stereo::set_eyes(setup);
 }
 
+// Where the frame's time goes, for the log line every 5 seconds: waiting for
+// SteamVR's next frame (spare time, or a GPU that's behind), our own work at
+// the end of the frame, and the GPU as SteamVR measured it.
+struct Timing {
+    int frames = 0, gpu_frames = 0;
+    double wait_ms = 0, end_ms = 0, gpu_ms = 0, interval_ms = 0;
+    int dropped = 0;
+} g_timing;
+
+double ms_between(const LARGE_INTEGER& from, const LARGE_INTEGER& to) {
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    return 1000.0 * static_cast<double>(to.QuadPart - from.QuadPart) / static_cast<double>(frequency.QuadPart);
+}
+
+void note_frame_timing(const LARGE_INTEGER& begin, const LARGE_INTEGER& wait, const LARGE_INTEGER& done) {
+    ++g_timing.frames;
+    g_timing.end_ms += ms_between(begin, wait);
+    g_timing.wait_ms += ms_between(wait, done);
+    ::vr::Compositor_FrameTiming timing{};
+    timing.m_nSize = sizeof(timing);
+    if (!::vr::VRCompositor()->GetFrameTiming(&timing, 1)) return;
+    ++g_timing.gpu_frames;
+    g_timing.gpu_ms += timing.m_flPreSubmitGpuMs;
+    g_timing.interval_ms += timing.m_flClientFrameIntervalMs;
+    g_timing.dropped += static_cast<int>(timing.m_nNumDroppedFrames);
+}
+
+std::string take_timing() {
+    const double n = g_timing.frames > 0 ? g_timing.frames : 1, g = g_timing.gpu_frames > 0 ? g_timing.gpu_frames : 1;
+    char text[256];
+    std::snprintf(text, sizeof(text),
+                  "SteamVR says %.1f ms a frame, %.1f ms of it on the GPU, %d dropped; %.1f ms waiting for SteamVR, "
+                  "%.1f ms in our end of frame",
+                  g_timing.interval_ms / g, g_timing.gpu_ms / g, g_timing.dropped, g_timing.wait_ms / n,
+                  g_timing.end_ms / n);
+    g_timing = Timing{};
+    return text;
+}
+
 }  // namespace
 
 void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
+    LARGE_INTEGER began, waiting;
+    QueryPerformanceCounter(&began);
     const stereo::FrameResult world = stereo::end_frame(pixels_w, pixels_h);
     if (g_state != State::Running || !g_gl_ready) return;
 
@@ -1544,6 +1586,8 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         if (g_world_frame) ++(drawn ? shown : held);
         const ULONGLONG now = GetTickCount64();
         if (now - last > 5000) {
+            if (last && (stereo::wanted() || shown || held))
+                logf("Timing: %s", take_timing().c_str());
             if (last && (stereo::wanted() || shown || held))
                 logf("Frames: %s; headset showed the world %d, held the last world frame %d, latched %s, mouse look %s",
                      stereo::take_frame_stats().c_str(), shown, held, g_world_latched ? "yes" : "no",
@@ -1578,10 +1622,10 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.scope = g_scope;
         // The hands follow how bright the world is, so they don't glow at night.
         const float brightness = g_scene.measure_brightness(world.eye_fbo[0], world.width, world.height);
-        if (brightness >= 0) {
-            const float target_light = std::clamp(brightness / 0.35f, 0.08f, 1.0f);
-            g_light += (target_light - g_light) * std::fmin(1.0f, 3.0f * g_frame_dt);
-        }
+        // Measured every few frames, eased toward on all of them.
+        static float target_light = 1;
+        if (brightness >= 0) target_light = std::clamp(brightness / 0.35f, 0.08f, 1.0f);
+        g_light += (target_light - g_light) * std::fmin(1.0f, 3.0f * g_frame_dt);
         g_view.light = g_light;
         // The line to what Hytale will interact with: along your gaze, as far as the plugin found.
         const uint64_t tick = GetTickCount64();
@@ -1642,6 +1686,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         shutdown_now();
         return;
     }
+    QueryPerformanceCounter(&waiting);
     ::vr::VRCompositor()->WaitGetPoses(g_poses, ::vr::k_unMaxTrackedDeviceCount, nullptr, 0);
     const ::vr::TrackedDevicePose_t& hmd = g_poses[::vr::k_unTrackedDeviceIndex_Hmd];
     g_hmd_valid = hmd.bPoseIsValid;
@@ -1650,6 +1695,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
+    note_frame_timing(began, waiting, now);
     float dt = static_cast<float>(now.QuadPart - g_last_frame.QuadPart) / static_cast<float>(frequency.QuadPart);
     g_last_frame = now;
     if (dt > 0.1f) dt = 0.1f;

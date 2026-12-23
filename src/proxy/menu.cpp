@@ -251,7 +251,8 @@ void tab_world(Settings& s) {
     hint("if you're in a world and still see the big screen");
     changed |= ImGui::Checkbox("Walk when you move in your room", &s.room_walk);
     hint("Your character steps to where your head is, so leaning and walking around work.");
-    changed |= ImGui::Checkbox("Stop pop-in (turn off Hytale's occlusion culling)", &s.no_occlusion);
+    changed |= ImGui::Checkbox("Draw hidden terrain too (slow)", &s.no_occlusion);
+    hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
     ImGui::Spacing();
     ImGui::TextUnformatted("Turning");

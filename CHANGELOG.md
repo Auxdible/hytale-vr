@@ -2,10 +2,18 @@
 
 ## Unreleased
 
-- Sharper picture: Hytale now draws as tall as each eye's image in the
-  headset. At the window's own size (1920x1080) every pixel was stretched
-  about twice as tall as wide in a Quest 2. "Sharpness to match the headset"
-  (World tab, on by default) sets it; untick it to use the slider.
+- Sharper picture: Hytale now draws as many pixels as each eye's image in the
+  headset has, instead of the window's 1920x1080. "Sharpness to match the
+  headset" (World tab, on by default) sets it; untick it to use the slider.
+- Faster 3D where there's a lot to see:
+  - Terrain hidden behind other terrain is skipped again, as Hytale does on a
+    monitor. The copy of last frame's depth that hid chunks in view stays off,
+    and leaning well away from your character draws everything. "Draw hidden
+    terrain too" (World tab, off) replaces "Stop pop-in".
+  - Drawing each thing for both eyes switches between them half as often.
+  - The brightness check that lights your hands no longer waits for the GPU.
+- The log's 5-second lines add how long frames take, on the GPU and waiting
+  for SteamVR, and how many draws are made for both eyes.
 - Particles from a held item (a torch's embers, an item's glow) follow the
   item into your hand instead of hanging in front of your face.
 - No more hitch every 5 seconds: leftover diagnostic logging read Hytale's

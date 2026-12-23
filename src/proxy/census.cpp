@@ -303,6 +303,8 @@ bool recording() { return t_render && g_capturing; }
 
 }  // namespace
 
+bool capturing() { return recording(); }
+
 void frame_boundary() {
     t_render = true;
     g_draws_last_frame = g_draws;

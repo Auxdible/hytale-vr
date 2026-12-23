@@ -348,6 +348,12 @@ float Scene::measure_brightness(GLuint fbo, int width, int height) {
     glr.glGetIntegerv(gl::PIXEL_PACK_BUFFER_BINDING, &pack);
     glr.glBindBuffer(gl::PIXEL_PACK_BUFFER, light_pbo_);
     float brightness = -1;
+    // Read a few frames after it was copied: any sooner and the GPU may not
+    // have got to it yet, and reading would wait for it.
+    if (light_pending_ && ++light_age_ < 4) {
+        glr.glBindBuffer(gl::PIXEL_PACK_BUFFER, static_cast<GLuint>(pack));
+        return brightness;
+    }
     if (light_pending_) {
         static uint8_t pixels[kSize * kSize * 4];
         glr.glGetBufferSubData(gl::PIXEL_PACK_BUFFER, 0, sizeof(pixels), pixels);
@@ -366,6 +372,7 @@ float Scene::measure_brightness(GLuint fbo, int width, int height) {
     glr.glPixelStorei(0x0D05 /* PACK_ALIGNMENT */, 4);
     glr.glReadPixels(0, 0, kSize, kSize, gl::RGBA, gl::UNSIGNED_BYTE, nullptr);
     light_pending_ = true;
+    light_age_ = 0;
     glr.glBindBuffer(gl::PIXEL_PACK_BUFFER, static_cast<GLuint>(pack));
     return brightness;
 }

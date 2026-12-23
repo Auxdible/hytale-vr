@@ -22,9 +22,8 @@ shader mods do, and adds an in-game VR menu.
   raised, in its settings file for you (the original is kept as
   `%LOCALAPPDATA%\HytaleVR\hytale_settings_before_vr.json`, and
   `Uninstall.bat` puts it back).
-- **Sharpness.** By default Hytale draws as tall as each eye's image in the
-  headset (about 2.2x a 1080p window on a Quest 2), so the picture isn't
-  stretched up and down. Untick "Sharpness to match the headset" in the World
+- **Sharpness.** By default Hytale draws as many pixels as each eye's image in
+  the headset has, for a sharp picture that isn't wasteful. Untick "Sharpness to match the headset" in the World
   tab to set it with the slider instead.
 - **Hytale on a big screen in VR** for everything else (main menu, loading), in
   a dark room with a floor.

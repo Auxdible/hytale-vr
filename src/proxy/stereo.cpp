@@ -19,6 +19,7 @@
 
 #include "../core/item_shape.h"
 #include "../core/stereo_math.h"
+#include "census.h"
 #include "log.h"
 #include "vr_scene.h"
 
@@ -65,6 +66,12 @@ struct Track {
     ImageBinding images[kImageUnits];
     UboBinding ubo[kUboIndices];
     GLuint buffers[kBufferTargetCount] = {};
+    GLint vao = -1;  // -1: not seen yet
+    // Where the driver is still on the right eye after a doubled draw instead
+    // of where Hytale left it (see settle in stereo.h).
+    bool held_fb = false;
+    int held_ubo = -1;           // uniform buffer index holding one of our eye copies
+    GLuint held_ubo_buffer = 0;  // and which one
 };
 thread_local Track t;
 
@@ -252,6 +259,24 @@ bool g_vfb_on = false;
 
 GLuint real_fb(GLuint fb) { return fb == 0 && g_vfb_on ? g_vfb.fbo() : fb; }
 
+void settle_fb() {
+    if (!t.held_fb) return;
+    t.held_fb = false;
+    glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, real_fb(t.draw_fb));
+}
+
+void settle_ubo() {
+    if (t.held_ubo < 0) return;
+    const GLuint index = static_cast<GLuint>(t.held_ubo);
+    const UboBinding& b = t.ubo[index];
+    t.held_ubo = -1;
+    if (b.size < 0)
+        glr.glBindBufferBase(gl::UNIFORM_BUFFER, index, b.buffer);
+    else
+        glr.glBindBufferRange(gl::UNIFORM_BUFFER, index, b.buffer, b.offset, b.size);
+    glr.glBindBuffer(gl::UNIFORM_BUFFER, t.buffers[buffer_slot(gl::UNIFORM_BUFFER)]);
+}
+
 // The draw in flight.
 enum class Kind { Mono, Target, Composite, Hud };
 struct Pending {
@@ -259,6 +284,7 @@ struct Pending {
     ProgramInfo* program = nullptr;
     GLint ubo_index = -1;
     EyeUbo* eye_ubo = nullptr;
+    int first = 0;  // the eye drawn first
     GLuint restore_units[kUnits];
     int restore_unit_count = 0;
     int restore_images[kImageUnits];
@@ -269,7 +295,7 @@ struct Pending {
 
 struct Stats {
     int frames = 0, wanted = 0, stale_setup = 0, failed = 0, no_targets = 0, composited = 0, stereo = 0, no_draws = 0;
-    long long draw_ticks = 0, draws = 0;
+    long long draw_ticks = 0, draws = 0, doubled = 0;
     float smoothed_max = 0;  // the most the steady view sat off Hytale's camera
 } g_stats;
 
@@ -547,6 +573,7 @@ FboInfo* classify(GLenum target, GLuint fb) {
         return info.stereo ? &info : nullptr;
     info.frame_checked = g_frame;
     info.epoch_checked = g_layout_epoch;
+    settle_fb();  // what's bound is about to be examined
     std::vector<Attachment> now;
     bool usable = read_attachments(target, now);
     int colors = 0;
@@ -857,6 +884,7 @@ EyeUbo* refresh_scene(GLuint buffer, GLintptr offset, GLsizeiptr size) {
     compute_eyes(mono);
 
     if (ubo.size != size) {
+        settle_ubo();
         if (ubo.buffer[0]) glr.glDeleteBuffers(2, ubo.buffer);
         glr.glGenBuffers(2, ubo.buffer);
         for (GLuint b : ubo.buffer) {
@@ -920,17 +948,14 @@ void sync_fp_particle_view(EyeUbo& ubo) {
 }
 
 void bind_eye_ubo(const Pending& p, int eye) {
-    glr.glBindBufferRange(gl::UNIFORM_BUFFER, static_cast<GLuint>(p.ubo_index), p.eye_ubo->buffer[eye], 0,
-                          p.eye_ubo->size);
-}
-
-void restore_ubo(const Pending& p) {
-    const UboBinding& b = t.ubo[p.ubo_index];
-    if (b.size < 0)
-        glr.glBindBufferBase(gl::UNIFORM_BUFFER, static_cast<GLuint>(p.ubo_index), b.buffer);
-    else
-        glr.glBindBufferRange(gl::UNIFORM_BUFFER, static_cast<GLuint>(p.ubo_index), b.buffer, b.offset, b.size);
+    const GLuint buffer = p.eye_ubo->buffer[eye];
+    if (t.held_ubo == p.ubo_index && t.held_ubo_buffer == buffer) return;
+    if (t.held_ubo != p.ubo_index) settle_ubo();
+    glr.glBindBufferRange(gl::UNIFORM_BUFFER, static_cast<GLuint>(p.ubo_index), buffer, 0, p.eye_ubo->size);
+    // Binding a range also moves the plain binding, which Hytale uploads through.
     glr.glBindBuffer(gl::UNIFORM_BUFFER, t.buffers[buffer_slot(gl::UNIFORM_BUFFER)]);
+    t.held_ubo = p.ubo_index;
+    t.held_ubo_buffer = buffer;
 }
 
 void fetch_mono(GLuint program, UniformPatch& patch) {
@@ -1030,7 +1055,7 @@ void remap_textures(Pending& p) {
     }
 }
 
-void restore_textures(const Pending& p) {
+void restore_textures(Pending& p) {
     for (int i = 0; i < p.restore_unit_count; ++i) {
         const int unit = static_cast<int>(p.restore_units[i]);
         glr.glActiveTexture(gl::TEXTURE0 + unit);
@@ -1044,6 +1069,7 @@ void restore_textures(const Pending& p) {
         glr.glBindImageTexture(static_cast<GLuint>(unit), image.texture, image.level, image.layered, image.layer,
                                image.access, image.format);
     }
+    p.restore_unit_count = p.restore_image_count = 0;
 }
 
 bool samples_stereo_texture() {
@@ -1111,6 +1137,7 @@ void blend_funcs(GLint out[4]) {
 
 // Clears one of our own targets, whatever masks and scissor Hytale left on.
 void clear_ours(GLuint fbo, bool color, bool depth_stencil) {
+    settle_fb();
     const bool scissor = cap_enabled(gl::SCISSOR_TEST);
     GLboolean color_mask[4];
     GLboolean depth_mask = 1;
@@ -1178,6 +1205,11 @@ bool wanted() { return g_wanted; }
 
 bool active() {
     return g_wanted && !g_failed_frame && g_setup_frame >= g_frame - 1 && on_render_thread() && targets_ready();
+}
+
+void settle() {
+    settle_fb();
+    settle_ubo();
 }
 
 GLuint hud_fbo_this_frame() { return g_composited ? g_hud.fbo() : 0; }
@@ -1348,7 +1380,10 @@ void on_bind_framebuffer(GLenum target, GLuint framebuffer) {
     // (Kept even after it's turned off, so that name never means anything else.)
     const bool ours = framebuffer != 0 && framebuffer == g_vfb.fbo();
     if (ours) framebuffer = 0;
-    if (target == gl::FRAMEBUFFER || target == gl::DRAW_FRAMEBUFFER) t.draw_fb = framebuffer;
+    if (target == gl::FRAMEBUFFER || target == gl::DRAW_FRAMEBUFFER) {
+        t.draw_fb = framebuffer;
+        t.held_fb = false;
+    }
     if (target == gl::FRAMEBUFFER || target == gl::READ_FRAMEBUFFER) t.read_fb = framebuffer;
     if (framebuffer == 0 && on_render_thread() && (g_vfb_on || ours)) glr.glBindFramebuffer(target, real_fb(0));
 }
@@ -1463,6 +1498,8 @@ void on_uniform_block_binding(GLuint program, GLuint index, GLuint binding) {
         it->second.scene_binding = static_cast<GLint>(binding);
 }
 
+void on_bind_vertex_array(GLuint array) { t.vao = static_cast<GLint>(array); }
+
 void on_bind_buffer(GLenum target, GLuint buffer) {
     const int slot = buffer_slot(target);
     if (slot >= 0) t.buffers[slot] = buffer;
@@ -1470,7 +1507,10 @@ void on_bind_buffer(GLenum target, GLuint buffer) {
 
 void on_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size) {
     on_bind_buffer(target, buffer);
-    if (target == gl::UNIFORM_BUFFER && index < kUboIndices) t.ubo[index] = {buffer, offset, size};
+    if (target == gl::UNIFORM_BUFFER && index < kUboIndices) {
+        t.ubo[index] = {buffer, offset, size};
+        if (t.held_ubo == static_cast<int>(index)) t.held_ubo = -1;
+    }
 }
 
 GLuint current_program() { return t.program; }
@@ -1593,9 +1633,20 @@ void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers) {
 
 // --- Draws ---
 
+// Whether both eyes are close enough to Hytale's camera for its occlusion
+// culling to hold for them.
+bool eyes_near_camera() {
+    constexpr float kReach = 0.35f;  // world units
+    if (!g_eye_valid) return false;
+    for (const Eye& eye : g_eye) {
+        const Mat4 at = inverse_rigid(eye.view);
+        if (length(Vec3{at.at(0, 3), at.at(1, 3), at.at(2, 3)}) > kReach) return false;
+    }
+    return true;
+}
+
 bool skip_draw(GLenum mode) {
-    if ((mode != gl::TRIANGLES && mode != gl::POINTS) || !g_setup.no_occlusion || !active() || t.draw_fb == 0 ||
-        !t.program)
+    if ((mode != gl::TRIANGLES && mode != gl::POINTS) || !active() || t.draw_fb == 0 || !t.program)
         return false;
     FboInfo& info = g_fbos[t.draw_fb];
     classify(gl::DRAW_FRAMEBUFFER, t.draw_fb);
@@ -1612,6 +1663,10 @@ bool skip_draw(GLenum mode) {
         }
         return true;
     }
+    // Occluders hide what's behind them from where Hytale's camera is. That's
+    // right for your eyes too unless you've leaned well away from it. Without
+    // them everything in view is drawn, which can be several times the draws.
+    if (!g_setup.no_occlusion && eyes_near_camera()) return false;
     // Occluders are drawn with the camera block; the depth pyramid built from
     // them afterwards isn't, and runs on the cleared depth.
     if (program_info(t.program).scene_binding < 0) return false;
@@ -1689,6 +1744,8 @@ bool draw_begin(GLenum mode, GLsizei count) {
             return false;
         }
     }
+    if (p.kind != Kind::Target) settle();
+    p.first = t.held_fb ? 1 : 0;
     if (t.program) {
         ProgramInfo& info = program_info(t.program);
         p.program = &info;
@@ -1703,19 +1760,21 @@ bool draw_begin(GLenum mode, GLsizei count) {
             if (p.eye_ubo) sync_fp_particle_view(*p.eye_ubo);
             if (p.eye_ubo) {
                 p.ubo_index = info.scene_binding;
-                bind_eye_ubo(p, 0);
+                bind_eye_ubo(p, p.first);
             }
         }
+        if (p.ubo_index < 0) settle_ubo();
         if (!g_eye_valid) {
             // No camera block seen yet this session: nothing to place the eyes with.
-            if (p.ubo_index >= 0) restore_ubo(p);
             g_pending = Pending{};
             return false;
         }
-        if (p.kind != Kind::Hud && !info.patches.empty()) set_patches(info, 0);
+        if (p.kind != Kind::Hud && !info.patches.empty()) set_patches(info, p.first);
     }
+    if (p.first == 1) remap_textures(p);
     if (p.kind == Kind::Composite) begin_composite();
     ++g_stereo_draws;
+    ++g_stats.doubled;
     return true;
 }
 
@@ -2011,8 +2070,8 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         Mat4 grip = g_setup.grip[side];
         for (int r = 0; r < 3; ++r) grip.at(r, 3) *= g_setup.world_scale;
         const float k = size * g_setup.item_size * 0.7f;
-        GLint vao = 0;
-        glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &vao);
+        if (t.vao < 0) glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &t.vao);
+        const GLint vao = t.vao;
         if (g_setup.held != g_item_shapes_held || g_item_shapes.size() > 64 || g_item_fixes_changed) {
             g_item_fixes_changed = false;
             g_item_shapes.clear();
@@ -2049,14 +2108,14 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         }
         // Remember where it's drawn, for the hands to share its depth.
         if (g_item_target.frame != g_frame) {
-            GLint fb = 0, writes = 0, func = 0;
-            glr.glGetIntegerv(gl::DRAW_FRAMEBUFFER_BINDING, &fb);
+            const GLuint fb = t.draw_fb;
+            GLint writes = 0, func = 0;
             glr.glGetIntegerv(gl::DEPTH_WRITEMASK, &writes);
             glr.glGetIntegerv(gl::DEPTH_FUNC, &func);
-            const auto info = g_fbos.find(static_cast<GLuint>(fb));
+            const auto info = g_fbos.find(fb);
             if (fb && writes && cap_enabled(gl::DEPTH_TEST) && info != g_fbos.end() && info->second.twin) {
                 g_item_target.frame = g_frame;
-                g_item_target.fbo[0] = static_cast<GLuint>(fb);
+                g_item_target.fbo[0] = fb;
                 g_item_target.fbo[1] = info->second.twin;
                 g_item_target.depth_func = func;
                 g_item_target.width = g_item_target.height = 0;
@@ -2081,8 +2140,13 @@ void draw_second() {
     Pending& p = g_pending;
     switch (p.kind) {
         case Kind::Target: {
-            FboInfo& info = g_fbos[t.draw_fb];
-            glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, info.twin);
+            if (p.first == 1) {
+                settle_fb();
+                restore_textures(p);
+                break;
+            }
+            glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, g_fbos[t.draw_fb].twin);
+            t.held_fb = true;
             remap_textures(p);
             break;
         }
@@ -2102,16 +2166,20 @@ void draw_second() {
         default:
             break;
     }
-    if (p.ubo_index >= 0) bind_eye_ubo(p, 1);
-    if (p.program && p.kind != Kind::Hud && !p.program->patches.empty()) set_patches(*p.program, 1);
+    if (p.ubo_index >= 0) bind_eye_ubo(p, 1 - p.first);
+    if (p.program && p.kind != Kind::Hud && !p.program->patches.empty()) set_patches(*p.program, 1 - p.first);
 }
 
 void draw_finish() {
     Pending& p = g_pending;
-    glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, real_fb(t.draw_fb));
+    if (p.kind != Kind::Target) {
+        glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, real_fb(t.draw_fb));
+        settle_ubo();
+    } else if (census::capturing()) {
+        settle();  // the renderer log should show Hytale's own bindings
+    }
     restore_textures(p);
     if (p.blend_changed) glr.glBlendFuncSeparate(p.blend[0], p.blend[1], p.blend[2], p.blend[3]);
-    if (p.ubo_index >= 0) restore_ubo(p);
     if (p.program && p.kind != Kind::Hud && !p.program->patches.empty()) restore_patches(*p.program);
     if (p.kind == Kind::Composite) copy_left_eye();
     if (p.kind == Kind::Hud) g_hud_since_composite = true;
@@ -2196,14 +2264,15 @@ std::string take_frame_stats() {
     const double ms = g_stats.stereo > 0 ? 1000.0 * static_cast<double>(g_stats.draw_ticks) /
                                                static_cast<double>(frequency.QuadPart) / g_stats.stereo
                                          : 0.0;
-    char text[384];
+    char text[512];
     std::snprintf(text, sizeof(text),
                   "%d frames: %d wanted 3D, %d per eye, %d composited, %d no doubled draws, %d late setup, %d camera "
-                  "failed, %d no targets; %.1f ms and %lld draws per 3D frame in our draw hooks; steady view up to "
+                  "failed, %d no targets; %.1f ms and %lld draws (%lld doubled) per 3D frame in our draw hooks; steady view up to "
                   "%.3f off the camera",
                   g_stats.frames, g_stats.wanted, g_stats.stereo, g_stats.composited, g_stats.no_draws,
                   g_stats.stale_setup, g_stats.failed, g_stats.no_targets, ms,
-                  g_stats.stereo > 0 ? g_stats.draws / g_stats.stereo : 0LL, g_stats.smoothed_max);
+                  g_stats.stereo > 0 ? g_stats.draws / g_stats.stereo : 0LL,
+                  g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL, g_stats.smoothed_max);
     g_stats = Stats{};
     return text;
 }

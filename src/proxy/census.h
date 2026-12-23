@@ -13,6 +13,7 @@ namespace hvr::census {
 void frame_boundary();
 void request_capture();
 bool capture_pending();
+bool capturing();  // this frame's calls are being written down
 std::wstring last_capture_path();
 int draws_last_frame();
 int programs_linked();
