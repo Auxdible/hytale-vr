@@ -89,6 +89,8 @@ bool held_item_slender();
 // World units from your grip to the held item's far end (a blade's tip), 0
 // when it isn't known.
 float held_item_reach();
+// And from your grip down to its handle's end.
+float held_item_tail();
 void set_item_fixes(const std::string& fixes);
 // The HUD target for the menu to draw into this frame (0 when not stereo).
 GLuint hud_fbo_this_frame();

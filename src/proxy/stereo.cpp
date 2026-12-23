@@ -1819,6 +1819,7 @@ struct ItemShape {
     int first_frame = 0;
     int id = 0;            // tells item models apart across runs, for the menu's fixes
     float tip = 0;         // item units from the grip to the far end
+    float tail = 0;        // and to the handle's end
     Mat4 hold;  // item units in, grip frame out: length along +Z, head toward +X, grip point at 0
 };
 // By vertex array, where its indices start, and how many; forgotten when
@@ -1827,6 +1828,7 @@ struct ItemShape {
 std::map<std::tuple<GLint, uintptr_t, GLsizei>, ItemShape> g_item_shapes;
 EyeSetup::Held g_item_shapes_held = EyeSetup::Held::Other;
 float g_held_reach = 0;  // world units from the grip to the held item's far end
+float g_held_tail = 0;   // and to its handle's end
 int g_held_reach_frame = -1000;
 
 float half_to_float(uint16_t h) {
@@ -2016,8 +2018,12 @@ ItemShape learn_item_shape(GLsizei count, const DrawElements& elements) {
     // Slender food (meat on a bone, a fish) is held by its end like a handle; round food sits on your hand.
     shape.slender = length >= 1.6f * std::max(measure.width, 0.5f);
     if (held == Held::Food && shape.slender) along = -0.35f * length;
-    const Vec3 grip = measure.center + u * along;
+    // On the handle's own line, not the middle of the whole item, which an
+    // axe's head pulls to one side.
+    const bool by_handle = held == Held::Other && from_mesh && !(how & 2);
+    const Vec3 grip = (by_handle ? measure.handle_center : measure.center) + u * along;
     shape.tip = length * 0.5f - along;
+    shape.tail = length * 0.5f + along;
     // Rows: item vectors onto v (x), u x v (y), u (z).
     Mat4 r;
     r.at(0, 0) = v.x, r.at(0, 1) = v.y, r.at(0, 2) = v.z;
@@ -2037,6 +2043,7 @@ ItemShape learn_item_shape(GLsizei count, const DrawElements& elements) {
 }
 
 float held_item_reach() { return g_frame - g_held_reach_frame < 30 ? g_held_reach : 0.0f; }
+float held_item_tail() { return g_frame - g_held_reach_frame < 30 ? g_held_tail : 0.0f; }
 
 bool move_first_person(GLsizei count, const DrawElements& elements) {
     g_fp_moved_location = -1;
@@ -2090,7 +2097,10 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         }
         if (side == g_setup.item_hand && it->second.id) {
             g_held_model = it->second.id, g_held_model_frame = g_frame, g_held_slender = it->second.slender;
-            if (it->second.known) g_held_reach = it->second.tip * k, g_held_reach_frame = g_frame;
+            if (it->second.known) {
+                g_held_reach = it->second.tip * k, g_held_tail = it->second.tail * k;
+                g_held_reach_frame = g_frame;
+            }
         }
         moved = grip * scale({k, k, k});
         if (it->second.known) moved = moved * it->second.hold;

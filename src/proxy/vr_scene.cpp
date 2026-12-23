@@ -434,6 +434,19 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
         draw(kCubeFirst, kCubeCount, vp,
              aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.003f, 0.003f, length}), 1, beam);
     }
+    if (scene.grip_area > 0.01f) {
+        // Faint through whatever covers it, so a wide blade can't hide it, and
+        // stronger where it's in plain view.
+        const float shown = std::clamp(scene.grip_area, 0.0f, 1.0f);
+        const float through[4] = {1.0f, 0.82f, 0.15f, 0.15f * shown};
+        const float plain[4] = {1.0f, 0.82f, 0.15f, 0.4f * shown};
+        glr.glDepthMask(0);
+        glr.glDisable(gl::DEPTH_TEST);
+        draw(kCubeFirst, kCubeCount, vp, scene.grip_area_model, 1, through);
+        glr.glEnable(gl::DEPTH_TEST);
+        draw(kCubeFirst, kCubeCount, vp, scene.grip_area_model, 1, plain);
+        glr.glDepthMask(1);
+    }
     if (scene.target && scene.hands[scene.target_hand].valid) {
         // A faint line from the hand to what you'll interact with, and a mark on it.
         const Vec3 origin = position_of(scene.hands[scene.target_hand].pose * translation(kPalm + Vec3{0, 0, -0.06f}));

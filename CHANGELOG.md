@@ -14,6 +14,16 @@
   - The brightness check that lights your hands no longer waits for the GPU.
 - The log's 5-second lines add how long frames take, on the GPU and waiting
   for SteamVR, and how many draws are made for both eyes.
+- Swings with an empty hand or a tool hit what your hand points at again.
+  Since the last build they went up the held item's axis, out of the top of
+  your fist, so they missed what was in front of you (a plant, say).
+- Two-handed holds show where to grab: bring your other hand near a weapon,
+  tool, crossbow or gun and a yellow area appears around the handle. It
+  slides along with your hand and brightens once you're close enough to hold
+  the trigger and take hold.
+- Axes and other one-sided tools are held on the handle itself, not beside it.
+- A weapon swing still clicks with a server plugin older than this build:
+  if the plugin doesn't answer within a moment, Hytale's own click happens.
 - Particles from a held item (a torch's embers, an item's glow) follow the
   item into your hand instead of hanging in front of your face.
 - No more hitch every 5 seconds: leftover diagnostic logging read Hytale's

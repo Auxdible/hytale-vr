@@ -16,6 +16,9 @@ struct ItemMeasure {
     int long_axis = 0, side_axis = 1;  // 0 x, 1 y, 2 z of the item's own axes
     float length = 0, width = 0;       // along the long and side axes
     Vec3 center;                       // middle of the item's box
+    // The same point moved sideways onto the handle's own line, which an
+    // axe's one-sided head pulls the box's middle away from.
+    Vec3 handle_center;
     Vec3 up;                           // unit, along the long axis from the handle toward the head
     Vec3 out;                          // unit, along the side axis, the way the head sticks out
     // Where a hand holds it by its handle, along up from the center: at the
@@ -140,6 +143,23 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
         side = head_b >= handle_b ? 1.0f : -1.0f;
     m.out = unit(b, side);
 
+    // The handle's line: through the middle of its end.
+    m.handle_center = center;
+    const float end_from = sign > 0 ? c[a] - half : c[a] + half - 0.15f * length;
+    const float end_to = sign > 0 ? c[a] - half + 0.15f * length : c[a] + half;
+    Vec3 end_lo{1e30f, 1e30f, 1e30f}, end_hi{-1e30f, -1e30f, -1e30f};
+    bool any_end = false;
+    for (const Vec3& p : points) {
+        if (axis(p, a) < end_from || axis(p, a) > end_to) continue;
+        any_end = true;
+        end_lo = {std::min(end_lo.x, p.x), std::min(end_lo.y, p.y), std::min(end_lo.z, p.z)};
+        end_hi = {std::max(end_hi.x, p.x), std::max(end_hi.y, p.y), std::max(end_hi.z, p.z)};
+    }
+    if (any_end) {
+        m.handle_center = (end_lo + end_hi) * 0.5f;
+        (a == 0 ? m.handle_center.x : a == 1 ? m.handle_center.y : m.handle_center.z) = c[a];
+    }
+
     // Where the handle is held, along up from the middle.
     const float origin_up = origin * sign;  // the origin, along up, from the middle
     const float handle_end = -half;
@@ -152,6 +172,24 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
     m.tip = half - m.grip;
     m.ok = true;
     return m;
+}
+
+// How long the marked place for your other hand is, meters.
+constexpr float kOffHandSpot = 0.1f;
+
+// Where on a held item your other hand can take hold, to mark it: the middle
+// of the marked place, in meters up the item from your grip (negative is
+// below it). It follows along, where your other hand is, but stays on the
+// item (tip above the grip, tail below), within reach and clear of the hand
+// already there. False when the item has no room for a second hand.
+inline bool off_hand_spot(float along, float reach, float tip, float tail, float& spot) {
+    const float half = kOffHandSpot * 0.5f, nearest = 0.1f;
+    const float above = std::min(reach, tip) - half, below = std::min(reach, tail) - half;
+    const bool can_above = above >= nearest, can_below = below >= nearest;
+    if (!can_above && !can_below) return false;
+    if (can_below && (along < 0 || !can_above)) spot = -std::clamp(-along, nearest, below);
+    else spot = std::clamp(along, nearest, above);
+    return true;
 }
 
 }  // namespace hvr

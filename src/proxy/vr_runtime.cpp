@@ -15,6 +15,7 @@
 #include <string>
 
 #include "../core/controls.h"
+#include "../core/item_shape.h"
 #include "../core/held_moves.h"
 #include "../core/stereo_math.h"
 #include "avatar.h"
@@ -271,6 +272,10 @@ Vec3 g_aim_answer_along{0, 0, -1};
 Vec3 g_swing_look;
 bool g_swing_look_valid = false;
 uint64_t g_swing_look_at = 0;
+// When a weapon swing with its blade's path went out, until the plugin
+// answers. An older plugin drops that message without a word, so the swing
+// falls back to Hytale's own click after a moment.
+uint64_t g_swing_sent_at = 0;
 // Hytale's interactions go along its camera, so while you use something the
 // camera turns to what your hand points at, and the click waits for it.
 struct HandAction {
@@ -298,6 +303,7 @@ struct Taps {
 void poll_plugin() {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
+        if (line.rfind("HIT ", 0) == 0) g_swing_sent_at = 0;
         if (line.rfind("HIT click", 0) == 0) {
             // "HIT click [x y z]": the way to the mob the blade passed through.
             g_plugin_click = true;
@@ -416,10 +422,12 @@ void send_aim(const Settings& s, bool drawing, bool urgent) {
 Mat4 g_grip_pose[2];
 bool g_grip_pose_valid[2] = {};
 
-// A swing's ray, standing space: along the held item's blade from the grip
-// when it's drawn in the hand, else where the controller points.
-bool swing_ray(int hand, Vec3& origin, Vec3& direction) {
-    if (g_grip_pose_valid[hand]) {
+// A swing's ray, standing space. along_blade: up the held item from the
+// grip, when it's drawn in the hand, for tracing a weapon's sweep. Otherwise
+// (and for an empty hand or a tool's hit on a block) where the controller
+// points: the item's own axis runs up out of your fist, not at what you hit.
+bool swing_ray(int hand, bool along_blade, Vec3& origin, Vec3& direction) {
+    if (along_blade && g_grip_pose_valid[hand]) {
         origin = position_of(g_grip_pose[hand]);
         direction = normalize(transform_direction(g_grip_pose[hand], {0, 0, 1}));
         return true;
@@ -441,7 +449,7 @@ bool send_swing(int hand, float speed, float world_scale, const HandRay* from = 
     Vec3 origin, pointing;
     Mat4 engine_view;
     Vec3 look, engine_position;
-    if (!plugin().connected() || !g_hmd_valid || !swing_ray(hand, origin, pointing) ||
+    if (!plugin().connected() || !g_hmd_valid || !swing_ray(hand, from != nullptr, origin, pointing) ||
         !stereo::engine_camera(engine_view, look, engine_position))
         return false;
     const Mat4 turn = rotation_y(g_yaw_offset);
@@ -458,7 +466,7 @@ bool send_swing(int hand, float speed, float world_scale, const HandRay* from = 
 // swing began.
 bool swing_start(int hand, float world_scale, HandRay& ray) {
     Vec3 origin, pointing;
-    if (!g_hmd_valid || !swing_ray(hand, origin, pointing)) return false;
+    if (!g_hmd_valid || !swing_ray(hand, true, origin, pointing)) return false;
     const Mat4 turn = rotation_y(g_yaw_offset);
     const Vec3 offset = transform_direction(turn, origin - g_neutral) * world_scale + stereo::view_offset();
     const Vec3 direction = transform_direction(turn, pointing);
@@ -659,6 +667,15 @@ void controls(const FrameContext& context, float dt) {
         g_plugin_click = false;
         g_swing.click_frames = 3;
     }
+    if (g_swing_sent_at && GetTickCount64() - g_swing_sent_at > 300) {
+        g_swing_sent_at = 0;
+        g_swing.click_frames = 3;
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            logf("Plugin: no answer to a swing; the server plugin may be older than this build, so swings click");
+        }
+    }
     if (s.swing_to_hit && g_world_frame && context.game_relative && !context.menu_open && swings_to_hit()) {
         const bool weapon =
             (g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff") && g_plugin_connected;
@@ -694,8 +711,10 @@ void controls(const FrameContext& context, float dt) {
                 // Sent as the swing slows, or after a quarter second at most.
                 if (speed < s.swing_speed * 0.5f || g_swing.pending_t[hand] > 0.25f) {
                     g_swing.pending[hand] = false;
-                    if (!send_swing(hand, g_swing.peak[hand], s.world_scale, &g_swing.from[hand],
-                                    stereo::held_item_reach()))
+                    if (send_swing(hand, g_swing.peak[hand], s.world_scale, &g_swing.from[hand],
+                                   stereo::held_item_reach()))
+                        g_swing_sent_at = GetTickCount64();
+                    else
                         g_swing.click_frames = 3;
                 }
             }
@@ -1233,6 +1252,7 @@ constexpr float kFirstPersonDepth = 0.55f;
 void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     const int off = 1 - main;
     g_view.hands[0].glow = g_view.hands[1].glow = 0;
+    g_view.grip_area = 0;
     const bool can = s.two_hand_grip && s.hytale_hand &&
                      (g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff" ||
                       g_held_kind == "tool" || g_held_kind == "farm" || aimed_kind()) &&
@@ -1264,6 +1284,18 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     }
     if (g_two_hands && !g_off_trigger.down) g_two_hands = false;
     g_view.hands[off].glow = g_two_hands ? 1.0f : in_reach ? 0.5f : 0.0f;
+    // As your other hand comes near, a yellow sleeve on the handle shows where
+    // it goes; it slides along with the hand and brightens within reach.
+    const float ws = std::max(s.world_scale, 0.1f);
+    const float tip = stereo::held_item_reach() / ws, tail = stereo::held_item_tail() / ws;
+    float spot = 0;
+    if (!g_two_hands && tip > 0 && off_hand_spot(along, reach, tip, tail, spot)) {
+        const float apart = length(to_other - axis * spot);
+        const float thick = 0.06f * s.item_size;
+        g_view.grip_area = in_reach ? 1.0f : 0.6f * std::clamp((0.3f - apart) / 0.15f, 0.0f, 1.0f);
+        g_view.grip_area_model =
+            g_hmd * grip * translation({0, 0, spot}) * scale({thick, thick, kOffHandSpot});
+    }
     if (!g_two_hands || length(to_other) < 0.03f) return;
     // Up the item from the lower hand through the upper one, still turned as your main hand turns it.
     const Vec3 z = normalize(to_other * g_two_hand_sign);
@@ -1665,6 +1697,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_world_frame = false;
         g_view.light = 1;
         g_view.target = false;
+        g_view.grip_area = 0;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {
             g_cinema_screen = place_screen(g_anchor_head, g_anchor_forward, settings.screen_distance, settings.screen_width,
