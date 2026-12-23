@@ -196,8 +196,23 @@ void tune_hytale(const char* when) {
     if (std::strcmp(when, "start") == 0) logf("Didn't find Hytale's settings file under %ls", base.c_str());
 }
 
+// Older versions kept settings in the HytaleVR folder inside Hytale's Client
+// folder. Copy them over once, unless the new folder already has its own.
+void move_old_settings() {
+    if (old_data_dir() == data_dir()) return;
+    ensure_dir(data_dir());
+    for (const wchar_t* name : {L"settings.ini", L"hytale_settings_before_vr.json"}) {
+        const std::wstring from = old_data_dir() + L"\\" + name;
+        const std::wstring to = data_dir() + L"\\" + name;
+        if (GetFileAttributesW(from.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        if (CopyFileW(from.c_str(), to.c_str(), TRUE)) logf("Moved %ls to %ls", from.c_str(), to.c_str());
+    }
+}
+
 void start() {
     g_started = true;
+    logf("Settings and logs: %ls", data_dir().c_str());
+    move_old_settings();
     load_settings();
     sdl::set_menu_key(g_settings.menu_key);
     logf("Menu key: scancode %d. Start in VR: %s", g_settings.menu_key, g_settings.vr_enabled ? "yes" : "no");

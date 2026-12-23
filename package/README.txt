@@ -28,5 +28,7 @@ Notes
   - Hytale VR uses the same file name as Aurora Shaders (opengl32.dll), so the
     two can't run together yet. The installer asks before setting Aurora aside,
     and Uninstall.bat puts it back.
-  - A Hytale update can remove Hytale VR. Run Install.bat again.
-  - Logs and settings are in the HytaleVR folder next to HytaleClient.exe.
+  - A Hytale update can remove Hytale VR. Run Install.bat again; your
+    settings are kept.
+  - Logs and settings are in %LOCALAPPDATA%\HytaleVR. Uninstall.bat removes
+    them and puts back Hytale's own view bobbing and camera shake settings.

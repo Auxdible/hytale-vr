@@ -1,4 +1,4 @@
-// VR settings, stored as key=value lines in HytaleVR\settings.ini.
+// VR settings, stored as key=value lines in %LOCALAPPDATA%\HytaleVR\settings.ini.
 #pragma once
 
 #include <string>

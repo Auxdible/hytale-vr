@@ -51,6 +51,15 @@
 - Clicks no longer turn to where your hand pointed up to half a second ago:
   the plugin's aim is only used while your hand still points the same way,
   and is asked for twice as often while a trigger is held.
+- Settings, item fixes, logs and the backup of Hytale's own settings now live
+  in %LOCALAPPDATA%\HytaleVR instead of inside Hytale's game folder, so a
+  Hytale update no longer wipes them. Only opengl32.dll stays next to
+  HytaleClient.exe; after an update, run Install.bat again. Installing moves
+  an older install's settings and logs over, and the game does it too if the
+  installer wasn't used.
+- Uninstall.bat puts back Hytale's own view bobbing, camera shake, sprint zoom
+  and field of view settings from before VR, for each one still at its VR
+  value.
 
 ## 2.3.2
 
