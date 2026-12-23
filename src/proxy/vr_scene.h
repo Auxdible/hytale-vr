@@ -31,6 +31,8 @@ struct SceneView {
     Mat4 hotbar_model;
     float hotbar_uv[4] = {0, 0, 1, 1};  // u, v of the bottom-left corner, then width, height
     float vignette = 0;  // 0..1: how dark the edges of the view are (comfort while moving)
+    // 0..1: looking through a spyglass: all but a round lens in the middle goes dark, and the hands are hidden.
+    float scope = 0;
     // Your character's arms on the controllers (else blocky hands), and meters per model unit.
     bool character_arms = true;
     float arm_scale = 1.0f / 32.0f;

@@ -4,10 +4,13 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.math.shape.Box;
 import com.hypixel.hytale.math.vector.Transform;
+import com.hypixel.hytale.builtin.mounts.MountedComponent;
+import com.hypixel.hytale.protocol.MovementStates;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
 import com.hypixel.hytale.server.core.asset.type.item.config.ItemTool;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
+import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.modules.entity.component.BoundingBox;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
@@ -190,14 +193,14 @@ final class SwingHandler {
     /**
      * What the hand's ray reaches and what's held: "distance kind [x y z]",
      * where the distance is to the first mob or block in reach (or "none"),
-     * the kind is weapon, tool, bow, food, block, item or none, and x y z is
+     * the kind is one of HeldKinds' kinds with any of heldState's flags, and x y z is
      * the way to look from the eye to hit it. Must run on the player's world thread.
      */
     static String aim(PlayerRef playerRef, World world, AimMessage aim) {
         final Ref<EntityStore> player = playerRef.getReference();
         if (player == null || !player.isValid()) return "none none";
         final Store<EntityStore> store = world.getEntityStore().getStore();
-        final String kind = heldKind(heldItem(player, store));
+        final String kind = heldState(player, store);
         final Transform look = TargetUtil.getLook(player, store);
         if (look == null) return "none " + kind;
         final Vector3d eye = look.getPosition();
@@ -210,7 +213,9 @@ final class SwingHandler {
         final double[] direction = mapping.apply(aim.direction());
         final double ox = eye.x + offset[0], oy = eye.y + offset[1], oz = eye.z + offset[2];
         // A bow reaches much further than a hand.
-        final boolean ranged = kind.equals("bow") || kind.equals("crossbow") || kind.equals("gun");
+        final String held = kind.split("\\+", 2)[0];
+        final boolean ranged = held.equals("bow") || held.equals("crossbow") || held.equals("gun")
+                || held.equals("throw") || held.equals("spear") || held.equals("staff");
         final double reach = ranged ? BOW_REACH : AIM_REACH;
         double best = Double.POSITIVE_INFINITY;
         double inside = Double.NaN;  // a point inside what's hit, along the ray
@@ -266,36 +271,40 @@ final class SwingHandler {
         return Math.min((entry + exit) * 0.5, entry + 0.5);
     }
 
-    /** What the VR mod needs to know about the held item to handle it. */
+    /** What the VR mod needs to know about the held item to handle it (see HeldKinds). */
     static String heldKind(ItemStack held) {
         final Item item = held != null ? held.getItem() : null;
         if (item == null) return "none";
-        final String animations = item.getPlayerAnimationsId() != null ? item.getPlayerAnimationsId() : "";
-        final String id = item.getId() != null ? item.getId() : "";
-        if (has(animations, "crossbow") || has(id, "crossbow")) return "crossbow";
-        if (isBow(animations) || isBow(id)) return "bow";
-        if (isAimed(animations) || isAimed(id)) return "gun";
-        if (item.getWeapon() != null) return "weapon";
-        if (item.getTool() != null) return "tool";
-        if (item.isConsumable()) return "food";
-        if (item.hasBlockType()) return "block";
-        return "item";
+        return HeldKinds.kindOf(item.getId(), item.getPlayerAnimationsId(), item.getWeapon() != null,
+                item.getTool() != null, item.isConsumable(), item.hasBlockType());
     }
 
-    private static boolean has(String name, String word) {
-        return name.toLowerCase(java.util.Locale.ROOT).contains(word);
-    }
-
-    /** Pointed and fired rather than drawn or swung: guns, the hookshot and the like. */
-    private static boolean isAimed(String name) {
-        for (String word : new String[] {"gun", "pistol", "rifle", "musket", "blunderbuss", "hookshot", "grapple", "flintlock"})
-            if (has(name, word)) return true;
-        return false;
-    }
-
-    private static boolean isBow(String name) {
-        final String lower = name.toLowerCase(java.util.Locale.ROOT);
-        return lower.contains("bow") && !lower.contains("bowl");
+    /**
+     * The held kind with what the player is doing: "+mounted" while riding a
+     * boat, mount or seat (the stick steers it), "+gliding" with a glider
+     * open, and "+shield" with a shield in the utility (off-hand) slot.
+     */
+    static String heldState(Ref<EntityStore> player, Store<EntityStore> store) {
+        final StringBuilder state = new StringBuilder(heldKind(heldItem(player, store)));
+        try {
+            if (store.getComponent(player, MountedComponent.getComponentType()) != null) state.append("+mounted");
+        } catch (RuntimeException | LinkageError e) {
+            // Mounts are a built-in module that may not be loaded.
+        }
+        final MovementStatesComponent movement =
+                store.getComponent(player, MovementStatesComponent.getComponentType());
+        if (movement != null && movement.getMovementStates() != null) {
+            final MovementStates states = movement.getMovementStates();
+            if (states.gliding) state.append("+gliding");
+            if ((states.mounting || states.passenger) && state.indexOf("+mounted") < 0) state.append("+mounted");
+        }
+        final InventoryComponent.Utility utility =
+                store.getComponent(player, InventoryComponent.Utility.getComponentType());
+        if (utility != null) {
+            final ItemStack offhand = utility.getActiveItem();
+            if (!ItemStack.isEmpty(offhand) && "shield".equals(heldKind(offhand))) state.append("+shield");
+        }
+        return state.toString();
     }
 
     private static ItemStack heldItem(Ref<EntityStore> player, Store<EntityStore> store) {

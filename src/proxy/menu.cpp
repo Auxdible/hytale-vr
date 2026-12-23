@@ -341,6 +341,12 @@ void tab_world(Settings& s) {
     hint("Hytale aims, breaks and places where your right controller points instead of where you look.");
     changed |= ImGui::Checkbox("Swing to hit", &s.swing_to_hit);
     if (s.swing_to_hit) changed |= slider("Swing speed", &s.swing_speed, 0.8f, 6.0f, "%.1f m/s");
+    changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
+    hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
+    changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
+    changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);
+    changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.0f, 8.0f, "%.1fx");
+    hint("Raise a spyglass to your eye to look through it.");
     if (changed) app::settings_changed();
     ImGui::Spacing();
     if (ImGui::Button("Recenter")) session::recenter();

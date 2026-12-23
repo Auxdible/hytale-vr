@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- Hytale's ability buttons: hold the right grip and press A, B, X or Y for
+  Ability 1 to 4 (weapon signature moves, rune casting, crossbow reload).
+  Right grip with the right stick's click picks a block, and with a push of
+  the right stick left or right rotates the block you're placing. A tap of
+  the right grip still interacts; it now goes on release (or once held a
+  moment) so it doesn't fire along with an ability. Hytale has no keyboard
+  key for Ability 4, so it's bound to F13 in Hytale's settings (from
+  Hytale's next start), unless you bound it yourself.
+- Raise a spyglass to your eye to look through it: the view zooms (4x by
+  default, set in the VR menu) inside a round lens, and Hytale's own
+  spyglass use, which reveals map markers, is held while it's there.
+- Point a crossbow at the floor for a moment to reload it, as a real one is
+  cocked with its front on the ground.
+- Charged moves come from your arm: hold the trigger to charge, then swing
+  or throw to let it go. Swords thrust, daggers lunge, longswords, axes and
+  claws do their charged swings, spears, bombs, kunai, darts and throwing
+  arrows are thrown, and staffs, wands and spellbooks cast. Thrown items fly
+  the way your hand threw them (an upward throw lobs a bomb further).
+- Hoes, sickles, shears, watering cans, feedbags, fertilizer and the farming
+  collar do their own work on a swing (the drill runs on the held trigger
+  and is no longer swung), and
+  a shield bashes; before, a swing was a bare-handed hit.
+- A shield raised in front of you blocks (with a shield in your off-hand
+  slot, or held).
+- On a boat or mount the stick steers what you ride as it is, instead of
+  turning it toward where you look, and room-scale walking doesn't steer it.
+- An open glider is drawn above your head as Hytale draws it, not stuck to
+  your hand, and opening it no longer turns the camera to your hand.
+- The plugin no longer takes a Rainbow Trout for a bow, a Moray Eel for a
+  gun or the map for a tool, and holds the flamethrower pointed like a gun.
+  Spears, staffs, thrown weapons, shields, gliders and farming tools are
+  told apart, and the plugin reports riding, gliding and an off-hand
+  shield. Needs the server plugin from this build.
+
 - Held items are measured from their actual model instead of where their
   parts pivot, and held where Hytale's own hand holds them, so swords and
   tools sit by the handle instead of the tip or head. Each item is measured

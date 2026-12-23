@@ -80,7 +80,10 @@ void main() {
         oColor = vec4(skin.rgb * light * uLight, 1.0);
     } else if (uMode == 7) {
         float r = length(vWorld.xy);
-        oColor = vec4(0.0, 0.0, 0.0, uColor.a * smoothstep(0.45, 1.05, r));
+        // uColor.g set: a spyglass lens of radius uColor.r with a sharp rim.
+        float inner = uColor.g > 0.5 ? uColor.r : 0.45;
+        float outer = uColor.g > 0.5 ? uColor.r + 0.05 : 1.05;
+        oColor = vec4(0.0, 0.0, 0.0, uColor.a * smoothstep(inner, outer, r));
     } else {
         float r = length(vUv - 0.5) * 2.0;
         float ring = smoothstep(1.0, 0.8, r);
@@ -511,15 +514,18 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         glr.glGetIntegerv(gl::DEPTH_FUNC, &old_func);
         glr.glDepthFunc(static_cast<GLenum>(depth->depth_func));
     }
-    draw_hands(shared ? depth->view_projection : vp, scene);
+    if (scene.scope < 0.5f) draw_hands(shared ? depth->view_projection : vp, scene);
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));
-    if (scene.vignette > 0.01f) {
+    if (scene.vignette > 0.01f || scene.scope > 0.01f) {
         // Centered on straight ahead, which isn't the middle of an off-center eye image.
         const float cx = -projection.at(0, 2), cy = -projection.at(1, 2);
         glr.glDisable(gl::DEPTH_TEST);
         glr.glEnable(gl::BLEND);
         glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-        const float color[4] = {0, 0, 0, scene.vignette};
+        // Through a spyglass the lens closes in from the edges as it's raised.
+        const bool scope = scene.scope > 0.01f;
+        const float color[4] = {scope ? 0.55f + 1.6f * (1 - scene.scope) : 0, scope ? 1.0f : 0, 0,
+                                scope ? 1.0f : scene.vignette};
         const Mat4 clip = hvr::scale({4, 4, 1});
         glr.glUniformMatrix4fv(u_mvp_, 1, gl::FALSE_, clip.m);
         const Mat4 offset = translation({-cx, -cy, 0}) * clip;
