@@ -20,7 +20,8 @@ shader mods do, and adds an in-game VR menu.
   the edges darken while the stick moves or turns you, and Hytale's own view
   bobbing, camera shake and sprint zoom are switched off, and its field of view
   raised, in its settings file for you (the original is kept as
-  `HytaleVR\hytale_settings_before_vr.json`).
+  `%LOCALAPPDATA%\HytaleVR\hytale_settings_before_vr.json`, and
+  `Uninstall.bat` puts it back).
 - **Sharpness.** By default Hytale draws as tall as each eye's image in the
   headset (about 2.2x a 1080p window on a Quest 2), so the picture isn't
   stretched up and down. Untick "Sharpness to match the headset" in the World
@@ -30,7 +31,7 @@ shader mods do, and adds an in-game VR menu.
 - **Laser pointer.** Point at the screen and pull the trigger to click.
 - **Controller play.** Move, look, jump, sprint, crouch, attack, use, inventory and hotbar.
 - **Renderer log.** One button writes how Hytale draws a frame (render targets,
-  shaders, uniform buffers, draw calls) to `HytaleVR\logs`.
+  shaders, uniform buffers, draw calls) to `%LOCALAPPDATA%\HytaleVR\logs`.
 
 ## What's next
 
@@ -43,12 +44,17 @@ shader mods do, and adds an in-game VR menu.
 ## Install
 
 1. Download `HytaleVR-windows-x64` from the latest build and extract it.
-2. Run `Install.bat`. It finds Hytale (or asks for `HytaleClient.exe`) and copies
-   `opengl32.dll` and a `HytaleVR` folder next to `HytaleClient.exe`.
+2. Run `Install.bat`. It finds Hytale (or asks for `HytaleClient.exe`), copies
+   `opengl32.dll` next to `HytaleClient.exe`, and puts everything else in
+   `%LOCALAPPDATA%\HytaleVR`.
 3. Start Hytale, press `F6`, and choose **Enter VR**.
 
-`Uninstall.bat` removes it. A Hytale update can remove the files; run
-`Install.bat` again if VR stops showing up.
+`Uninstall.bat` removes it and puts back Hytale's own view bobbing, camera
+shake, sprint zoom and field of view settings. A Hytale update replaces
+Hytale's game folder and with it `opengl32.dll`; run `Install.bat` again if VR
+stops showing up. Your VR settings are outside that folder, so they're kept.
+Installing over an older version moves its settings and logs out of the game
+folder.
 
 Aurora Shaders uses the same `opengl32.dll` file name, so the two can't run
 together yet. The installer asks before setting Aurora aside and the uninstaller
@@ -111,14 +117,16 @@ late or bobs while walking can't make it sway. The stick's push is turned into
 Hytale's camera facing before it becomes movement keys, so you walk where you
 look even while the camera catches up.
 
-Files at runtime, next to `HytaleClient.exe`:
+Files at runtime:
 
-- `opengl32.dll`, Hytale VR itself
-- `HytaleVR\settings.ini`, written by the menu
-- `HytaleVR\hytale_settings_before_vr.json`, Hytale's settings from before
-  view bobbing and camera shake were turned off
-- `HytaleVR\logs\hytalevr.log`, the session log
-- `HytaleVR\logs\renderer_*.txt` and `HytaleVR\logs\shaders\`, from the renderer log
+- `opengl32.dll` next to `HytaleClient.exe`, Hytale VR itself
+- In `%LOCALAPPDATA%\HytaleVR`, which Hytale updates don't touch:
+  - `openvr_api.dll` and the SteamVR `actions.json` and bindings
+  - `settings.ini`, written by the menu
+  - `hytale_settings_before_vr.json`, Hytale's settings from before view
+    bobbing and camera shake were turned off
+  - `logs\hytalevr.log`, the session log
+  - `logs\renderer_*.txt` and `logs\shaders\`, from the renderer log
 
 ## Building
 

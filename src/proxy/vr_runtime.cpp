@@ -118,7 +118,7 @@ std::string utf8_path(const std::wstring& path) { return narrow(path); }
 void load_actions() {
     ::vr::IVRInput* in = ::vr::VRInput();
     if (!in) return;
-    const std::string manifest = utf8_path(data_dir() + L"\\actions.json");
+    const std::string manifest = utf8_path(installed_file(L"actions.json"));
     const ::vr::EVRInputError error = in->SetActionManifestPath(manifest.c_str());
     if (error != ::vr::VRInputError_None) {
         logf("SteamVR rejected the action manifest %s (%d)", manifest.c_str(), static_cast<int>(error));
@@ -150,9 +150,9 @@ void load_actions() {
 }
 
 DWORD WINAPI start_worker(void*) {
-    const std::wstring dll = data_dir() + L"\\openvr_api.dll";
+    const std::wstring dll = installed_file(L"openvr_api.dll");
     if (!LoadLibraryExW(dll.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {
-        set_status("openvr_api.dll is missing from the HytaleVR folder. Reinstall Hytale VR.");
+        set_status("openvr_api.dll is missing. Run Install.bat again.");
         logf("Could not load %ls (%lu)", dll.c_str(), GetLastError());
         g_state = State::Failed;
         return 0;
@@ -1098,7 +1098,7 @@ void begin_frame(const FrameContext& context) {
         bool ok = g_scene.init();
         for (EyeTarget& eye : g_eyes) ok = ok && eye.resize(static_cast<int>(width), static_cast<int>(height));
         if (!ok) {
-            set_status("Couldn't set up VR rendering. See HytaleVR\\logs\\hytalevr.log.");
+            set_status("Couldn't set up VR rendering. See %LOCALAPPDATA%\\HytaleVR\\logs\\hytalevr.log.");
             shutdown_now();
             g_state = State::Failed;
             return;

@@ -11,7 +11,7 @@
 namespace hvr {
 namespace {
 
-std::wstring g_client_dir, g_data_dir, g_log_dir;
+std::wstring g_client_dir, g_data_dir, g_old_data_dir, g_log_dir;
 std::mutex g_log_mutex;
 FILE* g_log = nullptr;
 
@@ -24,13 +24,27 @@ void paths_init(void* module) {
     const auto slash = dir.find_last_of(L"\\/");
     if (slash != std::wstring::npos) dir.resize(slash);
     g_client_dir = dir;
-    g_data_dir = dir + L"\\HytaleVR";
+    g_old_data_dir = dir + L"\\HytaleVR";
+    // Kept outside Hytale's game folder, which the launcher replaces on every
+    // update. Only an environment variable read here: this runs in DllMain.
+    wchar_t local[MAX_PATH] = {};
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    g_data_dir = (n > 0 && n < MAX_PATH) ? std::wstring(local) + L"\\HytaleVR" : g_old_data_dir;
     g_log_dir = g_data_dir + L"\\logs";
 }
 
 const std::wstring& client_dir() { return g_client_dir; }
 const std::wstring& data_dir() { return g_data_dir; }
 const std::wstring& log_dir() { return g_log_dir; }
+const std::wstring& old_data_dir() { return g_old_data_dir; }
+
+std::wstring installed_file(const wchar_t* name) {
+    const std::wstring path = g_data_dir + L"\\" + name;
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return path;
+    const std::wstring old = g_old_data_dir + L"\\" + name;
+    if (GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES) return old;
+    return path;
+}
 
 bool ensure_dir(const std::wstring& path) {
     if (CreateDirectoryW(path.c_str(), nullptr)) return true;
