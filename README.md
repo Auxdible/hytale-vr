@@ -20,10 +20,11 @@ shader mods do, and adds an in-game VR menu.
   the edges darken while the stick moves or turns you, and Hytale's own view
   bobbing, camera shake and sprint zoom are switched off, and its field of view
   raised, in its settings file for you (the original is kept as
-  `%LOCALAPPDATA%\HytaleVR\hytale_settings_before_vr.json`, and
-  `Uninstall.bat` puts it back).
-- **Sharpness (experimental).** The Sharpness slider in the World tab has
-  Hytale draw at more than its window size for a sharper picture.
+  `HytaleVR\hytale_settings_before_vr.json`).
+- **Sharpness.** By default Hytale draws as tall as each eye's image in the
+  headset (about 2.2x a 1080p window on a Quest 2), so the picture isn't
+  stretched up and down. Untick "Sharpness to match the headset" in the World
+  tab to set it with the slider instead.
 - **Hytale on a big screen in VR** for everything else (main menu, loading), in
   a dark room with a floor.
 - **Laser pointer.** Point at the screen and pull the trigger to click.
@@ -72,11 +73,23 @@ puts it back.
 | X | Inventory |
 | Y | VR menu |
 | Left grip | Crouch (or crouch for real) |
-| Right grip | Interact (F): benches, doors, chests (Shift in menus) |
+| Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
+| Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
+| Right grip + right stick click | Pick block (middle click) |
+| Right grip + right stick left or right | Rotate the block you're placing |
+| Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
+| Raise your other hand with a shield | Block |
+| Point a crossbow at the floor for a moment | Reload it (Ability 4) |
+| Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |
 
-Bindings can be changed in SteamVR's controller settings.
+Bindings can be changed in SteamVR's controller settings. The ability keys
+follow Hytale's defaults (Q, E, R; Rotate Block is R too). Hytale has no
+keyboard key for Ability 4 (the crossbow's manual reload), so Hytale VR binds
+it to F13 in Hytale's settings (from the next time Hytale starts). If you've
+bound Ability 4 to a key yourself, that key is used instead. While you ride a boat or mount, the left stick steers it as it is
+(A and D turn) instead of walking where you look.
 
 ## How it works
 

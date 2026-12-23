@@ -86,6 +86,9 @@ bool offhand_item();
 int held_item_model();
 // Whether that item is much longer than wide (meat on a bone, say).
 bool held_item_slender();
+// World units from your grip to the held item's far end (a blade's tip), 0
+// when it isn't known.
+float held_item_reach();
 void set_item_fixes(const std::string& fixes);
 // The HUD target for the menu to draw into this frame (0 when not stereo).
 GLuint hud_fbo_this_frame();
@@ -135,9 +138,18 @@ void on_blend_func(GLenum src_rgb, GLenum dst_rgb, GLenum src_alpha, GLenum dst_
 // draw, second(), draw again, then finish(). When it returns false nothing
 // was changed.
 bool draw_begin(GLenum mode, GLsizei count);
+// What an indexed draw reads its indices from, so a held item's mesh can be
+// read back. indexed is false for draws without indices.
+struct DrawElements {
+    bool indexed = false;
+    GLenum type = 0;                  // UNSIGNED_BYTE, UNSIGNED_SHORT or UNSIGNED_INT
+    const void* indices = nullptr;    // offset into the element buffer
+    GLint base_vertex = 0;
+};
 // Around each draw: moves a piece of Hytale's first person into the hand (or
-// hides it), and puts Hytale's own matrix back after.
-bool move_first_person();
+// hides it), and puts Hytale's own matrix back after. count is the draw's
+// index (or vertex) count.
+bool move_first_person(GLsizei count, const DrawElements& elements);
 void restore_first_person();
 // True for draws that should not run at all in VR (Hytale's occluders).
 bool skip_draw(GLenum mode);

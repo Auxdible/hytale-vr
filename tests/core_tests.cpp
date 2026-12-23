@@ -1,6 +1,8 @@
 // Tests for the platform-free parts of the VR runtime.
 #include "../src/core/controls.h"
+#include "../src/core/held_moves.h"
 #include "../src/core/hytale_settings.h"
+#include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
@@ -8,6 +10,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace {
 
@@ -207,12 +210,163 @@ void test_stereo_math() {
 
 }  // namespace
 
+// A box's eight corners, as a model's cube would give them.
+void add_box(std::vector<hvr::Vec3>& points, hvr::Vec3 lo, hvr::Vec3 hi) {
+    for (int i = 0; i < 8; ++i)
+        points.push_back({i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z});
+}
+
+void test_item_shape() {
+    using namespace hvr;
+    {
+        // A sword standing up +y, held at its origin in the grip: pommel,
+        // grip, a wide guard, and a long blade.
+        std::vector<Vec3> sword;
+        add_box(sword, {-1.5f, -3, -1.5f}, {1.5f, -1, 1.5f});
+        add_box(sword, {-1, -1, -1}, {1, 5, 1});
+        add_box(sword, {-5, 5, -1}, {5, 7, 1});
+        add_box(sword, {-3, 7, -0.5f}, {3, 40, 0.5f});
+        const ItemMeasure m = measure_item(sword);
+        check(m.ok && m.long_axis == 1 && near(m.length, 43), "sword is long along y");
+        check(m.up.y > 0.5f, "sword's head is the blade end");
+        check(m.grip_at_origin && near(m.center.y + m.grip * m.up.y, 0), "sword is held at its origin");
+        check(near(m.tip, 40), "sword's tip is 40 from the grip");
+    }
+    {
+        // A pickaxe hanging down -y from its origin at the bottom of the
+        // handle's end, with a long pick to +x: the old bone-pivot guess
+        // bunched toward the head and held this by the head.
+        std::vector<Vec3> pick;
+        add_box(pick, {-1, -30, -1}, {1, 0.5f, 1});  // handle, origin just inside its end
+        add_box(pick, {-6, -34, -1.5f}, {14, -28, 1.5f});  // head, pick longer on +x
+        const ItemMeasure m = measure_item(pick);
+        check(m.ok && m.long_axis == 1, "pickaxe is long along y");
+        check(m.up.y < -0.5f, "pickaxe's head is away from its origin");
+        check(m.out.x > 0.5f, "pickaxe's longer pick sticks out +x");
+    }
+    {
+        // A shovel with its origin in the middle: the thin end is the handle.
+        std::vector<Vec3> shovel;
+        add_box(shovel, {-1, -20, -1}, {1, 10, 1});
+        add_box(shovel, {-5, 10, -1}, {5, 20, 1});
+        const ItemMeasure m = measure_item(shovel);
+        check(m.ok && !m.handle_by_origin && m.up.y > 0.5f, "shovel's handle is its thin end");
+        check(!m.grip_at_origin && near(m.grip, -20 + 0.15f * 40), "shovel is held near the handle's end");
+    }
+    {
+        std::vector<Vec3> dot{{0, 0, 0}, {0.5f, 0.5f, 0}};
+        check(!measure_item(dot).ok, "a tiny item can't be measured");
+    }
+}
+
+void test_ability4_binding() {
+    using namespace hvr;
+    {
+        std::string json = "{\"InputActions\": {\"ToggleVoiceChat\": {\"Name\": \"ToggleVoiceChat\", \"Id\": 50, "
+                           "\"Bindings\": [{\"SourceType\": 0, \"Scancode\": 15}]}}, \"X\": 1}";
+        check(ability4_key(json) == 0, "no ability 4 key yet");
+        check(bind_ability4(json, 104) == 104, "ability 4 gets F13");
+        check(ability4_key(json) == 104, "and reads back");
+        check(json.find("\"Id\": 15") != std::string::npos && json.find("ToggleVoiceChat") != std::string::npos,
+              "keeps the other bindings");
+        const std::string once = json;
+        check(bind_ability4(json, 104) == 104 && json == once, "binding again changes nothing");
+    }
+    {
+        std::string json = "{\"InputActions\": {\"Ability4ItemAction\": {\"Name\": \"Ability4ItemAction\", \"Id\": 15, "
+                           "\"Bindings\": [{\"SourceType\": 1, \"Scancode\": 3}, {\"SourceType\": 0, \"Scancode\": 10}]}}}";
+        check(bind_ability4(json, 104) == 10, "a key the player chose is kept");
+    }
+    {
+        std::string json = "{\"InputActions\": {}}";
+        check(bind_ability4(json, 104) == 104 && json.find("{}") == std::string::npos && json.back() == '}',
+              "binds into an empty list");
+        std::string bare = "{\"A\": 1}";
+        check(bind_ability4(bare, 104) == 104 && bare.find("\"InputActions\": {") == 1, "adds the list when missing");
+    }
+}
+
+void test_held_moves() {
+    using namespace hvr;
+    {
+        const HeldState plain = parse_held("weapon");
+        check(plain.kind == "weapon" && !plain.mounted && !plain.gliding && !plain.shield, "plain held kind");
+        const HeldState flags = parse_held("item+mounted+shield");
+        check(flags.kind == "item" && flags.mounted && flags.shield && !flags.gliding, "held kind with flags");
+        check(parse_held("glider+gliding").gliding, "gliding flag");
+        check(parse_held("").kind == "item", "an empty kind is an item");
+    }
+    check(charges("spear") && charges("staff") && charges("throw") && charges("weapon"), "held moves charge");
+    check(!charges("tool") && !charges("bow") && !charges("none"), "tools and bows don't charge");
+    check(thrown("spear") && thrown("throw") && !thrown("weapon"), "spears and bombs are thrown");
+    const float dt = 1.0f / 90;
+    {
+        ChargeRelease c;
+        bool fired = false;
+        check(c.step(true, true, dt, 0, fired) && !fired, "a flick as the trigger goes down doesn't let go");
+        for (int i = 0; i < 20; ++i) c.step(true, false, dt, 0, fired);
+        check(!c.step(true, true, dt, 0, fired) && fired, "a flick after holding lets go at once");
+        check(!c.step(true, false, dt, 0, fired) && !fired, "stays let go while the trigger is held");
+        check(!c.step(false, false, dt, 0, fired), "trigger up");
+        check(c.step(true, false, dt, 0, fired), "pressed again holds again");
+    }
+    {
+        ChargeRelease c;
+        bool fired = false;
+        for (int i = 0; i < 20; ++i) c.step(true, false, dt, 3, fired);
+        check(c.step(true, true, dt, 3, fired) && fired, "a throw holds on while the camera turns");
+        check(c.step(true, false, dt, 3, fired) && c.step(true, false, dt, 3, fired) &&
+                  c.step(true, false, dt, 3, fired),
+              "for the settle frames");
+        check(!c.step(true, false, dt, 3, fired), "then lets go");
+    }
+    {
+        GripChord g;
+        GripChord::Out o = g.step(true, 0, false, 0, dt);
+        check(o.modifier && !o.interact, "grip down waits before interacting");
+        o = g.step(false, 0, false, 0, dt);
+        check(o.interact, "a tap of the grip interacts");
+        int frames = 1;
+        while (g.step(false, 0, false, 0, dt).interact) ++frames;
+        check(frames == 4, "the tap holds interact four frames");
+    }
+    {
+        GripChord g;
+        g.step(true, 0, false, 0, dt);
+        GripChord::Out o = g.step(true, 2u, false, 0, dt);
+        check(o.ability == 1 && !o.interact, "grip and B is ability 2");
+        for (int i = 0; i < 60; ++i) o = g.step(true, 0, false, 0, dt);
+        check(!o.interact, "after a chord, holding the grip doesn't interact");
+        o = g.step(false, 0, false, 0, dt);
+        check(!o.interact, "nor does letting go");
+    }
+    {
+        GripChord g;
+        GripChord::Out o;
+        for (int i = 0; i < 40; ++i) o = g.step(true, 0, false, 0, dt);
+        check(o.interact, "holding the grip alone holds interact");
+        g = GripChord{};
+        g.step(true, 0, false, 0, dt);
+        o = g.step(true, 0, true, 0, dt);
+        check(o.pick_block, "grip and stick click picks the block");
+        g = GripChord{};
+        g.step(true, 0, false, 0, dt);
+        check(g.step(true, 0, false, 0.9f, dt).rotate_block, "grip and a stick push rotates the block");
+        check(!g.step(true, 0, false, 0.9f, dt).rotate_block, "once per push");
+        g.step(true, 0, false, 0, dt);
+        check(g.step(true, 0, false, -0.9f, dt).rotate_block, "again after the stick comes back");
+    }
+}
+
 int main() {
+    test_held_moves();
+    test_ability4_binding();
     test_stereo_math();
     test_screen_placement_and_hits();
     test_rigid_inverse();
     test_stick();
     test_settings_round_trip();
+    test_item_shape();
     if (g_failures == 0) std::printf("all core tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }

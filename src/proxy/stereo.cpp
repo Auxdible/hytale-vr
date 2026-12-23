@@ -7,14 +7,17 @@
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "../core/item_shape.h"
 #include "../core/stereo_math.h"
 #include "log.h"
 #include "vr_scene.h"
@@ -24,7 +27,7 @@ namespace {
 
 // Hytale's SceneData block (uboSceneDataBlock), in floats.
 namespace sd {
-constexpr int kFirstPersonProjection = 16, kView = 32, kProjection = 48, kViewProjection = 64, kInvView = 80,
+constexpr int kFirstPersonView = 0, kFirstPersonProjection = 16, kView = 32, kProjection = 48, kViewProjection = 64, kInvView = 80,
               kInvViewProjection = 96, kReprojection = 112, kProjInfos = 128, kCameraPosition = 132,
               kCameraDirection = 136, kSunDir = 168, kSunDirView = 172;
 constexpr int kFloatsRead = 176;  // everything we read or rewrite sits below this
@@ -167,6 +170,15 @@ std::vector<GLuint> g_relinked;  // programs linked again since we looked at the
 std::unordered_set<GLuint> g_fp_shaders;   // shaders compiled with FIRST_PERSON_VIEW on
 std::unordered_set<GLuint> g_fp_programs;  // programs linked from one
 float g_fp_model[16] = {};                 // the last uModelMatrix set in a first-person program
+// Hytale's particle shaders place first-person particles (a torch's embers,
+// an item's effect) with FirstPersonViewMatrix, which Hytale leaves at
+// identity. The held item is moved to your hand by its model matrix, which
+// particles don't use, so this carries them along: it takes Hytale's own
+// first-person space to where the held item was moved.
+Mat4 g_fp_particle_view;
+uint64_t g_fp_particle_serial = 1;  // bumped when it changes; 0 stands for identity
+int g_fp_particle_frame = -100;     // the frame it was last set
+bool g_fp_particle_main = false;    // set this frame by the item in your main hand
 
 // --- SceneData buffers ---
 
@@ -200,6 +212,7 @@ struct EyeUbo {
     GLsizeiptr size = 0;
     int frame = -1;
     uint64_t version = 0;
+    uint64_t fp_view_serial = 0;  // which FirstPersonViewMatrix the copies hold (0: Hytale's)
 };
 std::map<std::pair<GLuint, GLintptr>, EyeUbo> g_eye_ubos;
 
@@ -885,7 +898,25 @@ EyeUbo* refresh_scene(GLuint buffer, GLintptr offset, GLsizeiptr size) {
     glr.glBindBuffer(gl::COPY_WRITE_BUFFER, t.buffers[buffer_slot(gl::COPY_WRITE_BUFFER)]);
     ubo.frame = g_frame;
     ubo.version = from_shadow ? version : 0;
+    ubo.fp_view_serial = 0;  // just copied from Hytale's block
     return &ubo;
+}
+
+// Puts the held item's move into the eye copies' FirstPersonViewMatrix, so
+// first-person particles follow the item into your hand instead of staying in
+// front of your face. Back to Hytale's identity once no item has been moved
+// for a couple of frames.
+void sync_fp_particle_view(EyeUbo& ubo) {
+    const bool fresh = g_setup.hytale_hand && g_frame - g_fp_particle_frame <= 2;
+    const uint64_t want = fresh ? g_fp_particle_serial : 0;
+    if (ubo.fp_view_serial == want) return;
+    const Mat4 view = fresh ? g_fp_particle_view : Mat4{};
+    for (GLuint b : ubo.buffer) {
+        glr.glBindBuffer(gl::COPY_WRITE_BUFFER, b);
+        glr.glBufferSubData(gl::COPY_WRITE_BUFFER, sd::kFirstPersonView * 4, sizeof(view.m), view.m);
+    }
+    glr.glBindBuffer(gl::COPY_WRITE_BUFFER, t.buffers[buffer_slot(gl::COPY_WRITE_BUFFER)]);
+    ubo.fp_view_serial = want;
 }
 
 void bind_eye_ubo(const Pending& p, int eye) {
@@ -1592,10 +1623,17 @@ bool skip_draw(GLenum mode) {
 }
 
 // Hytale draws first person as several models (arm, sleeves, gloves, the held
-// item...) that share one model matrix; each has its own bones. Which one is
-// the held item isn't known yet, so a frame every few seconds logs what tells
-// them apart.
+// item...) that share one model matrix; each has its own bones. For working on
+// telling them apart, a frame every few seconds logs them, but only when the
+// HYTALEVR_LOG_FIRST_PERSON environment variable is set: reading the bones back
+// makes the driver wait for the GPU, which showed as a hitch every 5 seconds.
+bool log_first_person_draws() {
+    static const bool on = GetEnvironmentVariableA("HYTALEVR_LOG_FIRST_PERSON", nullptr, 0) > 0;
+    return on;
+}
+
 void note_first_person_draw(GLsizei count) {
+    if (!log_first_person_draws()) return;
     static int log_frame = -1, logged = 0;
     static DWORD next = 0;
     const ProgramInfo& info = program_info(t.program);
@@ -1662,6 +1700,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
                 g_pending = Pending{};
                 return false;
             }
+            if (p.eye_ubo) sync_fp_particle_view(*p.eye_ubo);
             if (p.eye_ubo) {
                 p.ubo_index = info.scene_binding;
                 bind_eye_ubo(p, 0);
@@ -1711,21 +1750,164 @@ bool is_arm_piece(const Mat4& model, float size) {
     return std::memcmp(g_arm_matrix, model.m, sizeof(g_arm_matrix)) == 0;
 }
 
-// A held item's shape, from where its parts (bones) sit: which way it's
-// long, which way its head or blade sticks out, and where to hold it. Read
-// once per item, so Hytale's animations don't shake it.
+// A held item's shape, from its mesh: which way it's long, which way its
+// head or blade sticks out, and where to hold it. Read once it has settled in
+// the hand (not mid equip animation), so Hytale's animations don't shake it.
 struct ItemShape {
     bool known = false;
     bool slender = false;  // much longer than it is wide, like meat on a bone
+    bool settled = false;  // read again after its first frames, once the equip animation is over
+    int first_frame = 0;
     int id = 0;            // tells item models apart across runs, for the menu's fixes
+    float tip = 0;         // item units from the grip to the far end
     Mat4 hold;  // item units in, grip frame out: length along +Z, head toward +X, grip point at 0
 };
-// By vertex array and index count; forgotten when what's held changes kind.
-std::map<std::pair<GLint, GLsizei>, ItemShape> g_item_shapes;
+// By vertex array, where its indices start, and how many; forgotten when
+// what's held changes kind. Items share index counts (144 is common), and
+// can share one vertex array, so the start tells them apart.
+std::map<std::tuple<GLint, uintptr_t, GLsizei>, ItemShape> g_item_shapes;
 EyeSetup::Held g_item_shapes_held = EyeSetup::Held::Other;
+float g_held_reach = 0;  // world units from the grip to the held item's far end
+int g_held_reach_frame = -1000;
 
-ItemShape learn_item_shape() {
+float half_to_float(uint16_t h) {
+    const uint32_t sign = (h & 0x8000u) << 16, exponent = (h >> 10) & 0x1Fu, mantissa = h & 0x3FFu;
+    uint32_t bits;
+    if (exponent == 0) {
+        if (mantissa == 0) {
+            bits = sign;
+        } else {  // subnormal
+            int e = -1;
+            uint32_t m = mantissa;
+            do { ++e, m <<= 1; } while (!(m & 0x400u));
+            bits = sign | static_cast<uint32_t>(127 - 15 - e) << 23 | (m & 0x3FFu) << 13;
+        }
+    } else if (exponent == 31) {
+        bits = sign | 0x7F800000u | mantissa << 13;
+    } else {
+        bits = sign | (exponent + 127 - 15) << 23 | mantissa << 13;
+    }
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+// One vertex attribute of the bound vertex array, read back for vertices
+// [first, last]. Empty when it isn't in a buffer or can't be read.
+struct AttribData {
+    std::vector<uint8_t> bytes;
+    GLint size = 0, stride = 0;
+    GLenum type = 0;
+    bool normalized = false;
+    const uint8_t* at(uint32_t vertex, uint32_t first) const { return bytes.data() + static_cast<size_t>(vertex - first) * static_cast<size_t>(stride); }
+};
+
+bool read_attrib(GLuint program, const char* name, uint32_t first, uint32_t last, AttribData& out) {
+    const GLint location = glr.glGetAttribLocation(program, name);
+    if (location < 0) return false;
+    const GLuint index = static_cast<GLuint>(location);
+    GLint enabled = 0, buffer = 0, size = 0, stride = 0, type = 0, normalized = 0;
+    glr.glGetVertexAttribiv(index, gl::VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+    glr.glGetVertexAttribiv(index, gl::VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buffer);
+    glr.glGetVertexAttribiv(index, gl::VERTEX_ATTRIB_ARRAY_SIZE, &size);
+    glr.glGetVertexAttribiv(index, gl::VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+    glr.glGetVertexAttribiv(index, gl::VERTEX_ATTRIB_ARRAY_TYPE, &type);
+    glr.glGetVertexAttribiv(index, gl::VERTEX_ATTRIB_ARRAY_NORMALIZED, &normalized);
+    void* pointer = nullptr;
+    glr.glGetVertexAttribPointerv(index, gl::VERTEX_ATTRIB_ARRAY_POINTER, &pointer);
+    if (!enabled || buffer <= 0 || size < 1 || size > 4) return false;
+    const GLenum kind = static_cast<GLenum>(type);
+    const int component = kind == gl::FLOAT || kind == gl::UNSIGNED_INT || kind == gl::INT_         ? 4
+                          : kind == gl::HALF_FLOAT || kind == gl::SHORT_ || kind == gl::UNSIGNED_SHORT ? 2
+                          : kind == gl::BYTE_ || kind == gl::UNSIGNED_BYTE                        ? 1
+                                                                                                  : 0;
+    if (!component) return false;
+    const GLint element = component * size;
+    if (stride == 0) stride = element;
+    const size_t span = static_cast<size_t>(last - first) * static_cast<size_t>(stride) + static_cast<size_t>(element);
+    if (span > (8u << 20)) return false;  // far bigger than any held item
+    out.bytes.assign(span, 0);
+    out.size = size, out.stride = stride, out.type = kind, out.normalized = normalized != 0;
+    const GLintptr offset = static_cast<GLintptr>(reinterpret_cast<uintptr_t>(pointer)) +
+                            static_cast<GLintptr>(first) * static_cast<GLintptr>(stride);
+    glr.glGetNamedBufferSubData(static_cast<GLuint>(buffer), offset, static_cast<GLsizeiptr>(span), out.bytes.data());
+    return true;
+}
+
+float attrib_component(const AttribData& a, const uint8_t* p, int i) {
+    switch (a.type) {
+        case gl::FLOAT: { float f; std::memcpy(&f, p + 4 * i, 4); return f; }
+        case gl::HALF_FLOAT: { uint16_t h; std::memcpy(&h, p + 2 * i, 2); return half_to_float(h); }
+        case gl::SHORT_: { int16_t v; std::memcpy(&v, p + 2 * i, 2); return a.normalized ? std::max(v / 32767.0f, -1.0f) : v; }
+        case gl::UNSIGNED_SHORT: { uint16_t v; std::memcpy(&v, p + 2 * i, 2); return a.normalized ? v / 65535.0f : v; }
+        case gl::INT_: { int32_t v; std::memcpy(&v, p + 4 * i, 4); return static_cast<float>(v); }
+        case gl::UNSIGNED_INT: { uint32_t v; std::memcpy(&v, p + 4 * i, 4); return static_cast<float>(v); }
+        case gl::BYTE_: return a.normalized ? std::max(static_cast<int8_t>(p[i]) / 127.0f, -1.0f) : static_cast<int8_t>(p[i]);
+        default: return a.normalized ? p[i] / 255.0f : p[i];
+    }
+}
+
+// The held item's mesh as Hytale's vertex shader places it in the item's own
+// units: each vertex the draw uses, moved by its part (bone), whose index
+// sits in vertPackedData. Empty when it can't be read back.
+std::vector<Vec3> read_item_mesh(GLsizei count, const DrawElements& elements, const float* nodes, int node_count) {
+    std::vector<Vec3> points;
+    if (!elements.indexed || count <= 0 || count > 200000 || !glr.glGetAttribLocation || !glr.glGetVertexAttribiv ||
+        !glr.glGetVertexAttribPointerv)
+        return points;
+    const int index_size = elements.type == gl::UNSIGNED_INT ? 4 : elements.type == gl::UNSIGNED_SHORT ? 2
+                           : elements.type == gl::UNSIGNED_BYTE ? 1 : 0;
+    GLint element_buffer = 0;
+    glr.glGetIntegerv(gl::ELEMENT_ARRAY_BUFFER_BINDING, &element_buffer);
+    if (!index_size || element_buffer <= 0) return points;
+    std::vector<uint8_t> raw(static_cast<size_t>(count) * static_cast<size_t>(index_size));
+    glr.glGetNamedBufferSubData(static_cast<GLuint>(element_buffer),
+                                static_cast<GLintptr>(reinterpret_cast<uintptr_t>(elements.indices)),
+                                static_cast<GLsizeiptr>(raw.size()), raw.data());
+    std::vector<uint32_t> indices(static_cast<size_t>(count));
+    uint32_t first = UINT32_MAX, last = 0;
+    for (GLsizei i = 0; i < count; ++i) {
+        uint32_t v = 0;
+        if (index_size == 4) std::memcpy(&v, raw.data() + 4 * i, 4);
+        else if (index_size == 2) { uint16_t s16; std::memcpy(&s16, raw.data() + 2 * i, 2); v = s16; }
+        else v = raw[static_cast<size_t>(i)];
+        const long long shifted = static_cast<long long>(v) + elements.base_vertex;
+        if (shifted < 0 || shifted > 0x7FFFFFFF) return points;
+        v = static_cast<uint32_t>(shifted);
+        indices[static_cast<size_t>(i)] = v;
+        first = std::min(first, v), last = std::max(last, v);
+    }
+    if (first > last || last - first > 500000) return points;
+    AttribData position, packed;
+    if (!read_attrib(t.program, "vertPosition", first, last, position) || position.size < 3 ||
+        !read_attrib(t.program, "vertPackedData", first, last, packed) ||
+        (packed.type != gl::UNSIGNED_INT && packed.type != gl::INT_))
+        return points;
+    std::vector<uint8_t> seen(last - first + 1, 0);
+    for (uint32_t v : indices) {
+        if (seen[v - first]) continue;
+        seen[v - first] = 1;
+        uint32_t data;
+        std::memcpy(&data, packed.at(v, first), 4);
+        const int node = static_cast<int>((data >> 5) & 0xFFFFu);
+        if (node >= node_count) continue;
+        const float* m = nodes + 16 * node;
+        // A part scaled to nothing is hidden.
+        if (m[0] == 0 && m[1] == 0 && m[2] == 0 && m[4] == 0 && m[5] == 0 && m[6] == 0) continue;
+        const uint8_t* p = position.at(v, first);
+        const float x = attrib_component(position, p, 0), y = attrib_component(position, p, 1),
+                    z = attrib_component(position, p, 2);
+        // As the shader does: [0][3] and [1][3] carry a texture offset, not position.
+        const Vec3 at{m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13],
+                      m[2] * x + m[6] * y + m[10] * z + m[14]};
+        if (std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z)) points.push_back(at);
+    }
+    return points;
+}
+
+ItemShape learn_item_shape(GLsizei count, const DrawElements& elements) {
     ItemShape shape;
+    shape.first_frame = g_frame;
     const ProgramInfo& info = program_info(t.program);
     GLint binding = -1;
     if (info.node_block >= 0)
@@ -1733,64 +1915,50 @@ ItemShape learn_item_shape() {
                                       &binding);
     if (binding < 0 || binding >= kUboIndices || !glr.has_dsa) return shape;
     const UboBinding& nodes = t.ubo[binding];
-    static float raw[16 * 64];
+    static float raw[16 * 256];
     const GLsizeiptr bytes = std::min<GLsizeiptr>(nodes.size > 0 ? nodes.size : 1024, sizeof(raw)) / 64 * 64;
     if (!nodes.buffer || bytes <= 0) return shape;
     glr.glGetNamedBufferSubData(nodes.buffer, nodes.offset, bytes, raw);
+    const int node_count = static_cast<int>(bytes / 64);
+    // The parts' pivots, a rough stand-in for the mesh when it can't be read.
     std::vector<Vec3> parts;
-    for (GLsizeiptr at = 0; at < bytes / 4; at += 16) {
-        const float* m = raw + at;
+    for (int n = 0; n < node_count; ++n) {
+        const float* m = raw + 16 * n;
         if (m[0] == 0 && m[5] == 0 && m[10] == 0) continue;  // unused slot
         const Vec3 p{m[12], m[13], m[14]};
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
         parts.push_back(p);
     }
-    if (parts.size() < 2) return shape;
-    Vec3 lo = parts[0], hi = parts[0], mean{};
-    for (const Vec3& p : parts) {
-        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-        mean = mean + p * (1.0f / static_cast<float>(parts.size()));
-    }
-    const Vec3 center = (lo + hi) * 0.5f, extent = hi - lo;
-    const float e[3] = {extent.x, extent.y, extent.z};
-    int a = 0;
-    for (int i = 1; i < 3; ++i)
-        if (e[i] > e[a]) a = i;
-    int b = (a + 1) % 3;
-    if (e[(a + 2) % 3] > e[b]) b = (a + 2) % 3;
-    const float c[3] = {center.x, center.y, center.z}, avg[3] = {mean.x, mean.y, mean.z};
-    // A crossbow can be wider (its limbs) than long; its stock runs the way
-    // its parts sit lopsided, toward the limbs at the front.
-    const bool crossbow = g_setup.held == EyeSetup::Held::Crossbow;
-    if (crossbow && e[b] > 0 && std::fabs(avg[b] - c[b]) / e[b] > std::fabs(avg[a] - c[a]) / e[a]) std::swap(a, b);
-    const float length = e[a];
-    if (length < 2.0f) return shape;  // too small to tell (a single part)
-    // By its parts and length, the same for each of the meshes an item is
-    // drawn in (index counts like 144 are shared by most items).
-    shape.id = static_cast<int>(parts.size()) * 1000 + static_cast<int>(std::lround(length)) % 1000;
+    std::vector<Vec3> mesh = read_item_mesh(count, elements, raw, node_count);
+    const bool from_mesh = mesh.size() >= 4;
+    const std::vector<Vec3>& points = from_mesh ? mesh : parts;
+    using Held = EyeSetup::Held;
+    const Held held = g_setup.held;
+    const ItemMeasure measure = measure_item(points, held == Held::Crossbow);
+    if (!measure.ok) return shape;
+    const float length = measure.length;
+    // By its size, the same for each of the meshes an item is drawn in.
+    shape.id = static_cast<int>(points.size() % 100000) * 1000 + static_cast<int>(std::lround(length)) % 1000;
     if (shape.id == 0) shape.id = 1;
-    // The handle starts nearest the item's own origin; the head is the far end.
-    Vec3 u{}, v{};
-    (&u.x)[a] = crossbow ? (avg[a] >= c[a] ? 1.0f : -1.0f) : c[a] >= 0 ? 1.0f : -1.0f;
-    // The head sticks out the side where its parts crowd.
-    (&v.x)[b] = avg[b] >= c[b] ? 1.0f : -1.0f;
+    Vec3 u = measure.up, v = measure.out;
     // A bow's parts crowd on its belly, so that side faces away and the string comes to you.
-    if (g_setup.held == EyeSetup::Held::Bow) v = Vec3{} - v;
+    if (held == Held::Bow) v = Vec3{} - v;
     // Turned around from the menu, for the odd item the guesses above get wrong.
     const auto fix = g_item_fixes.find(shape.id);
     const int how = fix != g_item_fixes.end() ? fix->second : 0;
     if (how & 1) v = Vec3{} - v;
     if (how & 2) u = Vec3{} - u;
     const Vec3 w = cross(u, v);
-    Vec3 grip = center;
-    using Held = EyeSetup::Held;
-    const Held held = g_setup.held;
-    if (held == Held::Other) grip = center - u * (length * 0.3f);  // a fifth of the way up from the handle's end
-    if (held == Held::Aimed || held == Held::Crossbow) grip = center - u * (length * 0.2f);
+    // How far up from the middle the hand goes: by the handle for tools and
+    // weapons (where Hytale's own hand holds it, when the item's origin says).
+    float along = 0;
+    if (held == Held::Other) along = (how & 2) ? -0.35f * length : measure.grip;
+    if (held == Held::Aimed || held == Held::Crossbow) along = -0.2f * length;
     // Slender food (meat on a bone, a fish) is held by its end like a handle; round food sits on your hand.
-    shape.slender = length >= 1.6f * std::max(e[b], 0.5f);
-    if (held == Held::Food && shape.slender) grip = center - u * (length * 0.35f);
+    shape.slender = length >= 1.6f * std::max(measure.width, 0.5f);
+    if (held == Held::Food && shape.slender) along = -0.35f * length;
+    const Vec3 grip = measure.center + u * along;
+    shape.tip = length * 0.5f - along;
     // Rows: item vectors onto v (x), u x v (y), u (z).
     Mat4 r;
     r.at(0, 0) = v.x, r.at(0, 1) = v.y, r.at(0, 2) = v.z;
@@ -1798,16 +1966,20 @@ ItemShape learn_item_shape() {
     r.at(2, 0) = u.x, r.at(2, 1) = u.y, r.at(2, 2) = u.z;
     shape.hold = r * translation(Vec3{} - grip);
     shape.known = true;
-    logf("Hands: item %d (%d indices, %zu parts) %.0f units long along %c, held %s%s", shape.id, g_draw_indices, parts.size(), length,
-         "xyz"[a],
-         held == Held::Other || (held == Held::Food && shape.slender) ? "near the handle's end"
-        : held == Held::Aimed || held == Held::Crossbow               ? "pointing ahead"
-                                                                      : "by the middle",
+    logf("Hands: item %d (%d indices, %s of %zu points) %.0f units long along %c, handle told by its %s, held %s%s",
+         shape.id, count, from_mesh ? "mesh" : "part pivots", points.size(), length, "xyz"[measure.long_axis],
+         measure.handle_by_origin ? "origin" : "thinner end",
+         held == Held::Other && measure.grip_at_origin && !(how & 2) ? "at its origin"
+         : held == Held::Other || (held == Held::Food && shape.slender) ? "near the handle's end"
+         : held == Held::Aimed || held == Held::Crossbow                ? "pointing ahead"
+                                                                        : "by the middle",
          how ? " (turned around in the menu)" : "");
     return shape;
 }
 
-bool move_first_person() {
+float held_item_reach() { return g_frame - g_held_reach_frame < 30 ? g_held_reach : 0.0f; }
+
+bool move_first_person(GLsizei count, const DrawElements& elements) {
     g_fp_moved_location = -1;
     if (!g_setup.hytale_hand || !t.program || !active()) return false;
     const ProgramInfo& info = program_info(t.program);
@@ -1846,13 +2018,35 @@ bool move_first_person() {
             g_item_shapes.clear();
             g_item_shapes_held = g_setup.held;
         }
-        const auto key = std::make_pair(vao, g_draw_indices);
+        const auto key = std::make_tuple(vao, reinterpret_cast<uintptr_t>(elements.indices) + static_cast<uintptr_t>(elements.base_vertex), count);
         auto it = g_item_shapes.find(key);
-        if (it == g_item_shapes.end()) it = g_item_shapes.emplace(key, learn_item_shape()).first;
-        if (side == g_setup.item_hand && it->second.id)
+        if (it == g_item_shapes.end()) it = g_item_shapes.emplace(key, learn_item_shape(count, elements)).first;
+        // Read again once the equip animation is over: its first frame can
+        // catch the item mid swing into the hand.
+        if (!it->second.settled && g_frame - it->second.first_frame >= 20) {
+            const int first = it->second.first_frame;
+            it->second = learn_item_shape(count, elements);
+            it->second.first_frame = first;
+            it->second.settled = true;
+        }
+        if (side == g_setup.item_hand && it->second.id) {
             g_held_model = it->second.id, g_held_model_frame = g_frame, g_held_slender = it->second.slender;
+            if (it->second.known) g_held_reach = it->second.tip * k, g_held_reach_frame = g_frame;
+        }
         moved = grip * scale({k, k, k});
         if (it->second.known) moved = moved * it->second.hold;
+        // Particles follow the item in your main hand, or else the other one.
+        const bool main = side == g_setup.item_hand;
+        if (g_fp_particle_frame != g_frame) g_fp_particle_main = false;
+        if (main || !g_fp_particle_main) {
+            const Mat4 view = moved * inverse(model);
+            if (std::memcmp(view.m, g_fp_particle_view.m, sizeof(view.m)) != 0) {
+                g_fp_particle_view = view;
+                ++g_fp_particle_serial;
+            }
+            g_fp_particle_frame = g_frame;
+            g_fp_particle_main = main;
+        }
         // Remember where it's drawn, for the hands to share its depth.
         if (g_item_target.frame != g_frame) {
             GLint fb = 0, writes = 0, func = 0;

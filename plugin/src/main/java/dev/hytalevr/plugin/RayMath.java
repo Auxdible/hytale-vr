@@ -54,6 +54,45 @@ public final class RayMath {
         return Double.isNaN(back) ? Double.NaN : reach - back;
     }
 
+    /** Points along the blade, from the hand to the tip, each sweep sample checks. */
+    static final int BLADE_SAMPLES = 8;
+    /** Moments between the swing's start and end each sweep checks. */
+    static final int SWEEP_SAMPLES = 6;
+
+    /**
+     * How much of a blade's swing passes through an axis-aligned box: the blade
+     * runs from the hand along its direction for reach, and moves from where
+     * it was (from) to where it is (to). Returns the share of sampled blade
+     * points, 0 to 1, that fall inside the box grown by margin on every side.
+     */
+    public static double sweepThroughBox(double[] fromOrigin, double[] fromDirection,
+                                         double[] toOrigin, double[] toDirection, double reach, double margin,
+                                         double minX, double minY, double minZ,
+                                         double maxX, double maxY, double maxZ) {
+        int inside = 0;
+        int total = 0;
+        for (int i = 0; i < SWEEP_SAMPLES; i++) {
+            final double t = SWEEP_SAMPLES == 1 ? 1 : (double) i / (SWEEP_SAMPLES - 1);
+            final double ox = fromOrigin[0] + (toOrigin[0] - fromOrigin[0]) * t;
+            final double oy = fromOrigin[1] + (toOrigin[1] - fromOrigin[1]) * t;
+            final double oz = fromOrigin[2] + (toOrigin[2] - fromOrigin[2]) * t;
+            double[] d = normalize(fromDirection[0] + (toDirection[0] - fromDirection[0]) * t,
+                    fromDirection[1] + (toDirection[1] - fromDirection[1]) * t,
+                    fromDirection[2] + (toDirection[2] - fromDirection[2]) * t);
+            if (d == null) d = toDirection;  // turned right around: take where it ended
+            for (int j = 1; j <= BLADE_SAMPLES; j++) {
+                final double along = reach * j / BLADE_SAMPLES;
+                final double x = ox + d[0] * along, y = oy + d[1] * along, z = oz + d[2] * along;
+                ++total;
+                if (x >= minX - margin && x <= maxX + margin && y >= minY - margin && y <= maxY + margin
+                        && z >= minZ - margin && z <= maxZ + margin) {
+                    ++inside;
+                }
+            }
+        }
+        return total == 0 ? 0 : (double) inside / total;
+    }
+
     /** Returns the vector scaled to unit length, or null when it has no direction. */
     public static double[] normalize(double x, double y, double z) {
         final double length = Math.sqrt(x * x + y * y + z * z);

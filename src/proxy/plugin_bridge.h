@@ -17,8 +17,12 @@ struct HandRay {
     float direction[3]{};
 };
 
-// look is Hytale's own camera direction in the same axes as the ray.
-std::string format_swing_message(int hand, const HandRay& ray, float speed, const float look[3]);
+// look is Hytale's own camera direction in the same axes as the ray. from,
+// when given, is where the blade was as the swing began, and reach how far
+// past the hand it goes (world units, 0 for unknown), so the plugin can trace
+// what the blade passed through.
+std::string format_swing_message(int hand, const HandRay& ray, float speed, const float look[3],
+                                 const HandRay* from = nullptr, float reach = 0);
 // Asks what the ray reaches: "AIM ox oy oz dx dy dz lx ly lz".
 std::string format_aim_message(const HandRay& ray, const float look[3]);
 // role names this client to the plugin.

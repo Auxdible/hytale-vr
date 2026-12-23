@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -56,11 +57,25 @@ void apply_sharpness(float scale, int pixels_w, int pixels_h) {
     sdl::set_render_scale(g_sharp.scale);
 }
 
+// The Sharpness setting: the slider, or by default as many times the window
+// as makes Hytale's picture as tall as each eye's image in the headset. The
+// window is wide (16:9) and the eyes nearly square, so at the window's own
+// size every Hytale pixel was stretched about twice as tall as wide.
+float sharpness_setting(int pixels_h) {
+    if (!g_settings.sharpness_auto) return g_settings.render_scale;
+    const int eye_h = session::eye_height();
+    if (eye_h <= 0 || pixels_h <= 0) return 1.0f;
+    const float fit = static_cast<float>(eye_h) / static_cast<float>(pixels_h);
+    // Rounded, so a window a pixel off doesn't resize everything again.
+    return std::clamp(std::round(fit * 20.0f) / 20.0f, 1.0f, 2.5f);
+}
+
 // Called after the frame is shown: picks the size for the next one.
 void update_sharpness(bool vr_active, int pixels_w, int pixels_h) {
     float want = 1.0f;
-    if (g_sharp.gave_up && g_settings.render_scale != g_sharp.gave_up_at && !g_dirty) g_sharp.gave_up = false;
-    if (vr_active && !g_sharp.gave_up && sdl::installed()) want = g_settings.render_scale;
+    const float setting = sharpness_setting(pixels_h);
+    if (g_sharp.gave_up && setting != g_sharp.gave_up_at && !g_dirty) g_sharp.gave_up = false;
+    if (vr_active && !g_sharp.gave_up && sdl::installed()) want = setting;
     if (want < 1.05f) want = 1.0f;
     // Wait for the slider to settle before resizing everything.
     if (want != g_sharp.scale && g_dirty) return;
@@ -84,7 +99,7 @@ void update_sharpness(bool vr_active, int pixels_w, int pixels_h) {
         logf("Hytale didn't pick up the bigger size (still drawing %d wide, wanted %d); Sharpness is off. %s", seen,
              g_sharp.width, sdl::usage_summary().c_str());
         g_sharp.gave_up = true;
-        g_sharp.gave_up_at = g_settings.render_scale;
+        g_sharp.gave_up_at = setting;
         apply_sharpness(1.0f, pixels_w, pixels_h);
         g_sharp.status = "Off: Hytale kept drawing at the window's size.";
         return;
@@ -164,7 +179,17 @@ void tune_hytale(const char* when) {
         std::string json;
         if (!read_file(path, json)) continue;
         // The field of view only for players who start in VR: it changes how Hytale looks on a monitor too.
-        const std::vector<std::string> changed = tune_hytale_settings(json, g_settings.vr_enabled);
+        std::vector<std::string> changed = tune_hytale_settings(json, g_settings.vr_enabled);
+        // Ability 4 needs a keyboard key for the VR controls to press.
+        if (g_settings.key_ability4 > 0) {
+            const bool had = ability4_key(json) != 0;
+            const int key = bind_ability4(json, g_settings.key_ability4);
+            if (key && !had) changed.push_back("InputActions.Ability4ItemAction");
+            if (key && key != g_settings.key_ability4) {
+                logf("Ability 4 is on scancode %d in Hytale's controls; the VR controls press that", key);
+                g_settings.key_ability4 = key;
+            }
+        }
         if (changed.empty()) {
             if (std::strcmp(when, "start") == 0) logf("Hytale's settings are already set for VR (%ls)", path.c_str());
             return;

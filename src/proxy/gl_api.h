@@ -47,6 +47,11 @@ constexpr GLenum FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE = 0x8CD0, FRAMEBUFFER_ATTACH
                  FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL = 0x8CD2, FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER = 0x8CD4;
 constexpr GLenum RENDERBUFFER_WIDTH = 0x8D42, RENDERBUFFER_HEIGHT = 0x8D43, RENDERBUFFER_INTERNAL_FORMAT = 0x8D44,
                  RENDERBUFFER_SAMPLES = 0x8CAB;
+constexpr GLenum ELEMENT_ARRAY_BUFFER_BINDING = 0x8895, VERTEX_ATTRIB_ARRAY_ENABLED = 0x8622,
+                 VERTEX_ATTRIB_ARRAY_SIZE = 0x8623, VERTEX_ATTRIB_ARRAY_STRIDE = 0x8624,
+                 VERTEX_ATTRIB_ARRAY_TYPE = 0x8625, VERTEX_ATTRIB_ARRAY_NORMALIZED = 0x886A,
+                 VERTEX_ATTRIB_ARRAY_BUFFER_BINDING = 0x889F, VERTEX_ATTRIB_ARRAY_POINTER = 0x8645;
+constexpr GLenum BYTE_ = 0x1400, SHORT_ = 0x1402, INT_ = 0x1404, HALF_FLOAT = 0x140B;
 constexpr GLenum ARRAY_BUFFER = 0x8892, ELEMENT_ARRAY_BUFFER = 0x8893, UNIFORM_BUFFER = 0x8A11,
                  SHADER_STORAGE_BUFFER = 0x90D2, COPY_READ_BUFFER = 0x8F36, STREAM_DRAW = 0x88E0, DYNAMIC_DRAW = 0x88E8;
 constexpr GLenum VERTEX_SHADER = 0x8B31, FRAGMENT_SHADER = 0x8B30, GEOMETRY_SHADER = 0x8DD9,
@@ -189,6 +194,9 @@ constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02, SHADING_L
 // Used when the driver has them.
 #define HVR_GL_OPTIONAL(X)                                                                                   \
     X(void, glGetNamedBufferSubData, (GLuint buffer, GLintptr offset, GLsizeiptr size, void* data))          \
+    X(GLint, glGetAttribLocation, (GLuint program, const GLchar* name))                                      \
+    X(void, glGetVertexAttribiv, (GLuint index, GLenum pname, GLint * params))                               \
+    X(void, glGetVertexAttribPointerv, (GLuint index, GLenum pname, void** pointer))                         \
     X(void, glGetObjectLabel, (GLenum identifier, GLuint name, GLsizei bufSize, GLsizei * length,            \
                                GLchar * label))                                                              \
     X(void, glGetNamedFramebufferAttachmentParameteriv, (GLuint fb, GLenum attachment, GLenum pname,         \
