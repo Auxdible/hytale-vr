@@ -17,7 +17,9 @@
   claws do their charged swings, spears, bombs, kunai, darts and throwing
   arrows are thrown, and staffs, wands and spellbooks cast. Thrown items fly
   the way your hand threw them (an upward throw lobs a bomb further).
-- Hoes, sickles, shears and watering cans do their own work on a swing, and
+- Hoes, sickles, shears, watering cans, feedbags, fertilizer and the farming
+  collar do their own work on a swing (the drill runs on the held trigger
+  and is no longer swung), and
   a shield bashes; before, a swing was a bare-handed hit.
 - A shield raised in front of you blocks (with a shield in your off-hand
   slot, or held).

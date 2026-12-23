@@ -47,6 +47,10 @@ class HeldKindsTest {
         assertEquals("farm", kind("Tool_Sickle_Steel_Rusty", "Sickle", false, false));
         assertEquals("farm", kind("Tool_Shears_Basic", "Shears", false, false));
         assertEquals("farm", kind("Tool_Watering_Can", "Watering_Can", false, false));
+        assertEquals("farm", kind("Tool_Feedbag", "Block", false, true));
+        assertEquals("farm", kind("Tool_Fertilizer_Crystal", "Block", false, true));
+        assertEquals("farm", kind("Farming_Collar", "Item", false, true));
+        assertEquals("drill", kind("Tool_Drill_Scrap", "Drill", false, true));
         assertEquals("item", kind("Tool_Map", "Block", false, true));
         assertEquals("tool", kind("Tool_Pickaxe_Wood", "Pickaxe", false, true));
         assertEquals("tool", kind("Tool_Shovel_Thorium", "Shovel", false, true));
