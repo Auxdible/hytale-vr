@@ -1,5 +1,6 @@
-# Hytale VR installer. Copies opengl32.dll and the HytaleVR folder next to
-# HytaleClient.exe, or removes them with -Uninstall.
+# Hytale VR installer. Copies opengl32.dll next to HytaleClient.exe and the rest
+# to %LOCALAPPDATA%\HytaleVR, or removes them with -Uninstall. Only the DLL goes
+# in Hytale's game folder, which a Hytale update replaces, so settings survive.
 param(
     [switch]$Uninstall,
     [string]$ClientDir
@@ -8,8 +9,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $package = Split-Path -Parent $MyInvocation.MyCommand.Path
 $files = Join-Path $package 'files'
-$stateDir = Join-Path $env:LOCALAPPDATA 'HytaleVR'
-$savedClient = Join-Path $stateDir 'client-path.txt'
+$dataDir = Join-Path $env:LOCALAPPDATA 'HytaleVR'
+$savedClient = Join-Path $dataDir 'client-path.txt'
 
 function Say([string]$text, [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
 
@@ -55,6 +56,65 @@ function Wait-GameClosed {
 
 function Hash([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
 
+# Older versions kept everything in a HytaleVR folder inside the Client folder.
+# Move what matters out of it, then remove it.
+function Move-OldData([string]$old) {
+    if (-not (Test-Path -LiteralPath $old -PathType Container)) { return }
+    New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+    foreach ($name in @('settings.ini', 'hytale_settings_before_vr.json', 'install.json', 'backup', 'logs')) {
+        $from = Join-Path $old $name
+        $to = Join-Path $dataDir $name
+        if ((Test-Path -LiteralPath $from) -and -not (Test-Path -LiteralPath $to)) {
+            Move-Item -LiteralPath $from -Destination $to
+        }
+    }
+    Remove-Item -LiteralPath $old -Recurse -Force
+    Say "Moved Hytale VR's settings and logs to $dataDir."
+}
+
+# Hytale VR turns these off in Hytale's own settings (src/core/hytale_settings.h),
+# and raises the field of view to 120. Put back what the player had before,
+# for each one still at its VR value.
+$vrValues = New-Object System.Collections.Hashtable
+$vrValues['ViewBobbingEffect'] = 'false'
+$vrValues['ViewBobbingIntensity'] = '0'
+$vrValues['CameraShakeEffect'] = 'false'
+$vrValues['FirstPersonCameraShakeIntensity'] = '0'
+$vrValues['ThirdPersonCameraShakeIntensity'] = '0'
+$vrValues['SprintFovEffect'] = 'false'
+
+function Restore-HytaleSettings([string]$backupPath) {
+    if (-not (Test-Path -LiteralPath $backupPath)) { return }
+    $settings = @('UserData\Settings.json', 'Settings.json') |
+        ForEach-Object { Join-Path $env:APPDATA "Hytale\$_" } |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $settings) { return }
+    $pattern = '"([^"]+)"(\s*:\s*)([^,}\]\s"]+)'
+    $before = New-Object System.Collections.Hashtable
+    foreach ($m in [regex]::Matches([IO.File]::ReadAllText($backupPath), $pattern)) {
+        $before[$m.Groups[1].Value] = $m.Groups[3].Value
+    }
+    $restored = New-Object System.Collections.Generic.List[string]
+    $text = [IO.File]::ReadAllText($settings)
+    $result = [regex]::Replace($text, $pattern, {
+        param($m)
+        $key = $m.Groups[1].Value
+        $value = $m.Groups[3].Value
+        $name = $key.ToLowerInvariant()
+        $vr = $null
+        if ($vrValues.ContainsKey($key)) { $vr = $vrValues[$key] }
+        elseif ($name -notmatch 'sprint' -and ($name -match 'fieldofview' -or $name -eq 'fov')) { $vr = '120' }
+        if ($vr -and $value -eq $vr -and $before.ContainsKey($key) -and $before[$key] -ne $value) {
+            $restored.Add($key)
+            return '"' + $key + '"' + $m.Groups[2].Value + $before[$key]
+        }
+        return $m.Value
+    })
+    if ($restored.Count -eq 0) { return }
+    [IO.File]::WriteAllText($settings, $result, (New-Object System.Text.UTF8Encoding $false))
+    Say "Put back your own Hytale settings: $(($restored | Select-Object -Unique) -join ', ')."
+}
+
 Say ''
 Say 'Hytale VR' White
 Say '---------'
@@ -68,20 +128,23 @@ if (-not $client) { throw 'No Hytale client folder was selected.' }
 Say "Hytale client: $client"
 
 $proxy = Join-Path $client 'opengl32.dll'
-$dataDir = Join-Path $client 'HytaleVR'
 $record = Join-Path $dataDir 'install.json'
 $backup = Join-Path $dataDir 'backup\opengl32.dll'
 
 Wait-GameClosed
+Move-OldData (Join-Path $client 'HytaleVR')
 
 if ($Uninstall) {
-    if (-not (Test-Path -LiteralPath $record)) {
-        Say 'Hytale VR is not installed in this folder.' Yellow
+    if (-not (Test-Path -LiteralPath $dataDir)) {
+        Say 'Hytale VR is not installed.' Yellow
         exit 0
     }
-    $info = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
-    if ((Test-Path -LiteralPath $proxy) -and ((Hash $proxy) -eq $info.proxy_sha256)) {
-        Remove-Item -LiteralPath $proxy -Force
+    # A Hytale update may already have removed the DLL and the record with it.
+    if (Test-Path -LiteralPath $record) {
+        $info = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
+        if ((Test-Path -LiteralPath $proxy) -and ((Hash $proxy) -eq $info.proxy_sha256)) {
+            Remove-Item -LiteralPath $proxy -Force
+        }
     }
     if (Test-Path -LiteralPath $backup) {
         Move-Item -LiteralPath $backup -Destination $proxy -Force
@@ -89,6 +152,7 @@ if ($Uninstall) {
     }
     $pluginJar = Join-Path $env:APPDATA 'Hytale\UserData\Mods\HytaleVR.jar'
     if (Test-Path -LiteralPath $pluginJar) { Remove-Item -LiteralPath $pluginJar -Force }
+    Restore-HytaleSettings (Join-Path $dataDir 'hytale_settings_before_vr.json')
     Remove-Item -LiteralPath $dataDir -Recurse -Force
     Say 'Hytale VR is uninstalled.' Green
     exit 0
@@ -140,11 +204,11 @@ $version = if (Test-Path -LiteralPath $versionFile) { (Get-Content -LiteralPath 
     installed_at = (Get-Date).ToString('s')
 } | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding UTF8
 
-New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
 Set-Content -LiteralPath $savedClient -Value $client -Encoding UTF8
 
 Say ''
 Say 'Hytale VR is installed.' Green
 Say 'Start SteamVR if you like (Hytale VR can also start it), then start Hytale.'
 Say 'Press F6 in game for the VR menu, then choose Enter VR.'
-Say 'If a Hytale update removes it, run Install.bat again.'
+Say "Settings and logs are in $dataDir."
+Say 'If a Hytale update removes Hytale VR, run Install.bat again. Your settings are kept.'
