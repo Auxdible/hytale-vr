@@ -15,6 +15,7 @@
 #include <string>
 
 #include "../core/controls.h"
+#include "../core/item_shape.h"
 #include "../core/held_moves.h"
 #include "../core/stereo_math.h"
 #include "avatar.h"
@@ -1251,6 +1252,7 @@ constexpr float kFirstPersonDepth = 0.55f;
 void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     const int off = 1 - main;
     g_view.hands[0].glow = g_view.hands[1].glow = 0;
+    g_view.grip_area = 0;
     const bool can = s.two_hand_grip && s.hytale_hand &&
                      (g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff" ||
                       g_held_kind == "tool" || g_held_kind == "farm" || aimed_kind()) &&
@@ -1282,6 +1284,18 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     }
     if (g_two_hands && !g_off_trigger.down) g_two_hands = false;
     g_view.hands[off].glow = g_two_hands ? 1.0f : in_reach ? 0.5f : 0.0f;
+    // As your other hand comes near, a yellow sleeve on the handle shows where
+    // it goes; it slides along with the hand and brightens within reach.
+    const float ws = std::max(s.world_scale, 0.1f);
+    const float tip = stereo::held_item_reach() / ws, tail = stereo::held_item_tail() / ws;
+    float spot = 0;
+    if (!g_two_hands && tip > 0 && off_hand_spot(along, reach, tip, tail, spot)) {
+        const float apart = length(to_other - axis * spot);
+        const float thick = 0.06f * s.item_size;
+        g_view.grip_area = in_reach ? 1.0f : 0.6f * std::clamp((0.3f - apart) / 0.15f, 0.0f, 1.0f);
+        g_view.grip_area_model =
+            g_hmd * grip * translation({0, 0, spot}) * scale({thick, thick, kOffHandSpot});
+    }
     if (!g_two_hands || length(to_other) < 0.03f) return;
     // Up the item from the lower hand through the upper one, still turned as your main hand turns it.
     const Vec3 z = normalize(to_other * g_two_hand_sign);
@@ -1639,6 +1653,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_world_frame = false;
         g_view.light = 1;
         g_view.target = false;
+        g_view.grip_area = 0;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {
             g_cinema_screen = place_screen(g_anchor_head, g_anchor_forward, settings.screen_distance, settings.screen_width,

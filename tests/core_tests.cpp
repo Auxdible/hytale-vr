@@ -254,6 +254,23 @@ void test_item_shape() {
         check(!m.grip_at_origin && near(m.grip, -20 + 0.15f * 40), "shovel is held near the handle's end");
     }
     {
+        // An axe: the head sticks out one side, the grip stays on the handle.
+        std::vector<Vec3> axe;
+        add_box(axe, {-1, -4, -1}, {1, 30, 1});
+        add_box(axe, {1, 22, -1}, {13, 30, 1});
+        const ItemMeasure m = measure_item(axe);
+        check(m.ok && near(m.center.x, 6) && near(m.handle_center.x, 0), "axe is held on its handle's line");
+        check(near(m.handle_center.y, m.center.y), "the handle's line keeps the height");
+    }
+    {
+        float spot = 0;
+        check(off_hand_spot(0.3f, 0.6f, 1.0f, 0.05f, spot) && near(spot, 0.3f), "the marked place follows the hand");
+        check(off_hand_spot(0.9f, 0.6f, 0.4f, 0.05f, spot) && near(spot, 0.35f), "it stays on the item");
+        check(off_hand_spot(-0.3f, 0.6f, 1.0f, 0.05f, spot) && near(spot, 0.1f), "no handle below: it goes above");
+        check(off_hand_spot(-0.2f, 0.6f, 1.0f, 0.5f, spot) && near(spot, -0.2f), "a long handle has room below");
+        check(!off_hand_spot(0.1f, 0.6f, 0.12f, 0.05f, spot), "a short item has no room");
+    }
+    {
         std::vector<Vec3> dot{{0, 0, 0}, {0.5f, 0.5f, 0}};
         check(!measure_item(dot).ok, "a tiny item can't be measured");
     }
