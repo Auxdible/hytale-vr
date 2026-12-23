@@ -1,5 +1,6 @@
 // Tests for the platform-free parts of the VR runtime.
 #include "../src/core/controls.h"
+#include "../src/core/held_moves.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
@@ -258,7 +259,80 @@ void test_item_shape() {
     }
 }
 
+void test_held_moves() {
+    using namespace hvr;
+    {
+        const HeldState plain = parse_held("weapon");
+        check(plain.kind == "weapon" && !plain.mounted && !plain.gliding && !plain.shield, "plain held kind");
+        const HeldState flags = parse_held("item+mounted+shield");
+        check(flags.kind == "item" && flags.mounted && flags.shield && !flags.gliding, "held kind with flags");
+        check(parse_held("glider+gliding").gliding, "gliding flag");
+        check(parse_held("").kind == "item", "an empty kind is an item");
+    }
+    check(charges("spear") && charges("staff") && charges("throw") && charges("weapon"), "held moves charge");
+    check(!charges("tool") && !charges("bow") && !charges("none"), "tools and bows don't charge");
+    check(thrown("spear") && thrown("throw") && !thrown("weapon"), "spears and bombs are thrown");
+    const float dt = 1.0f / 90;
+    {
+        ChargeRelease c;
+        bool fired = false;
+        check(c.step(true, true, dt, 0, fired) && !fired, "a flick as the trigger goes down doesn't let go");
+        for (int i = 0; i < 20; ++i) c.step(true, false, dt, 0, fired);
+        check(!c.step(true, true, dt, 0, fired) && fired, "a flick after holding lets go at once");
+        check(!c.step(true, false, dt, 0, fired) && !fired, "stays let go while the trigger is held");
+        check(!c.step(false, false, dt, 0, fired), "trigger up");
+        check(c.step(true, false, dt, 0, fired), "pressed again holds again");
+    }
+    {
+        ChargeRelease c;
+        bool fired = false;
+        for (int i = 0; i < 20; ++i) c.step(true, false, dt, 3, fired);
+        check(c.step(true, true, dt, 3, fired) && fired, "a throw holds on while the camera turns");
+        check(c.step(true, false, dt, 3, fired) && c.step(true, false, dt, 3, fired) &&
+                  c.step(true, false, dt, 3, fired),
+              "for the settle frames");
+        check(!c.step(true, false, dt, 3, fired), "then lets go");
+    }
+    {
+        GripChord g;
+        GripChord::Out o = g.step(true, 0, false, 0, dt);
+        check(o.modifier && !o.interact, "grip down waits before interacting");
+        o = g.step(false, 0, false, 0, dt);
+        check(o.interact, "a tap of the grip interacts");
+        int frames = 1;
+        while (g.step(false, 0, false, 0, dt).interact) ++frames;
+        check(frames == 4, "the tap holds interact four frames");
+    }
+    {
+        GripChord g;
+        g.step(true, 0, false, 0, dt);
+        GripChord::Out o = g.step(true, 2u, false, 0, dt);
+        check(o.ability == 1 && !o.interact, "grip and B is ability 2");
+        for (int i = 0; i < 60; ++i) o = g.step(true, 0, false, 0, dt);
+        check(!o.interact, "after a chord, holding the grip doesn't interact");
+        o = g.step(false, 0, false, 0, dt);
+        check(!o.interact, "nor does letting go");
+    }
+    {
+        GripChord g;
+        GripChord::Out o;
+        for (int i = 0; i < 40; ++i) o = g.step(true, 0, false, 0, dt);
+        check(o.interact, "holding the grip alone holds interact");
+        g = GripChord{};
+        g.step(true, 0, false, 0, dt);
+        o = g.step(true, 0, true, 0, dt);
+        check(o.pick_block, "grip and stick click picks the block");
+        g = GripChord{};
+        g.step(true, 0, false, 0, dt);
+        check(g.step(true, 0, false, 0.9f, dt).rotate_block, "grip and a stick push rotates the block");
+        check(!g.step(true, 0, false, 0.9f, dt).rotate_block, "once per push");
+        g.step(true, 0, false, 0, dt);
+        check(g.step(true, 0, false, -0.9f, dt).rotate_block, "again after the stick comes back");
+    }
+}
+
 int main() {
+    test_held_moves();
     test_stereo_math();
     test_screen_placement_and_hits();
     test_rigid_inverse();

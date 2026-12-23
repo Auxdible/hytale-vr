@@ -7,7 +7,7 @@ namespace hvr {
 
 // Key values are SDL3 scancodes, which name physical keys on any layout.
 namespace scancode {
-constexpr int A = 4, D = 7, E = 8, F = 9, Q = 20, S = 22, W = 26;
+constexpr int A = 4, D = 7, E = 8, F = 9, Q = 20, R = 21, S = 22, W = 26;
 constexpr int Escape = 41, Tab = 43, Space = 44;
 constexpr int F1 = 58, F6 = 63, F12 = 69;
 constexpr int LCtrl = 224, LShift = 225;
@@ -89,6 +89,19 @@ struct Settings {
     int key_back = scancode::S;
     int key_left = scancode::A;
     int key_right = scancode::D;
+    // Hytale's ability, rotate and pick keys (its defaults). Ability 4 has no
+    // keyboard key in Hytale until you give it one in Hytale's controls; set
+    // the same key here (0 = none).
+    int key_ability1 = scancode::Q;
+    int key_ability2 = scancode::E;
+    int key_ability3 = scancode::R;
+    int key_ability4 = 0;
+    int key_rotate_block = scancode::R;
+    // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
+    // throw, a staff's cast), then swing or throw to let it go.
+    bool swing_releases_charge = true;
+    // Raising your other hand in front of you with a shield there blocks.
+    bool raise_shield = true;
 
     // Menu
     int menu_key = scancode::F6;

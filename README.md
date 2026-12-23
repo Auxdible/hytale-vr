@@ -66,11 +66,21 @@ puts it back.
 | X | Inventory |
 | Y | VR menu |
 | Left grip | Crouch (or crouch for real) |
-| Right grip | Interact (F): benches, doors, chests (Shift in menus) |
+| Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
+| Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
+| Right grip + right stick click | Pick block (middle click) |
+| Right grip + right stick left or right | Rotate the block you're placing |
+| Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
+| Raise your other hand with a shield | Block |
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |
 
-Bindings can be changed in SteamVR's controller settings.
+Bindings can be changed in SteamVR's controller settings. The ability keys
+follow Hytale's defaults (Q, E, R; Rotate Block is R too). Hytale has no
+keyboard key for Ability 4 (the crossbow's manual reload): give it one in
+Hytale's controls and set the same key as `key_ability4` in the VR settings
+file. While you ride a boat or mount, the left stick steers it as it is
+(A and D turn) instead of walking where you look.
 
 ## How it works
 

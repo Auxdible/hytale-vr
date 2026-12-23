@@ -15,6 +15,7 @@
 #include <string>
 
 #include "../core/controls.h"
+#include "../core/held_moves.h"
 #include "../core/stereo_math.h"
 #include "avatar.h"
 #include "gl_api.h"
@@ -234,6 +235,7 @@ void stick(::vr::VRActionHandle_t action, float& x, float& y) {
 }
 
 float g_hand_speed[2] = {};  // meters per second, this frame
+Vec3 g_hand_velocity[2];      // meters per second, standing space, this frame
 
 // The Hytale VR server plugin, when it's installed on the world you're in. It
 // lands swings where your hand is, without Hytale's click and swing animation.
@@ -249,6 +251,8 @@ bool g_plugin_click = false;  // the plugin asked for Hytale's own attack (a wea
 float g_aim_distance = -1;
 uint64_t g_aim_at = 0, g_aim_asked = 0;
 std::string g_held_kind = "none";
+// What your character is doing, from the plugin along with the held kind.
+bool g_mounted = false, g_gliding = false, g_shield_ready = false;
 // From the plugin: where Hytale's camera should look (its own axes) to hit
 // the middle of what the hand's ray reaches.
 Vec3 g_aim_look;
@@ -323,8 +327,14 @@ void poll_plugin() {
                 g_aim_look.z = std::strtof(end, &end);
                 g_aim_look_valid = length(g_aim_look) > 0.5f;
             }
-            if (held != g_held_kind) logf("Plugin: holding a %s", held.c_str());
-            g_held_kind = held;
+            const HeldState state = parse_held(held);
+            if (state.kind != g_held_kind) logf("Plugin: holding a %s", state.kind.c_str());
+            if (state.mounted != g_mounted) logf(state.mounted ? "Plugin: riding" : "Plugin: not riding");
+            if (state.gliding != g_gliding) logf(state.gliding ? "Plugin: gliding" : "Plugin: not gliding");
+            g_held_kind = state.kind;
+            g_mounted = state.mounted;
+            g_gliding = state.gliding;
+            g_shield_ready = state.shield;
             g_aim_at = GetTickCount64();
             if (!g_aim_asked_along.empty()) {
                 g_aim_answer_along = g_aim_asked_along.front();
@@ -337,7 +347,10 @@ void poll_plugin() {
     const bool now = plugin().connected();
     if (now != was) logf(now ? "Connected to the Hytale VR server plugin" : "Lost the Hytale VR server plugin");
     g_plugin_connected = now;
-    if (!now) g_held_kind = "none", g_aim_asked_along.clear();
+    if (!now) {
+        g_held_kind = "none", g_aim_asked_along.clear();
+        g_mounted = g_gliding = g_shield_ready = false;
+    }
 }
 
 // Whether the plugin's latest aim answer is fresh and was asked along about
@@ -455,6 +468,7 @@ float g_vignette = 0;        // eased toward g_motion
 
 bool hand_pose(int hand, Mat4& pose) {
     g_hand_speed[hand] = 0;
+    g_hand_velocity[hand] = {};
     ::vr::InputPoseActionData_t data{};
     if (!g_actions.hand[hand] ||
         ::vr::VRInput()->GetPoseActionDataForNextFrame(g_actions.hand[hand], ::vr::TrackingUniverseStanding, &data,
@@ -464,6 +478,7 @@ bool hand_pose(int hand, Mat4& pose) {
     pose = from_rows34(data.pose.mDeviceToAbsoluteTracking.m);
     const float* v = data.pose.vVelocity.v;
     g_hand_speed[hand] = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    g_hand_velocity[hand] = {v[0], v[1], v[2]};
     return true;
 }
 
@@ -487,12 +502,32 @@ struct Swing {
     HandRay from[2];        // where its blade began
 } g_swing;
 
-// Held kinds a flick swings: weapons, tools and an empty hand. Not a bow
-// (pulling the string back would read as a swing), and not a crossbow, gun,
-// food, block or other item, where a flick would fire, eat or place.
+// Held kinds a flick swings: weapons (spears and staffs too, which swing in
+// melee), tools, an empty hand, and items whose own click does their work
+// (hoes, sickles, shears, a shield's bash). Not a bow (pulling the string
+// back would read as a swing), and not a crossbow, gun, thrown item, food,
+// block or other item, where a flick would fire, eat or place.
+bool clicks_on_swing();
 bool swings_to_hit() {
-    return g_held_kind == "weapon" || g_held_kind == "tool" || g_held_kind == "none";
+    return g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff" || g_held_kind == "tool" ||
+           g_held_kind == "none" || clicks_on_swing();
 }
+
+// Kinds whose swing is Hytale's own click rather than a hit the plugin works
+// out: a hoe tills, a sickle reaps, shears shear, a shield bashes.
+bool clicks_on_swing() { return g_held_kind == "farm" || g_held_kind == "shield"; }
+
+// Hold the trigger to charge a held move, then swing or throw to let it go
+// (see ChargeRelease). For the attack button and the use button (a kunai
+// is thrown with use).
+ChargeRelease g_charge_primary, g_charge_use;
+// A throw lets go along the way your hand was moving, not where it points:
+// the camera turns there for the frames before the button goes up.
+struct Throw {
+    int frames = 0;
+    Vec3 direction{0, 0, -1};
+} g_throw;
+GripChord g_chord;
 
 // Crouching in your room: holds Hytale's crouch key, and lifts the view by
 // however far Hytale lowers its camera, since your own head already went down.
@@ -551,8 +586,12 @@ void controls(const FrameContext& context, float dt) {
 
     for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].valid = hand_pose(hand, g_view.hands[hand].pose);
 
-    if (boolean(g_actions.vr_menu).pressed) g_menu_button = true;
-    if (boolean(g_actions.recenter).pressed) g_recenter = true;
+    // In the world the right grip held makes the face buttons and the right
+    // stick's click Hytale's abilities and pick block (see GripChord).
+    const bool chord_world = s.controller_input && g_world_frame && context.game_relative && !context.menu_open;
+    const bool chord_grip = chord_world && boolean(g_actions.hotbar_next).down;
+    if (boolean(g_actions.vr_menu).pressed && !chord_grip) g_menu_button = true;
+    if (boolean(g_actions.recenter).pressed && !chord_grip) g_recenter = true;
 
     // Laser pointer: drives the mouse whenever Hytale shows a cursor or our menu is open.
     const bool pointer_mode = context.menu_open || !context.game_relative;
@@ -618,14 +657,24 @@ void controls(const FrameContext& context, float dt) {
         g_swing.click_frames = 3;
     }
     if (s.swing_to_hit && g_world_frame && context.game_relative && !context.menu_open && swings_to_hit()) {
-        const bool weapon = g_held_kind == "weapon" && g_plugin_connected;
+        const bool weapon =
+            (g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff") && g_plugin_connected;
+        // While the trigger charges a held move, a flick lets it go (below) instead.
+        const bool charging = s.swing_releases_charge && charges(g_held_kind) &&
+                              (s.left_handed ? left_trigger.down : right_trigger.down);
         for (int hand = 0; hand < 2; ++hand) {
             if (hand != attack_hand && !stereo::offhand_item()) continue;
             const float speed = g_hand_speed[hand];
+            if (charging && hand == attack_hand) {
+                g_swing.armed[hand] = false;
+                g_swing.pending[hand] = false;
+            }
             if (g_swing.armed[hand] && speed > s.swing_speed && g_swing.cooldown[hand] <= 0) {
                 g_swing.armed[hand] = false;
                 g_swing.cooldown[hand] = 0.3f;
-                if (weapon && swing_start(hand, s.world_scale, g_swing.from[hand])) {
+                if (clicks_on_swing()) {
+                    g_swing.click_frames = 3;  // Hytale's own click, toward where the hand points
+                } else if (weapon && swing_start(hand, s.world_scale, g_swing.from[hand])) {
                     g_swing.pending[hand] = true;
                     g_swing.pending_t[hand] = 0;
                     g_swing.peak[hand] = speed;
@@ -655,6 +704,34 @@ void controls(const FrameContext& context, float dt) {
     }
     bool primary = (s.left_handed ? left_trigger.down : right_trigger.down) || g_swing.click_frames > 0;
     bool use = s.left_handed ? right_trigger.down : left_trigger.down;
+    // Charged moves: hold the trigger, then swing or throw to let go. A
+    // thrown item keeps the button down a few frames more while the camera
+    // turns the way your hand threw.
+    if (s.swing_releases_charge && charges(g_held_kind) && g_world_frame && !pointer_mode && !context.menu_open &&
+        context.game_relative) {
+        const bool flick = g_hand_speed[attack_hand] > s.swing_speed;
+        const int settle = thrown(g_held_kind) ? 8 : 0;
+        bool fired_primary = false, fired_use = false;
+        const bool primary_held = g_charge_primary.step(s.left_handed ? left_trigger.down : right_trigger.down, flick,
+                                                        dt, settle, fired_primary);
+        // Only thrown items let the use button go on a flick (a kunai).
+        const bool use_held = g_held_kind == "throw"
+                                  ? g_charge_use.step(use, flick, dt, settle, fired_use)
+                                  : use;
+        primary = primary_held || g_swing.click_frames > 0;
+        use = use_held;
+        if ((fired_primary || fired_use) && settle > 0 && length(g_hand_velocity[attack_hand]) > 0.5f)
+            g_throw = Throw{settle, normalize(g_hand_velocity[attack_hand])};
+        if (fired_primary || fired_use) {
+            if (g_actions.haptic[attack_hand])
+                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[attack_hand], 0, 0.05f, 110.0f, 0.8f,
+                                                            ::vr::k_ulInvalidInputValueHandle);
+        }
+    } else {
+        g_charge_primary = ChargeRelease{};
+        g_charge_use = ChargeRelease{};
+        g_throw = Throw{};
+    }
     // The other hand's trigger takes hold of a two-handed item instead of using.
     g_off_trigger = s.left_handed ? right_trigger : left_trigger;
     const bool two_hand_trigger = g_two_hands || (g_two_hand_near && g_off_trigger.pressed);
@@ -716,13 +793,30 @@ void controls(const FrameContext& context, float dt) {
         const Vec3 mouth = transform_point(g_hmd, {0, -0.09f, -0.06f});
         eating = length(position_of(g_view.hands[holder].pose * translation(kPalm)) - mouth) < 0.16f;
     }
+    // A shield raised in front of you blocks: your other hand with a shield
+    // in the off-hand slot, or the item hand holding one. Hytale's guard is
+    // its use button, held while the shield is up.
+    bool blocking = false;
+    if (s.raise_shield && in_world && g_hmd_valid && (g_shield_ready || g_held_kind == "shield")) {
+        const int shield_hand = g_held_kind == "shield" ? holder : 1 - attack_hand;
+        const HandView& hand = g_view.hands[shield_hand];
+        if (hand.valid && !(g_two_hands && shield_hand != holder)) {
+            const Vec3 local = transform_point(inverse_rigid(g_hmd), position_of(hand.pose * translation(kPalm)));
+            // In front of your face or chest, not down at your side.
+            static bool raised = false;
+            const float ahead = raised ? 0.12f : 0.18f, low = raised ? -0.42f : -0.35f;
+            raised = -local.z > ahead && local.y > low && std::fabs(local.x) < 0.4f;
+            blocking = raised;
+        }
+    }
     // Using something turns Hytale's camera to what your hand points at
     // first, so blocks go where you point and arrows fly where the bow aims.
     const bool drawing = g_held_kind == "bow" && primary;
     send_aim(s, drawing, primary || use);
     Vec3 origin, direction;
+    // Not with a glider, whose use opens it above your head.
     const bool act = s.aim_actions_by_hand && in_world && (primary || use) && !eating && g_hmd_valid &&
-                     action_ray(s, drawing, origin, direction);
+                     g_held_kind != "glider" && action_ray(s, drawing, origin, direction);
     if (act) {
         const bool fresh = g_plugin_connected && g_aim_distance > 0 && GetTickCount64() - g_aim_at < 500;
         // A weapon swing's click turns to the mob its blade passed through.
@@ -733,7 +827,9 @@ void controls(const FrameContext& context, float dt) {
         // leaves from Hytale's eye toward what that line hits. Only while the
         // hand still points the way the plugin was asked about; after a fast
         // turn its distance goes along the ray as it points now.
-        if (swung)
+        if (g_throw.frames > 0)
+            g_act.direction = g_throw.direction;
+        else if (swung)
             g_act.direction = normalize(transform_direction(rotation_y(-g_yaw_offset), g_swing_look));
         else if (fresh && g_aim_look_valid && aim_answer_fits(direction))
             g_act.direction = normalize(transform_direction(rotation_y(-g_yaw_offset), g_aim_look));
@@ -748,13 +844,14 @@ void controls(const FrameContext& context, float dt) {
     } else {
         g_act = HandAction{};
     }
+    if (g_throw.frames > 0) --g_throw.frames;
     const bool through = !g_act.aiming || g_act.pressing;
     if (through) {
         if (g_taps.primary > 0) --g_taps.primary;
         if (g_taps.use > 0) --g_taps.use;
     }
     input::mouse_button(1, primary && through);
-    input::mouse_button(3, (use && through) || eating);
+    input::mouse_button(3, (use && through) || eating || blocking);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
         const Pressed* triggers[2] = {&left_trigger, &right_trigger};
@@ -775,7 +872,10 @@ void controls(const FrameContext& context, float dt) {
         Vec3 engine_forward, engine_position;
         const HandView& off_hand = g_view.hands[s.left_handed ? 1 : 0];
         const bool by_hand = s.move_with == 1 && off_hand.valid;
-        if (g_world_frame && g_hmd_valid && stereo::engine_camera(engine_view, engine_forward, engine_position)) {
+        // Riding, the stick steers what you ride as it is (A and D turn a
+        // boat), whichever way you look.
+        if (!g_mounted && g_world_frame && g_hmd_valid &&
+            stereo::engine_camera(engine_view, engine_forward, engine_position)) {
             const Vec3 facing = by_hand ? transform_direction(off_hand.pose, {0, 0, -1})
                                         : transform_direction(g_hmd, {0, 0, -1});
             const float turn = MouseFollower::wrap(yaw_of(facing) + g_yaw_offset - yaw_of(engine_forward));
@@ -785,12 +885,51 @@ void controls(const FrameContext& context, float dt) {
     MoveKeys move = play ? stick_to_keys(mx, my, s.deadzone) : MoveKeys{};
     g_stick_moving = move.forward || move.back || move.left || move.right;
     g_motion = g_stick_moving ? std::fmin(1.0f, std::sqrt(mx * mx + my * my)) : 0.0f;
-    if (play && !g_stick_moving) move = g_room_keys;
+    if (play && !g_stick_moving && !g_mounted) move = g_room_keys;
     input::key(s.key_forward, move.forward);
     input::key(s.key_back, move.back);
     input::key(s.key_left, move.left);
     input::key(s.key_right, move.right);
-    input::key(s.key_jump, play && boolean(g_actions.jump).down);
+    float lx, ly;
+    stick(g_actions.look, lx, ly);
+    const Pressed jump_button = boolean(g_actions.jump), back_button = boolean(g_actions.back),
+                  inventory_button = boolean(g_actions.inventory), menu_button = boolean(g_actions.vr_menu);
+    GripChord::Out chord;
+    if (play && chord_world && !pointer_mode) {
+        const unsigned face = (jump_button.pressed ? 1u : 0u) | (back_button.pressed ? 2u : 0u) |
+                              (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
+        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(g_actions.recenter).pressed, lx, dt);
+    } else {
+        g_chord = GripChord{};
+    }
+    // Ability, rotate and pick presses are held a few frames so Hytale sees them.
+    static int ability_frames[4] = {}, rotate_frames = 0, pick_frames = 0;
+    if (chord.ability >= 0) ability_frames[chord.ability] = 4;
+    if (chord.rotate_block) rotate_frames = 4;
+    if (chord.pick_block) pick_frames = 4;
+    {
+        const int keys[5] = {s.key_ability1, s.key_ability2, s.key_ability3, s.key_ability4, s.key_rotate_block};
+        const bool want[5] = {ability_frames[0] > 0, ability_frames[1] > 0, ability_frames[2] > 0,
+                              ability_frames[3] > 0, rotate_frames > 0};
+        // Two actions can share a key (Hytale's Ability 3 and Rotate Block are both R).
+        for (int i = 0; i < 5; ++i) {
+            if (keys[i] <= 0) continue;
+            bool down = false;
+            for (int j = 0; j < 5; ++j) down = down || (keys[j] == keys[i] && want[j]);
+            input::key(keys[i], play && down);
+        }
+        for (int& f : ability_frames) f = std::max(0, f - 1);
+        rotate_frames = std::max(0, rotate_frames - 1);
+        input::mouse_button(2, play && pick_frames > 0);
+        pick_frames = std::max(0, pick_frames - 1);
+    }
+    if (chord.ability >= 0 || chord.pick_block || chord.rotate_block) {
+        const int hand = s.left_handed ? 0 : 1;
+        if (g_actions.haptic[hand])
+            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.02f, 160.0f, 0.4f,
+                                                        ::vr::k_ulInvalidInputValueHandle);
+    }
+    input::key(s.key_jump, play && jump_button.down && !chord.modifier);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
     const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down;
     const Pressed sprint_button = boolean(g_actions.sprint);
@@ -806,10 +945,11 @@ void controls(const FrameContext& context, float dt) {
         input::key(225, shift);
     }
     input::key(s.key_crouch, play && (boolean(g_actions.crouch).down || g_crouch.down));
-    input::key(s.key_inventory, play && boolean(g_actions.inventory).down);
-    input::key(41 /* Escape */, play && boolean(g_actions.back).down);
-    // In the world the right grip interacts (opens benches, doors, chests).
-    input::key(s.key_interact, play && !pointer_mode && boolean(g_actions.hotbar_next).down);
+    input::key(s.key_inventory, play && inventory_button.down && !chord.modifier);
+    input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
+    // In the world the right grip interacts (opens benches, doors, chests,
+    // mounts and dismounts): on a tap, or held on its own.
+    input::key(s.key_interact, play && !pointer_mode && chord.interact);
     // A hotbar slot touched last frame: tap its number key.
     if (g_touch.key) {
         input::key(g_touch.key, play && g_touch.press_frames > 0);
@@ -820,9 +960,11 @@ void controls(const FrameContext& context, float dt) {
         }
     }
 
-    float lx, ly;
-    stick(g_actions.look, lx, ly);
-    if (g_world_frame && !pointer_mode) {
+    if (g_world_frame && !pointer_mode && chord.modifier) {
+        // The grip holds the stick for Rotate Block; it doesn't turn you.
+        g_snap_armed = g_flick_armed = false;
+        g_scroll = 0;
+    } else if (g_world_frame && !pointer_mode) {
         // In the world your head aims; the stick turns your body.
         const float x = stick_curve(lx, s.deadzone);
         const float pi = 3.14159265f;
@@ -1048,7 +1190,8 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     const int off = 1 - main;
     g_view.hands[0].glow = g_view.hands[1].glow = 0;
     const bool can = s.two_hand_grip && s.hytale_hand &&
-                     (g_held_kind == "weapon" || g_held_kind == "tool" || aimed_kind()) &&
+                     (g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff" ||
+                      g_held_kind == "tool" || g_held_kind == "farm" || aimed_kind()) &&
                      !stereo::offhand_item() && setup.grip_valid[main] && setup.grip_valid[off];
     if (!can) {
         g_two_hands = g_two_hand_near = false;
@@ -1262,11 +1405,13 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.no_occlusion = s.no_occlusion;
     setup.steady = s.steady_view;
     setup.lift = g_crouch.lift;
-    setup.show_arms = s.show_arms;
+    // An open glider is held above your head by both arms, as Hytale draws
+    // it in first person, not in one controller's hand.
+    setup.show_arms = s.show_arms || g_gliding;
     // Hytale's hand and item go on the attack hand: from the controller's tip
     // back to the palm, tipped forward by item_tilt.
     const int grip_hand = item_hand(s);
-    setup.hytale_hand = s.hytale_hand;
+    setup.hytale_hand = s.hytale_hand && !g_gliding;
     setup.item_size = s.item_size;
     setup.item_hand = grip_hand;
     setup.held = g_held_kind == "bow"     ? stereo::EyeSetup::Held::Bow
