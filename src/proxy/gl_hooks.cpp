@@ -204,17 +204,20 @@ void APIENTRY hook_glDrawArraysInstancedBaseInstance(GLenum mode, GLint first, G
 void APIENTRY hook_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* indices,
                                            GLsizei instances) {
     if (WATCHING) census::on_draw("DrawElementsInstanced", mode, count, instances);
-    stereo_draw(mode, count, [&] { real_glDrawElementsInstanced(mode, count, type, indices, instances); });
+    stereo_draw(mode, count, [&] { real_glDrawElementsInstanced(mode, count, type, indices, instances); },
+                {true, type, indices, 0});
 }
 void APIENTRY hook_glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices,
                                             GLint base) {
     if (WATCHING) census::on_draw("DrawElementsBaseVertex", mode, count, 1);
-    stereo_draw(mode, count, [&] { real_glDrawElementsBaseVertex(mode, count, type, indices, base); });
+    stereo_draw(mode, count, [&] { real_glDrawElementsBaseVertex(mode, count, type, indices, base); },
+                {true, type, indices, base});
 }
 void APIENTRY hook_glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices,
                                                      GLsizei instances, GLint base) {
     if (WATCHING) census::on_draw("DrawElementsInstancedBaseVertex", mode, count, instances);
-    stereo_draw(mode, count, [&] { real_glDrawElementsInstancedBaseVertex(mode, count, type, indices, instances, base); });
+    stereo_draw(mode, count, [&] { real_glDrawElementsInstancedBaseVertex(mode, count, type, indices, instances, base); },
+                {true, type, indices, base});
 }
 void APIENTRY hook_glDrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GLsizei count, GLenum type,
                                                                  const void* indices, GLsizei instances, GLint base,
@@ -225,12 +228,14 @@ void APIENTRY hook_glDrawElementsInstancedBaseVertexBaseInstance(GLenum mode, GL
 void APIENTRY hook_glDrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type,
                                        const void* indices) {
     if (WATCHING) census::on_draw("DrawRangeElements", mode, count, 1);
-    stereo_draw(mode, count, [&] { real_glDrawRangeElements(mode, start, end, count, type, indices); });
+    stereo_draw(mode, count, [&] { real_glDrawRangeElements(mode, start, end, count, type, indices); },
+                {true, type, indices, 0});
 }
 void APIENTRY hook_glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type,
                                                  const void* indices, GLint base) {
     if (WATCHING) census::on_draw("DrawRangeElementsBaseVertex", mode, count, 1);
-    stereo_draw(mode, count, [&] { real_glDrawRangeElementsBaseVertex(mode, start, end, count, type, indices, base); });
+    stereo_draw(mode, count, [&] { real_glDrawRangeElementsBaseVertex(mode, start, end, count, type, indices, base); },
+                {true, type, indices, base});
 }
 void APIENTRY hook_glMultiDrawArrays(GLenum mode, const GLint* first, const GLsizei* count, GLsizei draws) {
     if (WATCHING) census::on_draw("MultiDrawArrays", mode, draws, 1);

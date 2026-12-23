@@ -179,7 +179,17 @@ void tune_hytale(const char* when) {
         std::string json;
         if (!read_file(path, json)) continue;
         // The field of view only for players who start in VR: it changes how Hytale looks on a monitor too.
-        const std::vector<std::string> changed = tune_hytale_settings(json, g_settings.vr_enabled);
+        std::vector<std::string> changed = tune_hytale_settings(json, g_settings.vr_enabled);
+        // Ability 4 needs a keyboard key for the VR controls to press.
+        if (g_settings.key_ability4 > 0) {
+            const bool had = ability4_key(json) != 0;
+            const int key = bind_ability4(json, g_settings.key_ability4);
+            if (key && !had) changed.push_back("InputActions.Ability4ItemAction");
+            if (key && key != g_settings.key_ability4) {
+                logf("Ability 4 is on scancode %d in Hytale's controls; the VR controls press that", key);
+                g_settings.key_ability4 = key;
+            }
+        }
         if (changed.empty()) {
             if (std::strcmp(when, "start") == 0) logf("Hytale's settings are already set for VR (%ls)", path.c_str());
             return;

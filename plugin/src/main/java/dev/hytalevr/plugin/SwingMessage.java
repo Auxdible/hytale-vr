@@ -1,19 +1,26 @@
 package dev.hytalevr.plugin;
 
 /**
- * A swing reported by the dashboard: which hand, where it points (origin
+ * A swing reported by the client: which hand, where it points (origin
  * relative to the player's eye), how fast it moved, and Hytale's own look
  * direction in the same axes so the axes can be checked against the server's.
+ * Newer clients also send where the hand was and pointed a moment before the
+ * swing and how far the held item reaches past the hand, so the blade's path
+ * can be traced; older ones leave those null and 0.
  */
-public record SwingMessage(int hand, double[] origin, double[] direction, double speed, double[] look) {
+public record SwingMessage(int hand, double[] origin, double[] direction, double speed, double[] look,
+                           double[] fromOrigin, double[] fromDirection, double reach) {
 
-    /** Parses "SWING hand ox oy oz dx dy dz speed lx ly lz"; returns null for anything else. */
+    /**
+     * Parses "SWING hand ox oy oz dx dy dz speed lx ly lz [fx fy fz fdx fdy fdz reach]";
+     * returns null for anything else.
+     */
     public static SwingMessage parse(String line) {
         final String[] parts = line.trim().split("\\s+");
-        if (parts.length != 12 || !parts[0].equals("SWING")) return null;
+        if ((parts.length != 12 && parts.length != 19) || !parts[0].equals("SWING")) return null;
         try {
             final int hand = Integer.parseInt(parts[1]);
-            final double[] values = new double[10];
+            final double[] values = new double[parts.length - 2];
             for (int i = 0; i < values.length; i++) {
                 values[i] = Double.parseDouble(parts[2 + i]);
                 if (!Double.isFinite(values[i])) return null;
@@ -25,8 +32,21 @@ public record SwingMessage(int hand, double[] origin, double[] direction, double
             final double[] direction = RayMath.normalize(values[3], values[4], values[5]);
             final double[] look = RayMath.normalize(values[7], values[8], values[9]);
             if (direction == null || look == null) return null;
+            double[] fromOrigin = null;
+            double[] fromDirection = null;
+            double reach = 0;
+            if (values.length == 17) {
+                for (int i = 10; i < 13; i++) {
+                    if (Math.abs(values[i]) > 4) return null;
+                }
+                fromOrigin = new double[] {values[10], values[11], values[12]};
+                fromDirection = RayMath.normalize(values[13], values[14], values[15]);
+                if (fromDirection == null) fromDirection = direction;
+                reach = Math.max(0, Math.min(values[16], 4));
+            }
             return new SwingMessage(hand == 0 ? 0 : 1,
-                    new double[] {values[0], values[1], values[2]}, direction, values[6], look);
+                    new double[] {values[0], values[1], values[2]}, direction, values[6], look,
+                    fromOrigin, fromDirection, reach);
         } catch (NumberFormatException e) {
             return null;
         }
