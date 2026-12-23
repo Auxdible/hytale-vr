@@ -150,7 +150,8 @@ void APIENTRY hvr_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
 
 void APIENTRY hvr_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
     if (!hvr::internal_call()) hvr::census::on_draw("DrawElements", mode, count, 1);
-    hvr::stereo_draw(mode, count, [&] { real_glDrawElements(mode, count, type, indices); });
+    hvr::stereo_draw(mode, count, [&] { real_glDrawElements(mode, count, type, indices); },
+                     hvr::stereo::DrawElements{true, type, indices, 0});
 }
 
 void APIENTRY hvr_glBindTexture(GLenum target, GLuint texture) {

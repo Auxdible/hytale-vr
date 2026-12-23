@@ -97,4 +97,63 @@ inline std::vector<std::string> tune_hytale_settings(std::string& json, bool fie
     return changed;
 }
 
+// Hytale's control for Ability 4 (a crossbow's reload, some weapons' moves)
+// has no keyboard key by default. Its id in Settings.json's InputActions is
+// its place in Hytale's list of server actions (MoveForwards is 0).
+constexpr int kAbility4ActionId = 15;
+
+// The keyboard key bound to Ability 4 in Hytale's settings JSON (an SDL
+// scancode), or 0 for none.
+inline int ability4_key(const std::string& json) {
+    const size_t at = json.find("\"Ability4ItemAction\"");
+    if (at == std::string::npos) return 0;
+    const size_t bindings = json.find("\"Bindings\"", at);
+    const size_t end = json.find(']', bindings);
+    if (bindings == std::string::npos || end == std::string::npos) return 0;
+    // The first keyboard binding (SourceType 0) in its list.
+    size_t entry = bindings;
+    while ((entry = json.find('{', entry)) != std::string::npos && entry < end) {
+        const size_t close = json.find('}', entry);
+        const std::string one = json.substr(entry, close - entry);
+        const size_t source = one.find("\"SourceType\"");
+        const size_t code = one.find("\"Scancode\"");
+        if (source != std::string::npos && code != std::string::npos &&
+            std::atoi(one.c_str() + one.find(':', source) + 1) == 0) {
+            const int key = std::atoi(one.c_str() + one.find(':', code) + 1);
+            if (key > 0) return key;
+        }
+        entry = close;
+    }
+    return 0;
+}
+
+// Gives Ability 4 a keyboard key in Hytale's settings JSON when it has none,
+// so the VR controls can press it. Leaves a key the player chose alone.
+// Returns the key Ability 4 has afterwards (0 if the JSON couldn't take one).
+inline int bind_ability4(std::string& json, int scancode) {
+    if (const int key = ability4_key(json)) return key;
+    if (scancode <= 0 || json.find("\"Ability4ItemAction\"") != std::string::npos) return 0;
+    const std::string entry = "\"Ability4ItemAction\": {\"Name\": \"Ability4ItemAction\", \"Id\": " +
+                              std::to_string(kAbility4ActionId) + ", \"Bindings\": [{\"SourceType\": 0, \"Scancode\": " +
+                              std::to_string(scancode) + "}]}";
+    const size_t actions = json.find("\"InputActions\"");
+    size_t open = std::string::npos;
+    std::string insert;
+    if (actions != std::string::npos) {
+        open = json.find('{', actions);
+        if (open == std::string::npos) return 0;
+        size_t next = open + 1;
+        while (next < json.size() && std::isspace(static_cast<unsigned char>(json[next]))) ++next;
+        insert = entry + (next < json.size() && json[next] == '}' ? "" : ", ");
+    } else {
+        open = json.find('{');
+        if (open == std::string::npos) return 0;
+        size_t next = open + 1;
+        while (next < json.size() && std::isspace(static_cast<unsigned char>(json[next]))) ++next;
+        insert = "\"InputActions\": {" + entry + "}" + (next < json.size() && json[next] == '}' ? "" : ", ");
+    }
+    json.insert(open + 1, insert);
+    return scancode;
+}
+
 }  // namespace hvr

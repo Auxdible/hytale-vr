@@ -39,6 +39,18 @@ class RayMathTest {
         assertEquals(1, swing.hand());
         assertEquals(-0.70711, swing.direction()[2], 1e-4);
         assertEquals(-1.0, swing.look()[2], 1e-9);
+        assertNull(swing.fromOrigin());
+    }
+
+    @Test
+    void parsesSwingWithItsPath() {
+        final SwingMessage swing = SwingMessage.parse("SWING 0 0.25 -0.3 -0.1 1 0 0 3.5 0 0 -1"
+                + " -0.25 -0.3 -0.1 -1 0 0 1.2");
+        assertNotNull(swing);
+        assertEquals(0, swing.hand());
+        assertEquals(-0.25, swing.fromOrigin()[0], 1e-9);
+        assertEquals(-1.0, swing.fromDirection()[0], 1e-9);
+        assertEquals(1.2, swing.reach(), 1e-9);
     }
 
     @Test
@@ -56,5 +68,32 @@ class RayMathTest {
         assertEquals(AxisMapping.FLIP_Z, AxisMapping.find(new double[] {0, 0, -1}, new double[] {0, 0, 1}));
         assertEquals(AxisMapping.FLIP_XZ, AxisMapping.find(new double[] {0.6, 0, -0.8}, new double[] {-0.6, 0, 0.8}));
         assertNull(AxisMapping.find(new double[] {0, 1, 0}, new double[] {0, 0, 1}));
+    }
+    @Test
+    void sidewaysSlashSweepsThroughMobBesideThePointing() {
+        // The hand points ahead (-z) the whole time but moves from the left to
+        // the right; a mob one block ahead and a little right is never pointed
+        // at from the start, but the blade passes through it.
+        final double share = RayMath.sweepThroughBox(new double[] {-1, 0, 0}, new double[] {0, 0, -1},
+                new double[] {1, 0, 0}, new double[] {0, 0, -1}, 1.5, 0.1,
+                0.2, -0.5, -1.4, 0.8, 0.5, -0.6);
+        assertTrue(share > 0);
+    }
+
+    @Test
+    void wristFlickSweepsThroughMobBesideTheHand() {
+        // The hand stays put and turns from pointing left to ahead and right.
+        final double share = RayMath.sweepThroughBox(new double[] {0, 0, 0}, new double[] {-1, 0, 0},
+                new double[] {0, 0, 0}, new double[] {0.7071, 0, -0.7071}, 1.2, 0.0,
+                -0.3, -0.3, -1.2, 0.3, 0.3, -0.6);
+        assertTrue(share > 0);
+    }
+
+    @Test
+    void sweepMissesMobOutOfReach() {
+        final double share = RayMath.sweepThroughBox(new double[] {-1, 0, 0}, new double[] {0, 0, -1},
+                new double[] {1, 0, 0}, new double[] {0, 0, -1}, 1.0, 0.1,
+                -0.5, -0.5, -4, 0.5, 0.5, -3);
+        assertEquals(0.0, share, 1e-9);
     }
 }

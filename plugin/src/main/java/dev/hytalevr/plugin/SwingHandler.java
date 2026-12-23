@@ -4,10 +4,13 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.math.shape.Box;
 import com.hypixel.hytale.math.vector.Transform;
+import com.hypixel.hytale.builtin.mounts.MountedComponent;
+import com.hypixel.hytale.protocol.MovementStates;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
 import com.hypixel.hytale.server.core.asset.type.item.config.ItemTool;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
+import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.modules.entity.component.BoundingBox;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
@@ -58,10 +61,26 @@ final class SwingHandler {
         final double oz = eye.z + offset[2];
 
         final ItemStack held = heldItem(player, store);
-        // Weapons go through Hytale's own attack (its damage, knockback and
-        // combos), which a plugin can't replay: the client clicks instead.
         final Item heldItem = held != null ? held.getItem() : null;
-        if (heldItem != null && heldItem.getWeapon() != null) return "click";
+        // Where the blade went: the mob it passed through, when the client
+        // sent the swing's path.
+        final Swept swept = swing.fromOrigin() != null
+                ? sweep(player, store, eye, mapping, swing, offset, direction) : null;
+        // Weapons go through Hytale's own attack (its damage, knockback and
+        // combos), which a plugin can't replay: the client clicks instead,
+        // with its camera turned to the mob the blade passed through.
+        if (heldItem != null && heldItem.getWeapon() != null) {
+            if (swept == null) return "click";
+            final double[] toTarget = RayMath.normalize(swept.center()[0] - eye.x, swept.center()[1] - eye.y,
+                    swept.center()[2] - eye.z);
+            if (toTarget == null) return "click";
+            final double[] way = mapping.apply(toTarget);  // the mapping is its own inverse
+            return String.format(java.util.Locale.ROOT, "click %.5f %.5f %.5f", way[0], way[1], way[2]);
+        }
+        if (swept != null) {
+            hitEntity(player, swept.target(), held, store);
+            return "entity";
+        }
 
         // Mobs and other players: the nearest bounding box the ray enters.
         Ref<EntityStore> entityHit = null;
@@ -117,6 +136,55 @@ final class SwingHandler {
         return "none";
     }
 
+    /** How far a blade reaches past the hand when the client doesn't say, in blocks. */
+    static final double DEFAULT_BLADE = 1.2;
+    /** Slack around a mob's box for a blade passing close by, in blocks. */
+    static final double BLADE_MARGIN = 0.15;
+
+    /** A mob a swing's blade passed through, and the middle of its box. */
+    private record Swept(Ref<EntityStore> target, double[] center) {}
+
+    /**
+     * The mob the blade passed through the most on its way from where the
+     * hand was to where it is, or null. offset and direction are the swing's
+     * end, already in the server's axes.
+     */
+    private static Swept sweep(Ref<EntityStore> player, Store<EntityStore> store, Vector3d eye, AxisMapping mapping,
+                               SwingMessage swing, double[] offset, double[] direction) {
+        final double reach = swing.reach() > 0.1 ? swing.reach() : DEFAULT_BLADE;
+        final double[] fromOffset = mapping.apply(swing.fromOrigin());
+        final double[] fromDirection = mapping.apply(swing.fromDirection());
+        final double[] from = {eye.x + fromOffset[0], eye.y + fromOffset[1], eye.z + fromOffset[2]};
+        final double[] to = {eye.x + offset[0], eye.y + offset[1], eye.z + offset[2]};
+        final Vector3d middle = new Vector3d((from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5, (from[2] + to[2]) * 0.5);
+        Swept best = null;
+        double bestShare = 0;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (Ref<EntityStore> candidate : TargetUtil.getAllEntitiesInSphere(middle, reach + 3.0, store)) {
+            if (candidate == null || !candidate.isValid() || candidate.getIndex() == player.getIndex()) continue;
+            final TransformComponent transform = store.getComponent(candidate, TransformComponent.getComponentType());
+            final BoundingBox bounds = store.getComponent(candidate, BoundingBox.getComponentType());
+            if (transform == null || bounds == null) continue;
+            final Vector3d position = transform.getPosition();
+            final Box box = bounds.getBoundingBox();
+            final double minX = position.x + box.min.x, minY = position.y + box.min.y, minZ = position.z + box.min.z;
+            final double maxX = position.x + box.max.x, maxY = position.y + box.max.y, maxZ = position.z + box.max.z;
+            final double share = RayMath.sweepThroughBox(from, fromDirection, to, direction, reach, BLADE_MARGIN,
+                    minX, minY, minZ, maxX, maxY, maxZ);
+            if (share <= 0) continue;
+            final double[] center = {(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5};
+            final double dx = center[0] - to[0], dy = center[1] - to[1], dz = center[2] - to[2];
+            final double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            // The one the blade spent longest in; the nearest when it's close.
+            if (share > bestShare * 1.5 || (share * 1.5 >= bestShare && distance < bestDistance)) {
+                best = new Swept(candidate, center);
+                bestShare = Math.max(share, bestShare);
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
     /** How far Hytale's own interactions reach along the look, in blocks. */
     static final double AIM_REACH = 5.0;
     /** How far ahead a drawn bow's line is traced, in blocks. */
@@ -125,14 +193,14 @@ final class SwingHandler {
     /**
      * What the hand's ray reaches and what's held: "distance kind [x y z]",
      * where the distance is to the first mob or block in reach (or "none"),
-     * the kind is weapon, tool, bow, food, block, item or none, and x y z is
+     * the kind is one of HeldKinds' kinds with any of heldState's flags, and x y z is
      * the way to look from the eye to hit it. Must run on the player's world thread.
      */
     static String aim(PlayerRef playerRef, World world, AimMessage aim) {
         final Ref<EntityStore> player = playerRef.getReference();
         if (player == null || !player.isValid()) return "none none";
         final Store<EntityStore> store = world.getEntityStore().getStore();
-        final String kind = heldKind(heldItem(player, store));
+        final String kind = heldState(player, store);
         final Transform look = TargetUtil.getLook(player, store);
         if (look == null) return "none " + kind;
         final Vector3d eye = look.getPosition();
@@ -145,7 +213,9 @@ final class SwingHandler {
         final double[] direction = mapping.apply(aim.direction());
         final double ox = eye.x + offset[0], oy = eye.y + offset[1], oz = eye.z + offset[2];
         // A bow reaches much further than a hand.
-        final boolean ranged = kind.equals("bow") || kind.equals("crossbow") || kind.equals("gun");
+        final String held = kind.split("\\+", 2)[0];
+        final boolean ranged = held.equals("bow") || held.equals("crossbow") || held.equals("gun")
+                || held.equals("throw") || held.equals("spear") || held.equals("staff");
         final double reach = ranged ? BOW_REACH : AIM_REACH;
         double best = Double.POSITIVE_INFINITY;
         double inside = Double.NaN;  // a point inside what's hit, along the ray
@@ -201,36 +271,40 @@ final class SwingHandler {
         return Math.min((entry + exit) * 0.5, entry + 0.5);
     }
 
-    /** What the VR mod needs to know about the held item to handle it. */
+    /** What the VR mod needs to know about the held item to handle it (see HeldKinds). */
     static String heldKind(ItemStack held) {
         final Item item = held != null ? held.getItem() : null;
         if (item == null) return "none";
-        final String animations = item.getPlayerAnimationsId() != null ? item.getPlayerAnimationsId() : "";
-        final String id = item.getId() != null ? item.getId() : "";
-        if (has(animations, "crossbow") || has(id, "crossbow")) return "crossbow";
-        if (isBow(animations) || isBow(id)) return "bow";
-        if (isAimed(animations) || isAimed(id)) return "gun";
-        if (item.getWeapon() != null) return "weapon";
-        if (item.getTool() != null) return "tool";
-        if (item.isConsumable()) return "food";
-        if (item.hasBlockType()) return "block";
-        return "item";
+        return HeldKinds.kindOf(item.getId(), item.getPlayerAnimationsId(), item.getWeapon() != null,
+                item.getTool() != null, item.isConsumable(), item.hasBlockType());
     }
 
-    private static boolean has(String name, String word) {
-        return name.toLowerCase(java.util.Locale.ROOT).contains(word);
-    }
-
-    /** Pointed and fired rather than drawn or swung: guns, the hookshot and the like. */
-    private static boolean isAimed(String name) {
-        for (String word : new String[] {"gun", "pistol", "rifle", "musket", "blunderbuss", "hookshot", "grapple", "flintlock"})
-            if (has(name, word)) return true;
-        return false;
-    }
-
-    private static boolean isBow(String name) {
-        final String lower = name.toLowerCase(java.util.Locale.ROOT);
-        return lower.contains("bow") && !lower.contains("bowl");
+    /**
+     * The held kind with what the player is doing: "+mounted" while riding a
+     * boat, mount or seat (the stick steers it), "+gliding" with a glider
+     * open, and "+shield" with a shield in the utility (off-hand) slot.
+     */
+    static String heldState(Ref<EntityStore> player, Store<EntityStore> store) {
+        final StringBuilder state = new StringBuilder(heldKind(heldItem(player, store)));
+        try {
+            if (store.getComponent(player, MountedComponent.getComponentType()) != null) state.append("+mounted");
+        } catch (RuntimeException | LinkageError e) {
+            // Mounts are a built-in module that may not be loaded.
+        }
+        final MovementStatesComponent movement =
+                store.getComponent(player, MovementStatesComponent.getComponentType());
+        if (movement != null && movement.getMovementStates() != null) {
+            final MovementStates states = movement.getMovementStates();
+            if (states.gliding) state.append("+gliding");
+            if ((states.mounting || states.passenger) && state.indexOf("+mounted") < 0) state.append("+mounted");
+        }
+        final InventoryComponent.Utility utility =
+                store.getComponent(player, InventoryComponent.Utility.getComponentType());
+        if (utility != null) {
+            final ItemStack offhand = utility.getActiveItem();
+            if (!ItemStack.isEmpty(offhand) && "shield".equals(heldKind(offhand))) state.append("+shield");
+        }
+        return state.toString();
     }
 
     private static ItemStack heldItem(Ref<EntityStore> player, Store<EntityStore> store) {

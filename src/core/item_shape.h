@@ -1,0 +1,157 @@
+// How a held item is shaped, from the points of its model: which way it's
+// long, which end is the handle, which way its head or blade sticks out, and
+// where along it a hand holds it. Platform-free so it can be tested.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "vrmath.h"
+
+namespace hvr {
+
+struct ItemMeasure {
+    bool ok = false;
+    int long_axis = 0, side_axis = 1;  // 0 x, 1 y, 2 z of the item's own axes
+    float length = 0, width = 0;       // along the long and side axes
+    Vec3 center;                       // middle of the item's box
+    Vec3 up;                           // unit, along the long axis from the handle toward the head
+    Vec3 out;                          // unit, along the side axis, the way the head sticks out
+    // Where a hand holds it by its handle, along up from the center: at the
+    // item's own origin when that sits on the handle (Hytale's hand holds an
+    // item there) when that is what told the handle apart, else a little way
+    // up from the handle's end.
+    float grip = 0;
+    bool grip_at_origin = false;
+    // How the handle end was told apart: by the item's origin sitting near
+    // one end, else by that end being the thinner one.
+    bool handle_by_origin = false;
+    float tip = 0;  // from the grip to the far end, along up
+};
+
+namespace item_shape_detail {
+
+inline float axis(const Vec3& p, int a) { return a == 0 ? p.x : a == 1 ? p.y : p.z; }
+
+inline Vec3 unit(int a, float sign) {
+    Vec3 v{};
+    (a == 0 ? v.x : a == 1 ? v.y : v.z) = sign;
+    return v;
+}
+
+// How wide the item is across its long axis among the points whose
+// coordinate along it lies in [from, to].
+inline float width_between(const std::vector<Vec3>& points, int a, float from, float to) {
+    const int b = (a + 1) % 3, c = (a + 2) % 3;
+    float lo_b = 1e30f, hi_b = -1e30f, lo_c = 1e30f, hi_c = -1e30f;
+    bool any = false;
+    for (const Vec3& p : points) {
+        const float s = axis(p, a);
+        if (s < from || s > to) continue;
+        any = true;
+        lo_b = std::min(lo_b, axis(p, b)), hi_b = std::max(hi_b, axis(p, b));
+        lo_c = std::min(lo_c, axis(p, c)), hi_c = std::max(hi_c, axis(p, c));
+    }
+    return any ? std::max(hi_b - lo_b, hi_c - lo_c) : -1.0f;
+}
+
+// Mean coordinate along b of the points whose coordinate along a lies in [from, to].
+inline bool mean_between(const std::vector<Vec3>& points, int a, int b, float from, float to, float& mean) {
+    double sum = 0;
+    int n = 0;
+    for (const Vec3& p : points) {
+        const float s = axis(p, a);
+        if (s < from || s > to) continue;
+        sum += axis(p, b);
+        ++n;
+    }
+    if (n == 0) return false;
+    mean = static_cast<float>(sum / n);
+    return true;
+}
+
+}  // namespace item_shape_detail
+
+// points: the item's vertices (or, lacking those, its parts' pivots) in its
+// own units, with the item's origin at 0. crossbow: wider than long is fine,
+// its stock runs the way its parts sit lopsided.
+inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow = false) {
+    using namespace item_shape_detail;
+    ItemMeasure m;
+    if (points.size() < 2) return m;
+    Vec3 lo = points[0], hi = points[0], mean{};
+    for (const Vec3& p : points) {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        mean = mean + p * (1.0f / static_cast<float>(points.size()));
+    }
+    const Vec3 center = (lo + hi) * 0.5f, extent = hi - lo;
+    const float e[3] = {extent.x, extent.y, extent.z};
+    int a = 0;
+    for (int i = 1; i < 3; ++i)
+        if (e[i] > e[a]) a = i;
+    int b = (a + 1) % 3;
+    if (e[(a + 2) % 3] > e[b]) b = (a + 2) % 3;
+    const float c[3] = {center.x, center.y, center.z}, avg[3] = {mean.x, mean.y, mean.z};
+    if (crossbow && e[b] > 0 && e[a] > 0 && std::fabs(avg[b] - c[b]) / e[b] > std::fabs(avg[a] - c[a]) / e[a])
+        std::swap(a, b);
+    const float length = e[a];
+    if (length < 2.0f) return m;  // too small to tell
+    m.long_axis = a, m.side_axis = b;
+    m.length = length, m.width = e[b];
+    m.center = center;
+
+    // Which end is the handle. Hytale's hand holds an item at its origin, so
+    // an origin well off the middle marks the handle's end. With the origin
+    // near the middle, the handle is the thinner end (a pickaxe's shaft
+    // against its head).
+    float sign = 0;  // +1: the head is toward +a
+    const float origin = -c[a];  // the origin, along a, from the middle
+    if (crossbow) {
+        sign = avg[a] >= c[a] ? 1.0f : -1.0f;
+    } else if (std::fabs(origin) > 0.15f * length) {
+        sign = origin < 0 ? 1.0f : -1.0f;
+        m.handle_by_origin = true;
+    } else {
+        const float end = 0.15f * length;
+        const float low = width_between(points, a, c[a] - length * 0.5f, c[a] - length * 0.5f + end);
+        const float high = width_between(points, a, c[a] + length * 0.5f - end, c[a] + length * 0.5f);
+        if (low >= 0 && high >= 0 && std::fabs(low - high) > 0.15f * std::max(low, high))
+            sign = low < high ? 1.0f : -1.0f;
+        else
+            sign = c[a] >= 0 ? 1.0f : -1.0f;
+    }
+    m.up = unit(a, sign);
+
+    // The head sticks out the side where it crowds, against the handle's line
+    // (an axe's blade, a pickaxe's longer pick); else where the item's
+    // points crowd overall.
+    const float half = length * 0.5f;
+    const float head_from = sign > 0 ? c[a] + 0.1f * length : c[a] - half;
+    const float head_to = sign > 0 ? c[a] + half : c[a] - 0.1f * length;
+    const float handle_from = sign > 0 ? c[a] - half : c[a] + 0.2f * length;
+    const float handle_to = sign > 0 ? c[a] - 0.2f * length : c[a] + half;
+    float head_b = 0, handle_b = 0;
+    float side = avg[b] >= c[b] ? 1.0f : -1.0f;
+    if (!crossbow && mean_between(points, a, b, head_from, head_to, head_b) &&
+        mean_between(points, a, b, handle_from, handle_to, handle_b) &&
+        std::fabs(head_b - handle_b) > 0.02f * std::max(e[b], 1.0f))
+        side = head_b >= handle_b ? 1.0f : -1.0f;
+    m.out = unit(b, side);
+
+    // Where the handle is held, along up from the middle.
+    const float origin_up = origin * sign;  // the origin, along up, from the middle
+    const float handle_end = -half;
+    if (m.handle_by_origin && origin_up > handle_end + 0.02f * length) {
+        m.grip = origin_up;
+        m.grip_at_origin = true;
+    } else {
+        m.grip = handle_end + 0.15f * length;
+    }
+    m.tip = half - m.grip;
+    m.ok = true;
+    return m;
+}
+
+}  // namespace hvr
