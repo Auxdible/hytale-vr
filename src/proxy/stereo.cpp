@@ -27,7 +27,7 @@ namespace {
 
 // Hytale's SceneData block (uboSceneDataBlock), in floats.
 namespace sd {
-constexpr int kFirstPersonProjection = 16, kView = 32, kProjection = 48, kViewProjection = 64, kInvView = 80,
+constexpr int kFirstPersonView = 0, kFirstPersonProjection = 16, kView = 32, kProjection = 48, kViewProjection = 64, kInvView = 80,
               kInvViewProjection = 96, kReprojection = 112, kProjInfos = 128, kCameraPosition = 132,
               kCameraDirection = 136, kSunDir = 168, kSunDirView = 172;
 constexpr int kFloatsRead = 176;  // everything we read or rewrite sits below this
@@ -170,6 +170,15 @@ std::vector<GLuint> g_relinked;  // programs linked again since we looked at the
 std::unordered_set<GLuint> g_fp_shaders;   // shaders compiled with FIRST_PERSON_VIEW on
 std::unordered_set<GLuint> g_fp_programs;  // programs linked from one
 float g_fp_model[16] = {};                 // the last uModelMatrix set in a first-person program
+// Hytale's particle shaders place first-person particles (a torch's embers,
+// an item's effect) with FirstPersonViewMatrix, which Hytale leaves at
+// identity. The held item is moved to your hand by its model matrix, which
+// particles don't use, so this carries them along: it takes Hytale's own
+// first-person space to where the held item was moved.
+Mat4 g_fp_particle_view;
+uint64_t g_fp_particle_serial = 1;  // bumped when it changes; 0 stands for identity
+int g_fp_particle_frame = -100;     // the frame it was last set
+bool g_fp_particle_main = false;    // set this frame by the item in your main hand
 
 // --- SceneData buffers ---
 
@@ -203,6 +212,7 @@ struct EyeUbo {
     GLsizeiptr size = 0;
     int frame = -1;
     uint64_t version = 0;
+    uint64_t fp_view_serial = 0;  // which FirstPersonViewMatrix the copies hold (0: Hytale's)
 };
 std::map<std::pair<GLuint, GLintptr>, EyeUbo> g_eye_ubos;
 
@@ -888,7 +898,25 @@ EyeUbo* refresh_scene(GLuint buffer, GLintptr offset, GLsizeiptr size) {
     glr.glBindBuffer(gl::COPY_WRITE_BUFFER, t.buffers[buffer_slot(gl::COPY_WRITE_BUFFER)]);
     ubo.frame = g_frame;
     ubo.version = from_shadow ? version : 0;
+    ubo.fp_view_serial = 0;  // just copied from Hytale's block
     return &ubo;
+}
+
+// Puts the held item's move into the eye copies' FirstPersonViewMatrix, so
+// first-person particles follow the item into your hand instead of staying in
+// front of your face. Back to Hytale's identity once no item has been moved
+// for a couple of frames.
+void sync_fp_particle_view(EyeUbo& ubo) {
+    const bool fresh = g_setup.hytale_hand && g_frame - g_fp_particle_frame <= 2;
+    const uint64_t want = fresh ? g_fp_particle_serial : 0;
+    if (ubo.fp_view_serial == want) return;
+    const Mat4 view = fresh ? g_fp_particle_view : Mat4{};
+    for (GLuint b : ubo.buffer) {
+        glr.glBindBuffer(gl::COPY_WRITE_BUFFER, b);
+        glr.glBufferSubData(gl::COPY_WRITE_BUFFER, sd::kFirstPersonView * 4, sizeof(view.m), view.m);
+    }
+    glr.glBindBuffer(gl::COPY_WRITE_BUFFER, t.buffers[buffer_slot(gl::COPY_WRITE_BUFFER)]);
+    ubo.fp_view_serial = want;
 }
 
 void bind_eye_ubo(const Pending& p, int eye) {
@@ -1595,10 +1623,17 @@ bool skip_draw(GLenum mode) {
 }
 
 // Hytale draws first person as several models (arm, sleeves, gloves, the held
-// item...) that share one model matrix; each has its own bones. Which one is
-// the held item isn't known yet, so a frame every few seconds logs what tells
-// them apart.
+// item...) that share one model matrix; each has its own bones. For working on
+// telling them apart, a frame every few seconds logs them, but only when the
+// HYTALEVR_LOG_FIRST_PERSON environment variable is set: reading the bones back
+// makes the driver wait for the GPU, which showed as a hitch every 5 seconds.
+bool log_first_person_draws() {
+    static const bool on = GetEnvironmentVariableA("HYTALEVR_LOG_FIRST_PERSON", nullptr, 0) > 0;
+    return on;
+}
+
 void note_first_person_draw(GLsizei count) {
+    if (!log_first_person_draws()) return;
     static int log_frame = -1, logged = 0;
     static DWORD next = 0;
     const ProgramInfo& info = program_info(t.program);
@@ -1665,6 +1700,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
                 g_pending = Pending{};
                 return false;
             }
+            if (p.eye_ubo) sync_fp_particle_view(*p.eye_ubo);
             if (p.eye_ubo) {
                 p.ubo_index = info.scene_binding;
                 bind_eye_ubo(p, 0);
@@ -1999,6 +2035,18 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         }
         moved = grip * scale({k, k, k});
         if (it->second.known) moved = moved * it->second.hold;
+        // Particles follow the item in your main hand, or else the other one.
+        const bool main = side == g_setup.item_hand;
+        if (g_fp_particle_frame != g_frame) g_fp_particle_main = false;
+        if (main || !g_fp_particle_main) {
+            const Mat4 view = moved * inverse(model);
+            if (std::memcmp(view.m, g_fp_particle_view.m, sizeof(view.m)) != 0) {
+                g_fp_particle_view = view;
+                ++g_fp_particle_serial;
+            }
+            g_fp_particle_frame = g_frame;
+            g_fp_particle_main = main;
+        }
         // Remember where it's drawn, for the hands to share its depth.
         if (g_item_target.frame != g_frame) {
             GLint fb = 0, writes = 0, func = 0;

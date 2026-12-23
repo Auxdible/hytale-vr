@@ -33,6 +33,7 @@ namespace {
 std::atomic<State> g_state{State::Off};
 std::atomic<bool> g_stop_requested{false};
 std::atomic<bool> g_gl_ready{false};
+std::atomic<int> g_eye_height{0};
 std::mutex g_text_mutex;
 std::string g_status = "VR is off";
 std::string g_headset;
@@ -1079,6 +1080,7 @@ void recenter() { g_recenter = true; }
 void force_world() { g_force_world = true; }
 bool take_menu_button() { return g_menu_button.exchange(false); }
 bool plugin_connected() { return g_plugin_connected; }
+int eye_height() { return g_gl_ready ? g_eye_height.load() : 0; }
 
 void begin_frame(const FrameContext& context) {
     g_context = context;
@@ -1102,6 +1104,7 @@ void begin_frame(const FrameContext& context) {
             return;
         }
         logf("Eye targets %ux%u", width, height);
+        g_eye_height = static_cast<int>(height);
         g_gl_ready = true;
         QueryPerformanceCounter(&g_last_frame);
     }

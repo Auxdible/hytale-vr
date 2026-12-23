@@ -32,6 +32,7 @@ void recenter();
 void force_world();  // treat the current scene as a world now
 bool take_menu_button();  // the controller's menu button was pressed
 bool plugin_connected();  // the Hytale VR server plugin is answering
+int eye_height();         // pixels tall SteamVR wants each eye's image (0 until VR is running)
 
 
 }  // namespace hvr::session

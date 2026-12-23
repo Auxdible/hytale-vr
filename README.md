@@ -21,8 +21,10 @@ shader mods do, and adds an in-game VR menu.
   bobbing, camera shake and sprint zoom are switched off, and its field of view
   raised, in its settings file for you (the original is kept as
   `HytaleVR\hytale_settings_before_vr.json`).
-- **Sharpness (experimental).** The Sharpness slider in the World tab has
-  Hytale draw at more than its window size for a sharper picture.
+- **Sharpness.** By default Hytale draws as tall as each eye's image in the
+  headset (about 2.2x a 1080p window on a Quest 2), so the picture isn't
+  stretched up and down. Untick "Sharpness to match the headset" in the World
+  tab to set it with the slider instead.
 - **Hytale on a big screen in VR** for everything else (main menu, loading), in
   a dark room with a floor.
 - **Laser pointer.** Point at the screen and pull the trigger to click.
