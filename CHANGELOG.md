@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Sharper picture: Hytale now draws as tall as each eye's image in the
+  headset. At the window's own size (1920x1080) every pixel was stretched
+  about twice as tall as wide in a Quest 2. "Sharpness to match the headset"
+  (World tab, on by default) sets it; untick it to use the slider.
+- Particles from a held item (a torch's embers, an item's glow) follow the
+  item into your hand instead of hanging in front of your face.
+- No more hitch every 5 seconds: leftover diagnostic logging read Hytale's
+  buffers back from the GPU. It's now off unless the
+  `HYTALEVR_LOG_FIRST_PERSON` environment variable is set.
 - Hytale's ability buttons: hold the right grip and press A, B, X or Y for
   Ability 1 to 4 (weapon signature moves, rune casting, crossbow reload).
   Right grip with the right stick's click picks a block, and with a push of
@@ -60,15 +69,6 @@
 - Uninstall.bat puts back Hytale's own view bobbing, camera shake, sprint zoom
   and field of view settings from before VR, for each one still at its VR
   value.
-- Sharper picture: Hytale now draws as tall as each eye's image in the
-  headset. At the window's own size (1920x1080) every pixel was stretched
-  about twice as tall as wide in a Quest 2. "Sharpness to match the headset"
-  (World tab, on by default) sets it; untick it to use the slider.
-- Particles from a held item (a torch's embers, an item's glow) follow the
-  item into your hand instead of hanging in front of your face.
-- No more hitch every 5 seconds: leftover diagnostic logging read Hytale's
-  buffers back from the GPU. It's now off unless the
-  `HYTALEVR_LOG_FIRST_PERSON` environment variable is set.
 
 ## 2.3.2
 
