@@ -1,6 +1,7 @@
 // Tests for the platform-free parts of the VR runtime.
 #include "../src/core/controls.h"
 #include "../src/core/hytale_settings.h"
+#include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
@@ -8,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 namespace {
 
@@ -207,12 +209,62 @@ void test_stereo_math() {
 
 }  // namespace
 
+// A box's eight corners, as a model's cube would give them.
+void add_box(std::vector<hvr::Vec3>& points, hvr::Vec3 lo, hvr::Vec3 hi) {
+    for (int i = 0; i < 8; ++i)
+        points.push_back({i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z});
+}
+
+void test_item_shape() {
+    using namespace hvr;
+    {
+        // A sword standing up +y, held at its origin in the grip: pommel,
+        // grip, a wide guard, and a long blade.
+        std::vector<Vec3> sword;
+        add_box(sword, {-1.5f, -3, -1.5f}, {1.5f, -1, 1.5f});
+        add_box(sword, {-1, -1, -1}, {1, 5, 1});
+        add_box(sword, {-5, 5, -1}, {5, 7, 1});
+        add_box(sword, {-3, 7, -0.5f}, {3, 40, 0.5f});
+        const ItemMeasure m = measure_item(sword);
+        check(m.ok && m.long_axis == 1 && near(m.length, 43), "sword is long along y");
+        check(m.up.y > 0.5f, "sword's head is the blade end");
+        check(m.grip_at_origin && near(m.center.y + m.grip * m.up.y, 0), "sword is held at its origin");
+        check(near(m.tip, 40), "sword's tip is 40 from the grip");
+    }
+    {
+        // A pickaxe hanging down -y from its origin at the bottom of the
+        // handle's end, with a long pick to +x: the old bone-pivot guess
+        // bunched toward the head and held this by the head.
+        std::vector<Vec3> pick;
+        add_box(pick, {-1, -30, -1}, {1, 0.5f, 1});  // handle, origin just inside its end
+        add_box(pick, {-6, -34, -1.5f}, {14, -28, 1.5f});  // head, pick longer on +x
+        const ItemMeasure m = measure_item(pick);
+        check(m.ok && m.long_axis == 1, "pickaxe is long along y");
+        check(m.up.y < -0.5f, "pickaxe's head is away from its origin");
+        check(m.out.x > 0.5f, "pickaxe's longer pick sticks out +x");
+    }
+    {
+        // A shovel with its origin in the middle: the thin end is the handle.
+        std::vector<Vec3> shovel;
+        add_box(shovel, {-1, -20, -1}, {1, 10, 1});
+        add_box(shovel, {-5, 10, -1}, {5, 20, 1});
+        const ItemMeasure m = measure_item(shovel);
+        check(m.ok && !m.handle_by_origin && m.up.y > 0.5f, "shovel's handle is its thin end");
+        check(!m.grip_at_origin && near(m.grip, -20 + 0.15f * 40), "shovel is held near the handle's end");
+    }
+    {
+        std::vector<Vec3> dot{{0, 0, 0}, {0.5f, 0.5f, 0}};
+        check(!measure_item(dot).ok, "a tiny item can't be measured");
+    }
+}
+
 int main() {
     test_stereo_math();
     test_screen_placement_and_hits();
     test_rigid_inverse();
     test_stick();
     test_settings_round_trip();
+    test_item_shape();
     if (g_failures == 0) std::printf("all core tests passed\n");
     return g_failures == 0 ? 0 : 1;
 }

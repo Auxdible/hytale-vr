@@ -9,7 +9,7 @@
 namespace hvr {
 
 template <typename Draw>
-inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw) {
+inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::DrawElements& elements = {}) {
     if (internal_call()) {
         draw();
         return;
@@ -21,7 +21,7 @@ inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw) {
     // Time spent here while stereo is on goes in the log's frame stats.
     LARGE_INTEGER start, end;
     QueryPerformanceCounter(&start);
-    const bool moved = stereo::move_first_person();
+    const bool moved = stereo::move_first_person(count, elements);
     if (stereo::skip_draw(mode)) {
     } else if (stereo::draw_begin(mode, count)) {
         draw();

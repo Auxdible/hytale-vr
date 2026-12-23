@@ -58,10 +58,26 @@ final class SwingHandler {
         final double oz = eye.z + offset[2];
 
         final ItemStack held = heldItem(player, store);
-        // Weapons go through Hytale's own attack (its damage, knockback and
-        // combos), which a plugin can't replay: the client clicks instead.
         final Item heldItem = held != null ? held.getItem() : null;
-        if (heldItem != null && heldItem.getWeapon() != null) return "click";
+        // Where the blade went: the mob it passed through, when the client
+        // sent the swing's path.
+        final Swept swept = swing.fromOrigin() != null
+                ? sweep(player, store, eye, mapping, swing, offset, direction) : null;
+        // Weapons go through Hytale's own attack (its damage, knockback and
+        // combos), which a plugin can't replay: the client clicks instead,
+        // with its camera turned to the mob the blade passed through.
+        if (heldItem != null && heldItem.getWeapon() != null) {
+            if (swept == null) return "click";
+            final double[] toTarget = RayMath.normalize(swept.center()[0] - eye.x, swept.center()[1] - eye.y,
+                    swept.center()[2] - eye.z);
+            if (toTarget == null) return "click";
+            final double[] way = mapping.apply(toTarget);  // the mapping is its own inverse
+            return String.format(java.util.Locale.ROOT, "click %.5f %.5f %.5f", way[0], way[1], way[2]);
+        }
+        if (swept != null) {
+            hitEntity(player, swept.target(), held, store);
+            return "entity";
+        }
 
         // Mobs and other players: the nearest bounding box the ray enters.
         Ref<EntityStore> entityHit = null;
@@ -115,6 +131,55 @@ final class SwingHandler {
             return hitBlock(player, blockHit, held, chunks, store) ? "block" : "blocked";
         }
         return "none";
+    }
+
+    /** How far a blade reaches past the hand when the client doesn't say, in blocks. */
+    static final double DEFAULT_BLADE = 1.2;
+    /** Slack around a mob's box for a blade passing close by, in blocks. */
+    static final double BLADE_MARGIN = 0.15;
+
+    /** A mob a swing's blade passed through, and the middle of its box. */
+    private record Swept(Ref<EntityStore> target, double[] center) {}
+
+    /**
+     * The mob the blade passed through the most on its way from where the
+     * hand was to where it is, or null. offset and direction are the swing's
+     * end, already in the server's axes.
+     */
+    private static Swept sweep(Ref<EntityStore> player, Store<EntityStore> store, Vector3d eye, AxisMapping mapping,
+                               SwingMessage swing, double[] offset, double[] direction) {
+        final double reach = swing.reach() > 0.1 ? swing.reach() : DEFAULT_BLADE;
+        final double[] fromOffset = mapping.apply(swing.fromOrigin());
+        final double[] fromDirection = mapping.apply(swing.fromDirection());
+        final double[] from = {eye.x + fromOffset[0], eye.y + fromOffset[1], eye.z + fromOffset[2]};
+        final double[] to = {eye.x + offset[0], eye.y + offset[1], eye.z + offset[2]};
+        final Vector3d middle = new Vector3d((from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5, (from[2] + to[2]) * 0.5);
+        Swept best = null;
+        double bestShare = 0;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (Ref<EntityStore> candidate : TargetUtil.getAllEntitiesInSphere(middle, reach + 3.0, store)) {
+            if (candidate == null || !candidate.isValid() || candidate.getIndex() == player.getIndex()) continue;
+            final TransformComponent transform = store.getComponent(candidate, TransformComponent.getComponentType());
+            final BoundingBox bounds = store.getComponent(candidate, BoundingBox.getComponentType());
+            if (transform == null || bounds == null) continue;
+            final Vector3d position = transform.getPosition();
+            final Box box = bounds.getBoundingBox();
+            final double minX = position.x + box.min.x, minY = position.y + box.min.y, minZ = position.z + box.min.z;
+            final double maxX = position.x + box.max.x, maxY = position.y + box.max.y, maxZ = position.z + box.max.z;
+            final double share = RayMath.sweepThroughBox(from, fromDirection, to, direction, reach, BLADE_MARGIN,
+                    minX, minY, minZ, maxX, maxY, maxZ);
+            if (share <= 0) continue;
+            final double[] center = {(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5};
+            final double dx = center[0] - to[0], dy = center[1] - to[1], dz = center[2] - to[2];
+            final double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            // The one the blade spent longest in; the nearest when it's close.
+            if (share > bestShare * 1.5 || (share * 1.5 >= bestShare && distance < bestDistance)) {
+                best = new Swept(candidate, center);
+                bestShare = Math.max(share, bestShare);
+                bestDistance = distance;
+            }
+        }
+        return best;
     }
 
     /** How far Hytale's own interactions reach along the look, in blocks. */

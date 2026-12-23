@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <string>
 
@@ -252,6 +253,17 @@ std::string g_held_kind = "none";
 // the middle of what the hand's ray reaches.
 Vec3 g_aim_look;
 bool g_aim_look_valid = false;
+// The action ray each unanswered AIM asked along (standing space), oldest
+// first, and the one the latest answer is for. An answer is only used while
+// your hand still points about the same way: a fast turn would otherwise drag
+// the camera to where it pointed a moment ago.
+std::deque<Vec3> g_aim_asked_along;
+Vec3 g_aim_answer_along{0, 0, -1};
+// From the plugin, after a weapon swing: where Hytale's camera should look
+// (its own axes) to hit the mob the blade passed through.
+Vec3 g_swing_look;
+bool g_swing_look_valid = false;
+uint64_t g_swing_look_at = 0;
 // Hytale's interactions go along its camera, so while you use something the
 // camera turns to what your hand points at, and the click waits for it.
 struct HandAction {
@@ -279,8 +291,19 @@ struct Taps {
 void poll_plugin() {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
-        if (line == "HIT click") {
+        if (line.rfind("HIT click", 0) == 0) {
+            // "HIT click [x y z]": the way to the mob the blade passed through.
             g_plugin_click = true;
+            g_swing_look_valid = false;
+            if (line.size() > 10) {
+                char* end = nullptr;
+                const char* at = line.c_str() + 9;
+                g_swing_look.x = std::strtof(at, &end);
+                g_swing_look.y = std::strtof(end, &end);
+                g_swing_look.z = std::strtof(end, &end);
+                g_swing_look_valid = length(g_swing_look) > 0.5f;
+                g_swing_look_at = GetTickCount64();
+            }
             continue;
         }
         if (line.rfind("AIM ", 0) == 0) {
@@ -303,6 +326,10 @@ void poll_plugin() {
             if (held != g_held_kind) logf("Plugin: holding a %s", held.c_str());
             g_held_kind = held;
             g_aim_at = GetTickCount64();
+            if (!g_aim_asked_along.empty()) {
+                g_aim_answer_along = g_aim_asked_along.front();
+                g_aim_asked_along.pop_front();
+            }
             continue;
         }
         if (line != "HIT miss") logf("Plugin: %s", line.c_str());
@@ -310,7 +337,13 @@ void poll_plugin() {
     const bool now = plugin().connected();
     if (now != was) logf(now ? "Connected to the Hytale VR server plugin" : "Lost the Hytale VR server plugin");
     g_plugin_connected = now;
-    if (!now) g_held_kind = "none";
+    if (!now) g_held_kind = "none", g_aim_asked_along.clear();
+}
+
+// Whether the plugin's latest aim answer is fresh and was asked along about
+// the way the action ray points now (within about 4 degrees).
+bool aim_answer_fits(const Vec3& direction) {
+    return GetTickCount64() - g_aim_at < 500 && dot(normalize(g_aim_answer_along), normalize(direction)) > 0.9976f;
 }
 
 // The hand that holds the item: a bow goes in your other hand, so the item
@@ -337,10 +370,11 @@ bool action_ray(const Settings& s, bool drawing, Vec3& origin, Vec3& direction) 
 }
 
 // Asks the plugin how far the action ray reaches and what's held, often
-// enough for the line to follow your hand.
-void send_aim(const Settings& s, bool drawing) {
+// enough for the line to follow your hand; twice as often while a trigger is
+// held, so a click lands where the hand points now.
+void send_aim(const Settings& s, bool drawing, bool urgent) {
     const uint64_t tick = GetTickCount64();
-    if (!plugin().connected() || !g_world_frame || tick - g_aim_asked < 80) return;
+    if (!plugin().connected() || !g_world_frame || tick - g_aim_asked < (urgent ? 40u : 80u)) return;
     Mat4 engine_view;
     Vec3 look, engine_position, origin, direction;
     if (!g_hmd_valid || !stereo::engine_camera(engine_view, look, engine_position) ||
@@ -354,28 +388,67 @@ void send_aim(const Settings& s, bool drawing) {
     ray.origin[0] = offset.x, ray.origin[1] = offset.y, ray.origin[2] = offset.z;
     ray.direction[0] = axes.x, ray.direction[1] = axes.y, ray.direction[2] = axes.z;
     const float look_axes[3] = {look.x, look.y, look.z};
-    plugin().send_line(format_aim_message(ray, look_axes));
+    if (plugin().send_line(format_aim_message(ray, look_axes))) {
+        // Answers come back in order; drop the oldest if some never do.
+        if (g_aim_asked_along.size() >= 8) g_aim_asked_along.pop_front();
+        g_aim_asked_along.push_back(direction);
+    }
+}
+
+// Each hand's grip as the held item was last drawn there, standing space
+// (meters): +Z runs up the item from the grip toward its head or blade.
+Mat4 g_grip_pose[2];
+bool g_grip_pose_valid[2] = {};
+
+// A swing's ray, standing space: along the held item's blade from the grip
+// when it's drawn in the hand, else where the controller points.
+bool swing_ray(int hand, Vec3& origin, Vec3& direction) {
+    if (g_grip_pose_valid[hand]) {
+        origin = position_of(g_grip_pose[hand]);
+        direction = normalize(transform_direction(g_grip_pose[hand], {0, 0, 1}));
+        return true;
+    }
+    const HandView& view = g_view.hands[hand];
+    if (!view.valid) return false;
+    origin = position_of(view.pose);
+    direction = normalize(transform_direction(view.pose, {0, 0, -1}));
+    return true;
 }
 
 // Sends a swing from the hand to the plugin: where the hand is from Hytale's
-// camera (exactly where the view draws it) and where it points, turned into Hytale's world axes, plus Hytale's own look
-// direction so the plugin can check the axes match. False when there's no plugin.
-bool send_swing(int hand, float speed, float world_scale) {
-    const HandView& view = g_view.hands[hand];
+// camera (exactly where the view draws it) and where it points, turned into
+// Hytale's world axes, plus Hytale's own look direction so the plugin can
+// check the axes match. With from, also where the blade was when the swing
+// began and how far it reaches (world units), so the plugin can trace its
+// path. False when there's no plugin.
+bool send_swing(int hand, float speed, float world_scale, const HandRay* from = nullptr, float reach = 0) {
+    Vec3 origin, pointing;
     Mat4 engine_view;
     Vec3 look, engine_position;
-    if (!plugin().connected() || !view.valid || !g_hmd_valid ||
+    if (!plugin().connected() || !g_hmd_valid || !swing_ray(hand, origin, pointing) ||
         !stereo::engine_camera(engine_view, look, engine_position))
         return false;
     const Mat4 turn = rotation_y(g_yaw_offset);
-    const Vec3 offset = transform_direction(turn, position_of(view.pose) - g_neutral) * world_scale +
-                        stereo::view_offset();
-    const Vec3 direction = transform_direction(turn, transform_direction(view.pose, {0, 0, -1}));
+    const Vec3 offset = transform_direction(turn, origin - g_neutral) * world_scale + stereo::view_offset();
+    const Vec3 direction = transform_direction(turn, pointing);
     HandRay ray;
     ray.origin[0] = offset.x, ray.origin[1] = offset.y, ray.origin[2] = offset.z;
     ray.direction[0] = direction.x, ray.direction[1] = direction.y, ray.direction[2] = direction.z;
     const float look_axes[3] = {look.x, look.y, look.z};
-    return plugin().send_line(format_swing_message(hand, ray, speed, look_axes));
+    return plugin().send_line(format_swing_message(hand, ray, speed, look_axes, from, reach));
+}
+
+// The blade's ray now, in the same axes send_swing sends: for where a weapon
+// swing began.
+bool swing_start(int hand, float world_scale, HandRay& ray) {
+    Vec3 origin, pointing;
+    if (!g_hmd_valid || !swing_ray(hand, origin, pointing)) return false;
+    const Mat4 turn = rotation_y(g_yaw_offset);
+    const Vec3 offset = transform_direction(turn, origin - g_neutral) * world_scale + stereo::view_offset();
+    const Vec3 direction = transform_direction(turn, pointing);
+    ray.origin[0] = offset.x, ray.origin[1] = offset.y, ray.origin[2] = offset.z;
+    ray.direction[0] = direction.x, ray.direction[1] = direction.y, ray.direction[2] = direction.z;
+    return true;
 }
 float g_motion = 0;          // 0..1: how hard the stick is moving or smoothly turning you
 float g_vignette = 0;        // eased toward g_motion
@@ -401,12 +474,25 @@ Pressed g_off_trigger;          // the other hand's trigger, this frame
 float g_two_hand_sign = 1;  // +1 when the other hand took hold above your grip, -1 below
 
 // Swing to hit: a fast flick of the attack hand clicks once. With an item in
-// each hand (two daggers), either hand's flick does.
+// each hand (two daggers), either hand's flick does. A weapon's swing is sent
+// once it ends, with where the blade began, so the plugin finds what the
+// blade passed through rather than what the hand pointed at.
 struct Swing {
     bool armed[2] = {true, true};
     float cooldown[2] = {};
     int click_frames = 0;
+    bool pending[2] = {};   // a weapon swing under way, sent when it slows
+    float pending_t[2] = {};
+    float peak[2] = {};     // its fastest speed
+    HandRay from[2];        // where its blade began
 } g_swing;
+
+// Held kinds a flick swings: weapons, tools and an empty hand. Not a bow
+// (pulling the string back would read as a swing), and not a crossbow, gun,
+// food, block or other item, where a flick would fire, eat or place.
+bool swings_to_hit() {
+    return g_held_kind == "weapon" || g_held_kind == "tool" || g_held_kind == "none";
+}
 
 // Crouching in your room: holds Hytale's crouch key, and lifts the view by
 // however far Hytale lowers its camera, since your own head already went down.
@@ -531,24 +617,41 @@ void controls(const FrameContext& context, float dt) {
         g_plugin_click = false;
         g_swing.click_frames = 3;
     }
-    // Not with a bow: pulling the string back would read as a swing.
-    if (s.swing_to_hit && g_world_frame && context.game_relative && !context.menu_open && g_held_kind != "bow") {
+    if (s.swing_to_hit && g_world_frame && context.game_relative && !context.menu_open && swings_to_hit()) {
+        const bool weapon = g_held_kind == "weapon" && g_plugin_connected;
         for (int hand = 0; hand < 2; ++hand) {
             if (hand != attack_hand && !stereo::offhand_item()) continue;
             const float speed = g_hand_speed[hand];
             if (g_swing.armed[hand] && speed > s.swing_speed && g_swing.cooldown[hand] <= 0) {
                 g_swing.armed[hand] = false;
                 g_swing.cooldown[hand] = 0.3f;
-                if (!send_swing(hand, speed, s.world_scale))
+                if (weapon && swing_start(hand, s.world_scale, g_swing.from[hand])) {
+                    g_swing.pending[hand] = true;
+                    g_swing.pending_t[hand] = 0;
+                    g_swing.peak[hand] = speed;
+                } else if (!send_swing(hand, speed, s.world_scale)) {
                     g_swing.click_frames = 3;  // long enough for Hytale to see the press
+                }
                 if (g_actions.haptic[hand])
                     ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.04f, 120.0f, 0.6f,
                                                                 ::vr::k_ulInvalidInputValueHandle);
+            }
+            if (g_swing.pending[hand]) {
+                g_swing.pending_t[hand] += dt;
+                g_swing.peak[hand] = std::fmax(g_swing.peak[hand], speed);
+                // Sent as the swing slows, or after a quarter second at most.
+                if (speed < s.swing_speed * 0.5f || g_swing.pending_t[hand] > 0.25f) {
+                    g_swing.pending[hand] = false;
+                    if (!send_swing(hand, g_swing.peak[hand], s.world_scale, &g_swing.from[hand],
+                                    stereo::held_item_reach()))
+                        g_swing.click_frames = 3;
+                }
             }
             if (speed < s.swing_speed * 0.5f) g_swing.armed[hand] = true;
         }
     } else {
         g_swing.click_frames = 0;
+        g_swing.pending[0] = g_swing.pending[1] = false;
     }
     bool primary = (s.left_handed ? left_trigger.down : right_trigger.down) || g_swing.click_frames > 0;
     bool use = s.left_handed ? right_trigger.down : left_trigger.down;
@@ -616,17 +719,23 @@ void controls(const FrameContext& context, float dt) {
     // Using something turns Hytale's camera to what your hand points at
     // first, so blocks go where you point and arrows fly where the bow aims.
     const bool drawing = g_held_kind == "bow" && primary;
-    send_aim(s, drawing);
+    send_aim(s, drawing, primary || use);
     Vec3 origin, direction;
     const bool act = s.aim_actions_by_hand && in_world && (primary || use) && !eating && g_hmd_valid &&
                      action_ray(s, drawing, origin, direction);
     if (act) {
         const bool fresh = g_plugin_connected && g_aim_distance > 0 && GetTickCount64() - g_aim_at < 500;
+        // A weapon swing's click turns to the mob its blade passed through.
+        const bool swung = g_swing.click_frames > 0 && g_swing_look_valid && GetTickCount64() - g_swing_look_at < 600;
         // Look from Hytale's eye into the middle of what the hand's ray hits
         // (the plugin works that out in the world), else along the ray.
         // A drawn bow too: the plugin traces the bow's line, and the arrow
-        // leaves from Hytale's eye toward what that line hits.
-        if (fresh && g_aim_look_valid)
+        // leaves from Hytale's eye toward what that line hits. Only while the
+        // hand still points the way the plugin was asked about; after a fast
+        // turn its distance goes along the ray as it points now.
+        if (swung)
+            g_act.direction = normalize(transform_direction(rotation_y(-g_yaw_offset), g_swing_look));
+        else if (fresh && g_aim_look_valid && aim_answer_fits(direction))
             g_act.direction = normalize(transform_direction(rotation_y(-g_yaw_offset), g_aim_look));
         else if (fresh && g_held_kind != "bow")
             g_act.direction = normalize(origin + direction * (g_aim_distance / std::max(s.world_scale, 0.1f)) -
@@ -1045,7 +1154,9 @@ void prepare_world(const Settings& s, bool showed_world) {
         // Between clicks the camera leans toward what your hand points at, so
         // Hytale's outline sits on the block under your line. Only a little
         // way off your gaze: Hytale draws only what its camera faces.
-        const bool fresh_aim = g_aim_look_valid && GetTickCount64() - g_aim_at < 500;
+        Vec3 ray_origin, ray_direction;
+        const bool fresh_aim = g_aim_look_valid && action_ray(s, false, ray_origin, ray_direction) &&
+                               aim_answer_fits(ray_direction);
         if (!g_act.aiming && !by_hand && s.aim_actions_by_hand && fresh_aim && g_held_kind != "bow") {
             const Vec3 hand_look = normalize(transform_direction(rotation_y(-g_yaw_offset), g_aim_look));
             const float limit = 0.26f;  // about 15 degrees
@@ -1216,6 +1327,11 @@ void prepare_world(const Settings& s, bool showed_world) {
     }
     stereo::set_item_fixes(s.item_fixes);
     two_hand_grip(s, setup, grip_hand);
+    // Where the item is drawn in each hand, for swings to follow its blade.
+    for (int hand = 0; hand < 2; ++hand) {
+        g_grip_pose_valid[hand] = s.hytale_hand && setup.grip_valid[hand] && g_hmd_valid;
+        if (g_grip_pose_valid[hand]) g_grip_pose[hand] = g_hmd * setup.grip[hand];
+    }
     stereo::set_eyes(setup);
 }
 

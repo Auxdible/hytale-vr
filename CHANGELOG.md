@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Held items are measured from their actual model instead of where their
+  parts pivot, and held where Hytale's own hand holds them, so swords and
+  tools sit by the handle instead of the tip or head. Each item is measured
+  again once the equip animation is over. Items that share a size are no
+  longer mixed up (the cache was keyed by the previous draw's size). Spin
+  held item and Swap its ends fixes saved before this need setting again.
+- Sword swings hit the mob the blade passes through, not the one your hand
+  points at: the swing is sent as it ends, with where the blade began and
+  how long it is, and Hytale's camera turns to that mob for the click. Needs
+  the server plugin from this build.
+- A fast flick only swings with a weapon, a tool or an empty hand, so it no
+  longer fires a crossbow or gun, eats food or places a block.
+- Clicks no longer turn to where your hand pointed up to half a second ago:
+  the plugin's aim is only used while your hand still points the same way,
+  and is asked for twice as often while a trigger is held.
+
 ## 2.3.2
 
 - Slender food, like meat on a bone, is held through your fist by its end
