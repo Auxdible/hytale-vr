@@ -132,7 +132,11 @@ void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* va
 void on_draw_buffers(GLsizei count, const GLenum* buffers);
 void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers);
 // Hytale attached, resized or deleted a texture or framebuffer.
-void on_layout_change();
+void on_layout_change();                      // something was resized, no telling what
+void on_texture_change(GLuint texture);       // resized or deleted
+void on_bound_texture_change(GLenum target);  // the same, for the texture bound to target
+void on_attach(GLuint framebuffer, GLenum point, GLuint texture);  // texture 0: anything else
+void on_attach_bound(GLenum target, GLenum point, GLuint texture);
 // Blend, scissor and rasterizer-discard changes, tracked to avoid asking the driver.
 void on_enable(GLenum cap, bool on);
 void on_blend_func(GLenum src_rgb, GLenum dst_rgb, GLenum src_alpha, GLenum dst_alpha);
@@ -181,6 +185,15 @@ std::string summary();
 // Why recent frames were or weren't drawn per eye; resets the counts.
 std::string take_frame_stats();
 void add_draw_time(long long ticks);  // QueryPerformanceCounter ticks spent in a wrapped draw
+
+// One frame's draws, in QueryPerformanceCounter ticks: all of them, those into
+// shadow maps, and the time spent asking the driver about textures and
+// framebuffers (part of the draws' time when a draw needed it).
+struct FrameCost {
+    long long draw_ticks = 0, shadow_ticks = 0, check_ticks = 0;
+    int draws = 0, shadow_draws = 0, checks = 0;
+};
+FrameCost take_frame_cost();  // since the last call
 
 // Virtual back buffer: Hytale's window drawing goes to an offscreen buffer of
 // this size (0 turns it off). Returns whether it's on.
