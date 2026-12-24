@@ -203,6 +203,7 @@ struct ProgramInfo {
     GLint scene_binding = -1;
     GLint scene_size = 0;
     bool images = false;  // reads or writes textures as images
+    GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
     std::vector<UniformPatch> patches;
 };
 std::unordered_map<GLuint, ProgramInfo> g_programs;
@@ -244,7 +245,7 @@ struct Mono {
 };
 
 struct Eye {
-    Mat4 projection, view, fp_projection, view_projection, reproject, mvp_fix, view_fix;
+    Mat4 projection, view, fp_projection, hand_projection, view_projection, reproject, mvp_fix, view_fix;
     Vec3 camera;
 };
 
@@ -681,6 +682,7 @@ ProgramInfo& program_info(GLuint program) {
     {
         std::lock_guard lock(g_relink_mutex);
         info.first_person = g_fp_programs.count(program) > 0;
+        info.cull = glr.glGetUniformLocation(program, "hvrCull");
         if (info.first_person) info.model_matrix = glr.glGetUniformLocation(program, "uModelMatrix");
     }
     GLint uniforms = 0;
@@ -821,6 +823,9 @@ Vec3 steady_offset(const Vec3& camera) {
     return offset;
 }
 
+// gl_Position.z *= 0.55 in Hytale's first-person shaders.
+constexpr float kFirstPersonDepth = 0.55f;
+
 void compute_eyes(const Mono& mono) {
     const float s = g_setup.world_scale;
     const Vec3 steady = steady_offset(mono.camera);
@@ -835,15 +840,20 @@ void compute_eyes(const Mono& mono) {
         Eye& eye = g_eye[e];
         eye.view = inverse_rigid(to_camera(g_setup.head * g_setup.eye_to_head[e], body));
         eye.projection = eye_projection(g_setup.headset_projection[e], mono.projection);
-        const Mat4 fp_projection = eye_projection(g_setup.headset_projection[e], mono.fp_projection);
+        Mat4 eye_from_head = inverse_rigid(g_setup.eye_to_head[e]);
+        for (int r = 0; r < 3; ++r) eye_from_head.at(r, 3) *= s;
+        eye.hand_projection = eye.projection * eye_from_head;
         if (!g_setup.show_arms && !g_setup.hytale_hand) {
             // Everything drawn with this matrix lands at w = 0, which the GPU clips away.
             eye.fp_projection = Mat4{};
             for (int r = 0; r < 4; ++r) eye.fp_projection.at(r, r) = 0;
+        } else if (g_setup.hytale_hand) {
+            // Hytale squashes first-person depth so items never dip into walls. In
+            // your hand an item is really there, so it goes behind what's in front of it.
+            eye.fp_projection = eye.hand_projection;
+            for (int c = 0; c < 4; ++c) eye.fp_projection.at(2, c) /= kFirstPersonDepth;
         } else {
-            Mat4 eye_from_head = inverse_rigid(g_setup.eye_to_head[e]);
-            for (int r = 0; r < 3; ++r) eye_from_head.at(r, 3) *= s;
-            eye.fp_projection = fp_projection * eye_from_head;
+            eye.fp_projection = eye_projection(g_setup.headset_projection[e], mono.fp_projection) * eye_from_head;
         }
         eye.view_projection = eye.projection * eye.view;
         eye.camera = mono.camera;
@@ -1180,8 +1190,9 @@ bool samples_stereo_texture() {
 // don't have to ask the driver (each question makes it wait for the GPU).
 // The first answers are checked against the driver; any mismatch goes back
 // to asking.
+constexpr GLenum kDepthClamp = 0x864F;
 struct Caps {
-    bool blend = false, scissor = false, discard = false;
+    bool blend = false, scissor = false, discard = false, depth_clamp = false;
     GLenum blend_func[4] = {gl::ONE, 0 /* ZERO */, gl::ONE, 0};
 } g_caps;
 int g_cap_checks = 400;
@@ -1192,8 +1203,16 @@ bool* tracked_cap(GLenum cap) {
         case gl::BLEND: return &g_caps.blend;
         case gl::SCISSOR_TEST: return &g_caps.scissor;
         case 0x8C89 /* RASTERIZER_DISCARD */: return &g_caps.discard;
+        case kDepthClamp: return &g_caps.depth_clamp;
         default: return nullptr;
     }
+}
+
+bool g_depth_clamp = false;  // we turned it on
+void release_depth_clamp() {
+    if (!g_depth_clamp) return;
+    g_depth_clamp = false;
+    if (!g_caps.depth_clamp) glr.glDisable(kDepthClamp);
 }
 
 bool cap_enabled(GLenum cap) {
@@ -1329,6 +1348,28 @@ struct ItemTarget {
     int width = 0, height = 0;
     GLint depth_func = 0;
 } g_item_target;
+
+// Without a held item, your hands share the depth of the world itself: the
+// G-buffer, whatever Hytale draws there first.
+void note_world_depth() {
+    if (g_item_target.frame == g_frame) return;
+    const auto info = g_fbos.find(t.draw_fb);
+    if (info == g_fbos.end() || !info->second.twin) return;
+    int colors = 0;
+    const Attachment* depth = nullptr;
+    for (const Attachment& a : info->second.attachments) {
+        if (a.point == gl::DEPTH_ATTACHMENT || a.point == gl::DEPTH_STENCIL_ATTACHMENT) depth = &a;
+        if (a.point >= gl::COLOR_ATTACHMENT0 && a.point < gl::COLOR_ATTACHMENT0 + 16) ++colors;
+    }
+    if (colors < 3 || !depth || depth->width != g_main_w || depth->height != g_main_h) return;
+    g_item_target.frame = g_frame;
+    g_item_target.fbo[0] = t.draw_fb;
+    g_item_target.fbo[1] = info->second.twin;
+    g_item_target.width = depth->width;
+    g_item_target.height = depth->height;
+    // Nearer is smaller, unless Hytale ever turns its depth around.
+    g_item_target.depth_func = g_mono.projection.at(2, 2) < 0 ? static_cast<GLint>(gl::LEQUAL) : 0x0206 /* GEQUAL */;
+}
 // Which of Hytale's hands drew an item (0 its left, 1 its right): this frame,
 // and the last finished one. Both means one in each hand, like two daggers.
 bool g_item_sides[2] = {}, g_item_sides_last[2] = {};
@@ -1371,11 +1412,12 @@ FrameResult end_frame(int window_w, int window_h) {
     g_render_thread = GetCurrentThreadId();
     FrameResult result;
     for (int i = 0; i < 2; ++i) g_item_sides_last[i] = g_item_sides[i], g_item_sides[i] = false;
+    release_depth_clamp();
     if (g_item_target.frame == g_frame && g_item_target.fbo[0] && g_item_target.fbo[1] && g_eye_valid) {
         result.item_depth = true;
         for (int e = 0; e < 2; ++e) {
             result.item_fbo[e] = g_item_target.fbo[e];
-            result.item_projection[e] = g_eye[e].fp_projection;
+            result.item_projection[e] = g_eye[e].hand_projection;
         }
         result.item_width = g_item_target.width;
         result.item_height = g_item_target.height;
@@ -1759,16 +1801,53 @@ void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers) {
 
 // --- Draws ---
 
+// How far the farther eye is from Hytale's camera, in world units.
+float eye_reach() {
+    float reach = 0;
+    for (const Eye& eye : g_eye) {
+        const Mat4 at = inverse_rigid(eye.view);
+        reach = std::fmax(reach, length(Vec3{at.at(0, 3), at.at(1, 3), at.at(2, 3)}));
+    }
+    return reach;
+}
+
 // Whether both eyes are close enough to Hytale's camera for its occlusion
 // culling to hold for them.
 bool eyes_near_camera() {
-    constexpr float kReach = 0.35f;  // world units
-    if (!g_eye_valid) return false;
-    for (const Eye& eye : g_eye) {
-        const Mat4 at = inverse_rigid(eye.view);
-        if (length(Vec3{at.at(0, 3), at.at(1, 3), at.at(2, 3)}) > kReach) return false;
-    }
-    return true;
+    return g_eye_valid && eye_reach() < 1.0f;
+}
+
+// Hytale's test of what's hidden, about to run: allows for how far your eyes
+// are from its camera. Something hidden behind an edge d away from the camera
+// can show past it by up to reach / d.
+GLint g_cull_location = -1;
+void relax_culling() {
+    if (!t.program || !g_eye_valid || !g_mono.valid) return;
+    const GLint location = program_info(t.program).cull;
+    if (location < 0) return;
+    constexpr float kPast = 0.05f;  // how far past an edge we allow for, as a tangent
+    // The eyes are last frame's: add how far they may have moved since.
+    const float nearest = (eye_reach() + 0.03f) / kPast;
+    const Mat4& p = g_mono.projection;
+    const float depth = (p.at(2, 3) / nearest - p.at(2, 2)) * 0.5f + 0.5f;
+    glr.glUniform3f(location, kPast * p.at(0, 0) * 0.5f, kPast * p.at(1, 1) * 0.5f, depth);
+    g_cull_location = location;
+}
+
+void restore_culling() {
+    if (g_cull_location < 0) return;
+    glr.glUniform3f(g_cull_location, 0, 0, 0);
+    g_cull_location = -1;
+}
+
+// Hytale cuts off what's closer than its near distance, which leaves holes in a
+// block right at your face. Clamping depth instead draws it. Held from the first
+// draw of the world until the frame ends or Hytale draws something else.
+void hold_depth_clamp() {
+    if (g_depth_clamp) return;
+    if (cap_enabled(kDepthClamp)) return;
+    glr.glEnable(kDepthClamp);
+    g_depth_clamp = true;
 }
 
 bool skip_draw(GLenum mode) {
@@ -1855,11 +1934,15 @@ bool draw_begin(GLenum mode, GLsizei count) {
     if (!active()) return false;
     if (t.program) note_first_person_draw(count);
     // Simulation passes (transform feedback with rasterizing off) must run once.
-    if (mode == gl::POINTS && cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) return false;
+    if (mode == gl::POINTS && cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) {
+        relax_culling();
+        return false;
+    }
     Pending& p = g_pending;
     if (t.draw_fb != 0) {
         if (!classify(gl::DRAW_FRAMEBUFFER, t.draw_fb)) {
             g_shadow_draw = g_fbos[t.draw_fb].shadow;
+            release_depth_clamp();
             return false;
         }
         p.kind = Kind::Target;
@@ -1890,6 +1973,10 @@ bool draw_begin(GLenum mode, GLsizei count) {
             if (p.eye_ubo) {
                 p.ubo_index = info.scene_binding;
                 bind_eye_ubo(p, p.first);
+                if (p.kind == Kind::Target) {
+                    hold_depth_clamp();
+                    note_world_depth();
+                }
             }
         }
         if (p.ubo_index < 0) settle_ubo();
@@ -2252,25 +2339,6 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
             }
             g_fp_particle_frame = g_frame;
             g_fp_particle_main = main;
-        }
-        // Remember where it's drawn, for the hands to share its depth.
-        if (g_item_target.frame != g_frame) {
-            const GLuint fb = t.draw_fb;
-            GLint writes = 0, func = 0;
-            glr.glGetIntegerv(gl::DEPTH_WRITEMASK, &writes);
-            glr.glGetIntegerv(gl::DEPTH_FUNC, &func);
-            const auto info = g_fbos.find(fb);
-            if (fb && writes && cap_enabled(gl::DEPTH_TEST) && info != g_fbos.end() && info->second.twin) {
-                g_item_target.frame = g_frame;
-                g_item_target.fbo[0] = fb;
-                g_item_target.fbo[1] = info->second.twin;
-                g_item_target.depth_func = func;
-                g_item_target.width = g_item_target.height = 0;
-                for (const Attachment& a : info->second.attachments)
-                    if (a.point == gl::DEPTH_ATTACHMENT || a.point == gl::DEPTH_STENCIL_ATTACHMENT)
-                        g_item_target.width = a.width, g_item_target.height = a.height;
-                if (!g_item_target.width) g_item_target.frame = -1;
-            }
         }
     }
     glr.glUniformMatrix4fv(info.model_matrix, 1, gl::FALSE_, moved.m);
