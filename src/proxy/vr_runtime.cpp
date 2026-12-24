@@ -632,12 +632,19 @@ void controls(const FrameContext& context, float dt) {
 
     for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].valid = hand_pose(hand, g_view.hands[hand].pose);
 
-    // In the world the right grip held makes the face buttons and the right
+    // With the sticks swapped, each does the other's work, its click too, so
+    // the right grip's pick and rotate go with the stick that turns you.
+    const ::vr::VRActionHandle_t move_stick = s.swap_sticks ? g_actions.look : g_actions.move;
+    const ::vr::VRActionHandle_t turn_stick = s.swap_sticks ? g_actions.move : g_actions.look;
+    const ::vr::VRActionHandle_t move_click = s.swap_sticks ? g_actions.recenter : g_actions.sprint;
+    const ::vr::VRActionHandle_t turn_click = s.swap_sticks ? g_actions.sprint : g_actions.recenter;
+
+    // In the world the right grip held makes the face buttons and the turning
     // stick's click Hytale's abilities and pick block (see GripChord).
     const bool chord_world = s.controller_input && g_world_frame && context.game_relative && !context.menu_open;
     const bool chord_grip = chord_world && boolean(g_actions.hotbar_next).down;
     if (boolean(g_actions.vr_menu).pressed && !chord_grip) g_menu_button = true;
-    if (boolean(g_actions.recenter).pressed && !chord_grip) g_recenter = true;
+    if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
     // Laser pointer: drives the mouse whenever Hytale shows a cursor or our menu is open.
     const bool pointer_mode = context.menu_open || !context.game_relative;
@@ -952,7 +959,7 @@ void controls(const FrameContext& context, float dt) {
 
     const bool play = !context.menu_open;
     float mx, my;
-    stick(g_actions.move, mx, my);
+    stick(move_stick, mx, my);
     {
         // In the world the stick walks where you look (or your other hand
         // points), even while Hytale's camera is still turning to catch up:
@@ -980,14 +987,14 @@ void controls(const FrameContext& context, float dt) {
     input::key(s.key_left, move.left);
     input::key(s.key_right, move.right);
     float lx, ly;
-    stick(g_actions.look, lx, ly);
+    stick(turn_stick, lx, ly);
     const Pressed jump_button = boolean(g_actions.jump), back_button = boolean(g_actions.back),
                   inventory_button = boolean(g_actions.inventory), menu_button = boolean(g_actions.vr_menu);
     GripChord::Out chord;
     if (play && chord_world && !pointer_mode) {
         const unsigned face = (jump_button.pressed ? 1u : 0u) | (back_button.pressed ? 2u : 0u) |
                               (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
-        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(g_actions.recenter).pressed, lx, dt);
+        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(turn_click).pressed, lx, dt);
     } else {
         g_chord = GripChord{};
     }
@@ -1043,7 +1050,7 @@ void controls(const FrameContext& context, float dt) {
     input::key(s.key_jump, play && jump_button.down && !chord.modifier);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
     const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down;
-    const Pressed sprint_button = boolean(g_actions.sprint);
+    const Pressed sprint_button = boolean(move_click);
     if (s.toggle_sprint) {
         if (play && sprint_button.pressed) g_sprinting = !g_sprinting;
         if (!play || !g_stick_moving) g_sprinting = false;

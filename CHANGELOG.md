@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- "Swap the sticks" (Controls tab): the right stick moves you and the left one
+  turns, along with their clicks, for playing left-handed.
 - "Vibration strength" (Controls tab) sets how strongly the controllers buzz,
   or turns it off.
 - Both controllers buzz when you take damage, harder for a bigger hit ("Buzz

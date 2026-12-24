@@ -89,6 +89,10 @@ puts it back.
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |
 
+With "Swap the sticks" (Controls tab), the left and right stick trade places in
+this list, clicks and the right grip's pick and rotate included. "Left-handed"
+swaps the triggers, laser and item hand.
+
 Bindings can be changed in SteamVR's controller settings. The ability keys
 follow Hytale's defaults (Q, E, R; Rotate Block is R too). Hytale has no
 keyboard key for Ability 4 (the crossbow's manual reload), so Hytale VR binds

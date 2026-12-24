@@ -148,10 +148,10 @@ struct FoodUse {
 
 // The right grip is Hytale's interact (F), and a modifier: with it held, the
 // face buttons are Hytale's ability buttons (as its controller layout holds a
-// shoulder button for them), the right stick's click picks the block you
-// point at and a sideways push of the right stick rotates the block you're
-// placing. Interact goes on a tap of the grip, or once it's held a moment
-// without another button.
+// shoulder button for them), the turning stick's click (the right one's, unless
+// the sticks are swapped) picks the block you point at and a sideways push of
+// it rotates the block you're placing. Interact goes on a tap of the grip, or
+// once it's held a moment without another button.
 struct GripChord {
     bool down = false;
     bool chorded = false;     // another button went with this grip press
@@ -168,7 +168,7 @@ struct GripChord {
     };
 
     // face: which of A, B, X, Y was pressed this frame (bits 0..3);
-    // stick_click pressed this frame; stick_x the right stick's sideways push.
+    // stick_click pressed this frame; stick_x the turning stick's sideways push.
     Out step(bool grip, unsigned face, bool stick_click, float stick_x, float dt) {
         Out out;
         if (grip && !down) {
