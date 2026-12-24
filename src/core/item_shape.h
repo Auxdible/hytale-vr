@@ -174,6 +174,32 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
     return m;
 }
 
+// Which way a bow faces, from its parts' pivots rather than its mesh. A bow's
+// ends look alike and its string and limbs even out the mesh, so which side
+// has more vertices says nothing; its parts' pivots do crowd toward the
+// string. up runs along the bow, out away from the string.
+// False when the pivots are too close together to tell.
+inline bool bow_facing(const std::vector<Vec3>& pivots, Vec3& up, Vec3& out) {
+    using namespace item_shape_detail;
+    if (pivots.size() < 2) return false;
+    Vec3 lo = pivots[0], hi = pivots[0], mean{};
+    for (const Vec3& p : pivots) {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        mean = mean + p * (1.0f / static_cast<float>(pivots.size()));
+    }
+    const Vec3 center = (lo + hi) * 0.5f, extent = hi - lo;
+    int a = 0;
+    for (int i = 1; i < 3; ++i)
+        if (axis(extent, i) > axis(extent, a)) a = i;
+    int b = (a + 1) % 3;
+    if (axis(extent, (a + 2) % 3) > axis(extent, b)) b = (a + 2) % 3;
+    if (axis(extent, a) < 2.0f) return false;
+    up = unit(a, axis(center, a) >= 0 ? 1.0f : -1.0f);
+    out = unit(b, axis(mean, b) >= axis(center, b) ? -1.0f : 1.0f);
+    return true;
+}
+
 // How long the marked place for your other hand is, meters.
 constexpr float kOffHandSpot = 0.1f;
 
