@@ -2,8 +2,12 @@
 // room with a floor, plus the controllers and their laser pointers.
 #pragma once
 
+#include "../core/blocky_model.h"
 #include "../core/vrmath.h"
 #include "gl_api.h"
+
+#include <cstdint>
+#include <vector>
 
 namespace hvr {
 
@@ -17,6 +21,22 @@ struct HandView {
     float laser_length = 0;
     bool hovering = false;  // laser is on the screen
     float glow = 0;         // lit up: 0.5 near a handle it can take hold of, 1 holding it
+    // Closed around an item: where the palm is drawn instead (standing space),
+    // and how the hand itself turns and grows about it (meters).
+    bool placed = false;
+    Mat4 palm;
+    Mat4 fist;
+};
+
+// An item drawn from its own model.
+struct ItemView {
+    bool shown = false;
+    Mat4 model;                                          // its mesh to standing space
+    const std::vector<blocky::Vertex>* mesh = nullptr;
+    uint64_t mesh_serial = 0;                            // changes with the mesh
+    const uint8_t* rgba = nullptr;                       // top row first
+    int width = 0, height = 0;
+    uint64_t texture_serial = 0;                         // changes with the texture
 };
 
 struct SceneView {
@@ -24,6 +44,7 @@ struct SceneView {
     bool floor = true;
     Vec3 eye;
     HandView hands[2];
+    ItemView items[2];  // in the left and right hand
     bool dot = false;
     float dot_u = 0, dot_v = 0;
     // A piece of the HUD (the hotbar) on a small panel, in the world view.
@@ -101,7 +122,13 @@ private:
     bool upload_arms();
     GLuint arm_vao_ = 0, arm_vbo_ = 0, arm_texture_ = 0;
     const void* arm_model_ = nullptr;  // the character model on the GPU
-    int arm_first_[2] = {}, arm_count_[2] = {};
+    int arm_first_[2] = {}, arm_count_[2] = {}, arm_hand_[2] = {};  // arm_hand_: where the hand starts
+    void draw_item(int side, const Mat4& vp, const SceneView& scene);
+    struct ItemBuffers {
+        GLuint vao = 0, vbo = 0, texture = 0;
+        uint64_t mesh = 0, image = 0;  // the serials of what's on the GPU
+        int count = 0;
+    } items_[2];
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
     int light_age_ = 0;  // frames since it was copied

@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Platform-free logic, tested on any OS.
-add_library(hvr_core STATIC src/core/settings.cpp)
+add_library(hvr_core STATIC src/core/blocky_model.cpp src/core/held_item.cpp src/core/settings.cpp)
 target_include_directories(hvr_core PUBLIC src)
 
 enable_testing()
@@ -52,11 +52,13 @@ set_target_properties(openvr_api PROPERTIES
 # The opengl32.dll that Hytale loads from its own folder.
 add_library(hytalevr_proxy SHARED
     src/proxy/app.cpp
+    src/proxy/asset_files.cpp
     src/proxy/avatar.cpp
     src/proxy/census.cpp
     src/proxy/gl_api.cpp
     src/proxy/gl_hooks.cpp
     src/proxy/input.cpp
+    src/proxy/item_models.cpp
     src/proxy/log.cpp
     src/proxy/menu.cpp
     src/proxy/plugin_bridge.cpp

@@ -254,6 +254,7 @@ bool Scene::upload_arms() {
     for (int side = 0; side < 2; ++side) {
         arm_first_[side] = static_cast<int>(vertices.size());
         arm_count_[side] = static_cast<int>(model->arms[side].vertices.size());
+        arm_hand_[side] = static_cast<int>(model->arms[side].hand_first);
         vertices.insert(vertices.end(), model->arms[side].vertices.begin(), model->arms[side].vertices.end());
     }
     glr.glGenTextures(1, &arm_texture_);
@@ -289,6 +290,7 @@ void Scene::destroy() {
     program_ = vao_ = vbo_ = 0;  // freed with the context
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
+    items_[0] = items_[1] = ItemBuffers{};
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
 }
@@ -387,6 +389,62 @@ void Scene::draw(int first, int count, const Mat4& view_projection, const Mat4& 
     glr.glDrawArrays(gl::TRIANGLES, first, count);
 }
 
+// The item in a hand, from its own model. Its mesh is sent again only when
+// it moved (a bow being drawn), once for both eyes.
+void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
+    const ItemView& item = scene.items[side];
+    if (!item.shown || !item.mesh || item.mesh->empty() || !item.rgba) return;
+    ItemBuffers& b = items_[side];
+    GLint texture = 0;
+    glr.glGetIntegerv(gl::TEXTURE_BINDING_2D, &texture);
+    if (!b.vao) {
+        glr.glGenVertexArrays(1, &b.vao);
+        glr.glGenBuffers(1, &b.vbo);
+        glr.glGenTextures(1, &b.texture);
+        glr.glBindVertexArray(b.vao);
+        glr.glBindBuffer(gl::ARRAY_BUFFER, b.vbo);
+        glr.glEnableVertexAttribArray(0);
+        glr.glVertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(blocky::Vertex), nullptr);
+        glr.glEnableVertexAttribArray(1);
+        glr.glVertexAttribPointer(1, 2, gl::FLOAT, gl::FALSE_, sizeof(blocky::Vertex),
+                                  reinterpret_cast<void*>(3 * sizeof(float)));
+    }
+    glr.glBindVertexArray(b.vao);
+    glr.glBindTexture(gl::TEXTURE_2D, b.texture);
+    if (b.image != item.texture_serial) {
+        b.image = item.texture_serial;
+        // Hytale may have left its own row settings for uploads.
+        GLint alignment = 4, row = 0, unpack = 0;
+        glr.glGetIntegerv(gl::UNPACK_ALIGNMENT, &alignment);
+        glr.glGetIntegerv(gl::UNPACK_ROW_LENGTH, &row);
+        glr.glGetIntegerv(gl::PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, 4);
+        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, 0);
+        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, 0);
+        glr.glTexImage2D(gl::TEXTURE_2D, 0, static_cast<GLint>(gl::RGBA8), item.width, item.height, 0, gl::RGBA,
+                         gl::UNSIGNED_BYTE, item.rgba);
+        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, alignment);
+        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, row);
+        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<GLint>(gl::NEAREST));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<GLint>(gl::NEAREST));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAX_LEVEL, 0);
+    }
+    if (b.mesh != item.mesh_serial) {
+        b.mesh = item.mesh_serial;
+        b.count = static_cast<int>(item.mesh->size());
+        glr.glBindBuffer(gl::ARRAY_BUFFER, b.vbo);
+        glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(item.mesh->size() * sizeof(blocky::Vertex)),
+                         item.mesh->data(), 0x88E0 /* STREAM_DRAW */);
+    }
+    glr.glUniform1f(u_light_, scene.light);
+    draw(0, b.count, vp, item.model, 8, nullptr);
+    glr.glBindVertexArray(vao_);
+    glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
+}
+
 void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     const Screen& s = scene.screen;
     const Mat4 screen_frame = translation(s.center) * rotation_y(s.yaw);
@@ -397,7 +455,8 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     for (int side = 0; side < 2; ++side) {
         const HandView& hand = scene.hands[side];
         if (!hand.valid) continue;
-        const Mat4 palm = hand.pose * translation(kPalm);
+        draw_item(side, vp, scene);
+        const Mat4 palm = hand.placed ? hand.palm : hand.pose * translation(kPalm);
         // Lit up when it can take hold of a handle, brighter while it does.
         const float glow = 1.0f + 0.9f * hand.glow;
         glr.glUniform1f(u_light_, scene.light * glow);
@@ -408,7 +467,10 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
             glr.glBindTexture(gl::TEXTURE_2D, arm_texture_);
             glr.glBindVertexArray(arm_vao_);
             const float k = scene.arm_scale;
-            draw(arm_first_[side], arm_count_[side], vp, palm * hvr::scale({k, k, k}), 8, nullptr);
+            const Mat4 size = hvr::scale({k, k, k});
+            draw(arm_first_[side], arm_hand_[side], vp, palm * size, 8, nullptr);
+            draw(arm_first_[side] + arm_hand_[side], arm_count_[side] - arm_hand_[side], vp,
+                 (hand.placed ? palm * hand.fist : palm) * size, 8, nullptr);
             glr.glBindVertexArray(vao_);
             glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
         } else {
