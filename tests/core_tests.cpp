@@ -1,4 +1,5 @@
 // Tests for the platform-free parts of the VR runtime.
+#include "../src/core/comfort.h"
 #include "../src/core/controls.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/hytale_settings.h"
@@ -547,7 +548,35 @@ void test_window_fit() {
     check(real < 1057 && std::fabs(map_point(real, 1057, 1080) - y) < 0.01f, "a point survives the round trip");
 }
 
+void test_comfort() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    auto run = [&](float side, float down, float seconds, bool steering) {
+        CarriedMotion m;
+        float out = 0;
+        for (float t = 0; t < seconds; t += dt) out = m.step(side * dt, -down * dt, 0, dt, steering);
+        return out;
+    };
+    check(run(0, 0, 1, false) == 0, "standing still darkens nothing");
+    check(run(6, 0, 0.1f, false) == 1, "knocked sideways counts fully");
+    check(run(6, 0, 1, true) == 0, "walking with the stick is left to the stick");
+    check(run(0, 8, 0.25f, false) == 0, "coming down from a jump doesn't count");
+    check(near(run(0, 8, 1, true), 0.5f), "a long fall counts, stick or not");
+    check(run(500, 0, 0.1f, false) == 0, "a teleport doesn't count");
+    check(run(8, 1.5f, 1, false) == 1, "gliding counts");
+
+    Settings s;
+    check(comfort_preset(s) == Comfort::Balanced, "a new install is Balanced");
+    for (Comfort preset : {Comfort::Comfortable, Comfort::Off, Comfort::Balanced}) {
+        apply_comfort(s, preset);
+        check(comfort_preset(parse_settings(format_settings(s))) == preset, "a preset survives saving");
+    }
+    s.vignette = 0.3f;
+    check(comfort_preset(s) == Comfort::Custom, "changing one setting leaves the preset");
+}
+
 int main() {
+    test_comfort();
     test_window_fit();
     test_food_use();
     test_held_moves();

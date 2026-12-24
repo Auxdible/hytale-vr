@@ -41,6 +41,8 @@ struct Settings {
     float crouch_depth = 0.35f;     // meters your head drops before that counts as crouching
     float vignette = 0.5f;          // comfort: how much the edges darken while the stick moves or turns you (0 = off)
 
+    bool vignette_carried = true;   // and while you fall, glide or get knocked back, without the stick
+
     // Hands
     // Hytale's own first-person arms and held item. They are glued to your
     // head as one piece, so they stay hidden unless you want them back.

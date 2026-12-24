@@ -8,7 +8,9 @@
 
 #include <cstdlib>
 #include <string>
+#include <utility>
 
+#include "../core/comfort.h"
 #include "app.h"
 #include "census.h"
 #include "gl_api.h"
@@ -255,6 +257,21 @@ void tab_world(Settings& s) {
     hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
     ImGui::Spacing();
+    ImGui::TextUnformatted("Comfort");
+    ImGui::SameLine(150 * g_scale);
+    {
+        const Comfort now = comfort_preset(s);
+        const std::pair<const char*, Comfort> presets[] = {
+            {"Comfortable", Comfort::Comfortable}, {"Balanced", Comfort::Balanced}, {"Off##comfort", Comfort::Off}};
+        for (const auto& [label, preset] : presets) {
+            if (preset != Comfort::Comfortable) ImGui::SameLine();
+            if (ImGui::RadioButton(label, now == preset)) {
+                apply_comfort(s, preset);
+                changed = true;
+            }
+        }
+    }
+    hint("Sets turning, the vignette and steady view in one go. Change any of them below to make it your own.");
     ImGui::TextUnformatted("Turning");
     ImGui::SameLine(150 * g_scale);
     changed |= ImGui::RadioButton("Snap", &s.turn_mode, 0);
@@ -266,6 +283,10 @@ void tab_world(Settings& s) {
         changed |= slider("Turn speed", &s.smooth_speed, 30.0f, 360.0f, "%.0f deg/s");
     changed |= slider("Comfort vignette", &s.vignette, 0.0f, 1.0f, "%.2f");
     hint("Darkens the edges while the stick moves or turns you. 0 turns it off.");
+    if (s.vignette > 0) {
+        changed |= ImGui::Checkbox("Vignette when you fall or glide", &s.vignette_carried);
+        hint("Also when something knocks you back: any movement you didn't push the stick for.");
+    }
     changed |= ImGui::Checkbox("Steady view", &s.steady_view);
     hint("Smooths Hytale's camera sway out of the view while you walk.");
     changed |= ImGui::Checkbox("Set Hytale's settings for VR", &s.tune_hytale);
@@ -391,7 +412,10 @@ void tab_controls(Settings& s) {
         {"X", "Inventory"},
         {"Y", "This VR menu"},
         {"Left grip", "Crouch"},
-        {"Right grip", "Next hotbar slot"},
+        {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
+        {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
+        {"Right grip + right stick", "Click to pick a block, left or right to rotate it"},
+        {"Right stick up / down", "Previous or next hotbar slot"},
         {"Right stick click", "Recenter"},
     };
     if (ImGui::BeginTable("controls", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {

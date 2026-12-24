@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Comfort presets (World tab): Comfortable, Balanced (what a new install has)
+  and Off set turning, the vignette and steady view in one tap.
+- The comfort vignette also darkens the edges when you fall, glide or get
+  knocked back, not only while you push the stick. "Vignette when you fall or
+  glide" (World tab, on) turns that off.
+- The Controls tab says what the right grip really does.
 - Bows, crossbows, guns and shields are held the right way around: a bow's
   string toward you, crossbows and guns the right way up, and a shield upright
   by its bar with its front facing out. They now go by how Hytale models them

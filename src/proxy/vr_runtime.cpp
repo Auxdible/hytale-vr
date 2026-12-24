@@ -14,6 +14,7 @@
 #include <mutex>
 #include <string>
 
+#include "../core/comfort.h"
 #include "../core/controls.h"
 #include "../core/item_shape.h"
 #include "../core/held_moves.h"
@@ -487,7 +488,9 @@ bool swing_start(int hand, float world_scale, HandRay& ray) {
     return true;
 }
 float g_motion = 0;          // 0..1: how hard the stick is moving or smoothly turning you
-float g_vignette = 0;        // eased toward g_motion
+float g_vignette = 0;        // eased toward the larger of g_motion and g_carried
+CarriedMotion g_carried_motion;
+float g_carried = 0;         // 0..1: how hard you're moved without the stick (falling, gliding, knockback)
 
 bool hand_pose(int hand, Mat4& pose) {
     g_hand_speed[hand] = 0;
@@ -1480,6 +1483,22 @@ void prepare_world(const Settings& s, bool showed_world) {
         g_follower.have_last = false;
     }
 
+    // For the comfort vignette: how fast Hytale moves you when the stick doesn't.
+    if (have_engine && showed_world) {
+        static Vec3 last_position;
+        static uint64_t last_tick = 0;
+        const uint64_t tick = GetTickCount64();
+        const Vec3 moved = engine_position - last_position;
+        const bool steps = g_room_keys.forward || g_room_keys.back || g_room_keys.left || g_room_keys.right;
+        g_carried = last_tick && tick - last_tick < 300
+                        ? g_carried_motion.step(moved.x, moved.y, moved.z, g_frame_dt, g_stick_moving || steps)
+                        : 0.0f;
+        last_position = engine_position;
+        last_tick = tick;
+    } else {
+        g_carried = 0;
+    }
+
     // Room-scale: the view stays fixed in the world while you stand or walk
     // in your room, and the character steps after your head. Stick movement,
     // falling and the like carry the view along with the character.
@@ -1786,7 +1805,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.eye = position_of(g_hmd);
         place_hotbar(settings);
         // Comfort: the edges darken while the stick moves or turns you.
-        const float target = settings.vignette * g_motion;
+        const float target = settings.vignette * std::fmax(g_motion, settings.vignette_carried ? g_carried : 0.0f);
         g_vignette += (target - g_vignette) * std::fmin(1.0f, (target > g_vignette ? 6.0f : 3.0f) * g_frame_dt);
         g_view.vignette = g_vignette * 0.85f;
         g_view.scope = g_scope;
