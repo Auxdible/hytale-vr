@@ -9,6 +9,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "../core/window_fit.h"
 #include "log.h"
 #include "sdl3_min.h"
 
@@ -64,6 +65,13 @@ std::atomic<uint32_t> g_held_buttons{0};
 std::atomic<bool> g_keep_focus{false};
 std::atomic<bool> g_warp_pending{false};
 std::atomic<float> g_warp_x{0}, g_warp_y{0};
+// The laser's own mouse position, told to Hytale directly where the Windows
+// cursor can't go: something covers the window there, it's off the monitor,
+// or another window has focus.
+std::atomic<bool> g_pointing{false};
+std::atomic<bool> g_laser_on{false};  // the laser is on the screen now
+std::atomic<bool> g_point_pending{false};
+std::atomic<float> g_point_x{0}, g_point_y{0};
 
 std::atomic<int> g_menu_key{63};
 std::atomic<bool> g_menu_key_pressed{false};
@@ -77,6 +85,9 @@ bool g_zero_keys[sdl3::SCANCODE_COUNT] = {};
 
 // Render scale: Hytale is told its window has this many times the pixels.
 std::atomic<float> g_render_scale{1.0f};
+// Hytale is told its window is 16:9 (see fit_16_9). It then sees the mouse in
+// that window's coordinates, and so does our menu.
+std::atomic<bool> g_fit{false};
 std::atomic<bool> g_size_event_pending{false};
 std::atomic<long long> g_size_queries{0}, g_pixel_queries{0}, g_density_queries{0}, g_display_scale_queries{0};
 
@@ -109,6 +120,30 @@ void push_release(uint32_t type, int code) {
 
 int scaled(int size) { return static_cast<int>(static_cast<float>(size) * g_render_scale.load() + 0.5f); }
 
+WindowSize told(int width, int height) { return g_fit ? fit_16_9(width, height) : WindowSize{width, height}; }
+
+// From the real window to the one Hytale is told about.
+void to_told(float* x, float* y) {
+    Window* w = g_fit ? window() : nullptr;
+    int width = 0, height = 0;
+    if (!w || !real_GetWindowSize || !real_GetWindowSize(w, &width, &height)) return;
+    const WindowSize size = told(width, height);
+    if (x) *x = map_point(*x, width, size.width);
+    if (y) *y = map_point(*y, height, size.height);
+}
+
+// Where Hytale should think the mouse is.
+uint32_t mouse_state(float* x, float* y) {
+    const uint32_t buttons = real_GetMouseState ? real_GetMouseState(x, y) : 0;
+    if (g_pointing) {
+        if (x) *x = g_point_x;
+        if (y) *y = g_point_y;
+    } else {
+        to_told(x, y);
+    }
+    return buttons;
+}
+
 // Tells Hytale its window changed size, so it picks up the scaled pixel size.
 void push_size_events() {
     Window* w = window();
@@ -121,12 +156,13 @@ void push_size_events() {
     e.window.reserved = sdl3::kOurEvent;
     e.window.timestamp = fn_GetTicksNS ? fn_GetTicksNS() : 0;
     e.window.windowID = id;
-    e.window.data1 = points_w;
-    e.window.data2 = points_h;
+    const WindowSize points = told(points_w, points_h), pixels = told(pixels_w, pixels_h);
+    e.window.data1 = points.width;
+    e.window.data2 = points.height;
     fn_PushEvent(&e);
     e.window.type = sdl3::WINDOW_PIXEL_SIZE_CHANGED;
-    e.window.data1 = scaled(pixels_w);
-    e.window.data2 = scaled(pixels_h);
+    e.window.data1 = scaled(pixels.width);
+    e.window.data2 = scaled(pixels.height);
     fn_PushEvent(&e);
     logf("Told Hytale its window is %dx%d pixels (really %dx%d)", e.window.data1, e.window.data2, pixels_w, pixels_h);
 }
@@ -158,7 +194,28 @@ void apply_pending() {
     if (g_size_event_pending.exchange(false)) push_size_events();
     if (g_warp_pending.exchange(false)) {
         Window* w = window();
-        if (w && fn_WarpMouseInWindow) fn_WarpMouseInWindow(w, g_warp_x.load(), g_warp_y.load());
+        int width = 0, height = 0;
+        if (w && fn_WarpMouseInWindow && fn_GetWindowSize(w, &width, &height)) {
+            const WindowSize size = told(width, height);
+            fn_WarpMouseInWindow(w, map_point(g_warp_x, size.width, width), map_point(g_warp_y, size.height, height));
+        }
+    }
+    if (g_point_pending.exchange(false) && fn_PushEvent) {
+        Window* w = window();
+        static float last_x = 0, last_y = 0;
+        Event e{};
+        e.motion.type = sdl3::MOUSE_MOTION;
+        e.motion.reserved = sdl3::kPointerEvent;
+        e.motion.timestamp = fn_GetTicksNS ? fn_GetTicksNS() : 0;
+        e.motion.windowID = (w && fn_GetWindowID) ? fn_GetWindowID(w) : 0;
+        e.motion.state = g_held_buttons;
+        e.motion.x = g_point_x;
+        e.motion.y = g_point_y;
+        e.motion.xrel = e.motion.x - last_x;
+        e.motion.yrel = e.motion.y - last_y;
+        last_x = e.motion.x;
+        last_y = e.motion.y;
+        fn_PushEvent(&e);
     }
 }
 
@@ -173,10 +230,24 @@ bool pass(Event& e) {
     const uint32_t type = e.type;
     // In the headset, Hytale keeps playing when you tab out on the desktop.
     if (g_keep_focus && (type == sdl3::WINDOW_FOCUS_LOST || type == sdl3::WINDOW_MOUSE_LEAVE)) return false;
-    if (type == sdl3::WINDOW_PIXEL_SIZE_CHANGED && g_render_scale.load() != 1.0f) {
-        e.window.data1 = scaled(e.window.data1);
-        e.window.data2 = scaled(e.window.data2);
+    if (type == sdl3::WINDOW_RESIZED || type == sdl3::WINDOW_PIXEL_SIZE_CHANGED) {
+        const WindowSize size = told(e.window.data1, e.window.data2);
+        const bool pixels = type == sdl3::WINDOW_PIXEL_SIZE_CHANGED;
+        e.window.data1 = pixels ? scaled(size.width) : size.width;
+        e.window.data2 = pixels ? scaled(size.height) : size.height;
         return true;
+    }
+    if (e.common.reserved != sdl3::kPointerEvent) {
+        if (type == sdl3::MOUSE_MOTION) {
+            // The laser has the mouse while it's on the screen; after that, moving the real one takes it back.
+            if (g_pointing && g_laser_on) return false;
+            g_pointing = false;
+            to_told(&e.motion.x, &e.motion.y);
+        } else if (type == sdl3::MOUSE_BUTTON_DOWN || type == sdl3::MOUSE_BUTTON_UP) {
+            to_told(&e.button.x, &e.button.y);
+        } else if (type == sdl3::MOUSE_WHEEL) {
+            to_told(&e.wheel.mouse_x, &e.wheel.mouse_y);
+        }
     }
     if (type == sdl3::KEY_DOWN || type == sdl3::KEY_UP) {
         const int scancode = e.key.scancode;
@@ -237,7 +308,7 @@ bool take_injected_motion(Event* e) {
     e->motion.timestamp = fn_GetTicksNS ? fn_GetTicksNS() : 0;
     // Absolute position too, for games that measure motion from the cursor.
     float mx = 0, my = 0;
-    if (real_GetMouseState) real_GetMouseState(&mx, &my);
+    mouse_state(&mx, &my);
     e->motion.x = mx + static_cast<float>(x);
     e->motion.y = my + static_cast<float>(y);
     e->motion.xrel = static_cast<float>(x);
@@ -297,7 +368,7 @@ const bool* hook_GetKeyboardState(int* count) {
 
 uint32_t hook_GetMouseState(float* x, float* y) {
     ++g_mouse_state;
-    const uint32_t buttons = real_GetMouseState(x, y);
+    const uint32_t buttons = mouse_state(x, y);
     return g_capture_applied ? 0 : buttons | g_held_buttons.load();
 }
 
@@ -318,19 +389,27 @@ bool hook_HideCursor() {
     return real_HideCursor();
 }
 
+// Replaces a real size with the one Hytale is told. Either side may be null.
+void tell_size(Window* w, int* width, int* height, bool (*real)(Window*, int*, int*), bool pixels) {
+    int real_w = 0, real_h = 0;
+    if (!real(w, &real_w, &real_h)) return;
+    const WindowSize size = told(real_w, real_h);
+    if (width) *width = pixels ? scaled(size.width) : size.width;
+    if (height) *height = pixels ? scaled(size.height) : size.height;
+}
+
 bool hook_GetWindowSizeInPixels(Window* w, int* width, int* height) {
     ++g_pixel_queries;
     const bool ok = real_GetWindowSizeInPixels(w, width, height);
-    if (ok && g_render_scale.load() != 1.0f) {
-        if (width) *width = scaled(*width);
-        if (height) *height = scaled(*height);
-    }
+    if (ok) tell_size(w, width, height, real_GetWindowSizeInPixels, true);
     return ok;
 }
 
 bool hook_GetWindowSize(Window* w, int* width, int* height) {
     ++g_size_queries;
-    return real_GetWindowSize(w, width, height);
+    const bool ok = real_GetWindowSize(w, width, height);
+    if (ok) tell_size(w, width, height, real_GetWindowSize, false);
+    return ok;
 }
 
 float hook_GetWindowPixelDensity(Window* w) {
@@ -483,13 +562,11 @@ bool window_size(int& points_w, int& points_h, int& pixels_w, int& pixels_h) {
            points_w > 0 && points_h > 0;
 }
 
-void set_render_scale(float scale) {
+void set_told_size(float scale, bool fit) {
     if (!g_installed) return;
-    if (g_render_scale.exchange(scale) == scale) return;
-    g_size_event_pending = true;
+    const bool scale_changed = g_render_scale.exchange(scale) != scale, fit_changed = g_fit.exchange(fit) != fit;
+    if (scale_changed || fit_changed) g_size_event_pending = true;
 }
-
-float render_scale() { return g_render_scale; }
 
 void inject_mouse_motion(int dx, int dy) {
     if (dx) g_inject_x += dx;
@@ -518,14 +595,14 @@ bool inject_button(int button, bool down) {
     else g_held_buttons &= ~mask;
     Event e{};
     e.button.type = down ? sdl3::MOUSE_BUTTON_DOWN : sdl3::MOUSE_BUTTON_UP;
-    e.button.reserved = sdl3::kOurEvent;
+    e.button.reserved = sdl3::kPointerEvent;
     e.button.timestamp = fn_GetTicksNS ? fn_GetTicksNS() : 0;
     Window* w = window();
     e.button.windowID = (w && fn_GetWindowID) ? fn_GetWindowID(w) : 0;
     e.button.button = static_cast<uint8_t>(button);
     e.button.down = down;
     e.button.clicks = 1;
-    if (real_GetMouseState) real_GetMouseState(&e.button.x, &e.button.y);
+    mouse_state(&e.button.x, &e.button.y);
     return fn_PushEvent(&e);
 }
 
@@ -533,23 +610,42 @@ bool inject_wheel(int clicks) {
     if (!g_installed || !fn_PushEvent || clicks == 0) return false;
     Event e{};
     e.wheel.type = sdl3::MOUSE_WHEEL;
-    e.wheel.reserved = sdl3::kOurEvent;
+    e.wheel.reserved = sdl3::kPointerEvent;
     e.wheel.timestamp = fn_GetTicksNS ? fn_GetTicksNS() : 0;
     Window* w = window();
     e.wheel.windowID = (w && fn_GetWindowID) ? fn_GetWindowID(w) : 0;
     e.wheel.y = static_cast<float>(clicks);
     e.wheel.integer_y = clicks;
-    if (real_GetMouseState) real_GetMouseState(&e.wheel.mouse_x, &e.wheel.mouse_y);
+    mouse_state(&e.wheel.mouse_x, &e.wheel.mouse_y);
     return fn_PushEvent(&e);
 }
 
 void set_keep_focus(bool on) { g_keep_focus = on; }
 
 void warp_mouse(float x, float y) {
+    stop_pointing();
     g_warp_x = x;
     g_warp_y = y;
     g_warp_pending = true;
 }
+
+void point_mouse(float x, float y) {
+    g_point_x = x;
+    g_point_y = y;
+    g_laser_on = true;
+    g_pointing = true;
+    g_point_pending = true;
+}
+
+void laser_off() { g_laser_on = false; }
+
+void stop_pointing() {
+    g_laser_on = false;
+    g_point_pending = false;
+    g_pointing = false;
+}
+
+bool pointing() { return g_pointing; }
 
 std::string scancode_name(int scancode) {
     const char* name = fn_GetScancodeName ? fn_GetScancodeName(scancode) : nullptr;

@@ -196,6 +196,8 @@ DWORD WINAPI start_worker(void*) {
 
 // Render thread: tears the session down.
 void shutdown_now() {
+    sdl::set_keep_focus(false);
+    sdl::stop_pointing();
     input::release_all();
     stereo::disable();
     g_world_frame = false;
@@ -637,14 +639,27 @@ void controls(const FrameContext& context, float dt) {
             g_view.dot_v = g_steady_v;
             const float x = g_steady_u * static_cast<float>(context.window_points_w);
             const float y = g_steady_v * static_cast<float>(context.window_points_h);
-            if (s.controller_input && input::target_focused() &&
-                (std::fabs(x - g_last_warp_x) > 0.5f || std::fabs(y - g_last_warp_y) > 0.5f)) {
-                sdl::warp_mouse(x, y);
+            // With the Windows cursor where it can click, straight into Hytale where it can't.
+            const bool reaches = input::cursor_reaches(g_steady_u, g_steady_v);
+            if (s.controller_input &&
+                (!g_was_hovering || reaches == sdl::pointing() || std::fabs(x - g_last_warp_x) > 0.5f ||
+                 std::fabs(y - g_last_warp_y) > 0.5f)) {
+                if (reaches) sdl::warp_mouse(x, y);
+                else sdl::point_mouse(x, y);
+                static int last_reaches = -1;
+                if (last_reaches != static_cast<int>(reaches)) {
+                    last_reaches = reaches;
+                    logf("The laser moves %s", reaches ? "the Windows cursor"
+                                                       : "Hytale's mouse directly (its window is covered, off the "
+                                                         "monitor or not in focus there)");
+                }
                 g_last_warp_x = x;
                 g_last_warp_y = y;
             }
         }
     }
+    if (!pointer_mode || !s.controller_input) sdl::stop_pointing();
+    else if (!hovering) sdl::laser_off();
     if (hovering && !g_was_hovering && g_actions.haptic[pointer_hand])
         ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[pointer_hand], 0, 0.015f, 150.0f, 0.25f,
                                                     ::vr::k_ulInvalidInputValueHandle);
@@ -1232,7 +1247,7 @@ void place_hud(const Settings& s, bool force) {
     } else {
         // Keep size and distance live from the menu.
         const Vec3 flat = normalize({-std::sin(g_hud_panel.yaw), 0, -std::cos(g_hud_panel.yaw)});
-        const float aspect = g_hud_panel.width / g_hud_panel.height;
+        const float aspect = g_context.render_aspect > 0 ? g_context.render_aspect : g_hud_panel.width / g_hud_panel.height;
         g_hud_panel.width = s.hud_width;
         g_hud_panel.height = s.hud_width / aspect;
         g_hud_panel.center = {head.x + flat.x * s.hud_distance, g_hud_panel.center.y, head.z + flat.z * s.hud_distance};
@@ -1630,7 +1645,8 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             shown = held = 0;
         }
     }
-    sdl::set_keep_focus(g_world_frame);
+    // Menus too: Hytale would ignore the laser while another window has focus.
+    sdl::set_keep_focus(true);
     if (g_world_frame && !drawn && g_last_world_texture[0]) {
         // A frame without the world in the middle of playing (chunks loading):
         // submit nothing, so SteamVR keeps the last world frame and turns it

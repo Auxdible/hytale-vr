@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Menu buttons can be clicked when Hytale isn't full screen. In VR, Hytale is
+  now told its window is 16:9 whatever its real shape, so its menus are laid
+  out as they are full screen and the laser lands on what you see.
+- The laser also works where the Windows cursor can't: with another window or
+  the taskbar over Hytale, part of its window off the monitor, or another
+  window in focus. It used to click whatever was on top, or stop moving.
 - Your hands are half the size they were. A Hand size you had set is halved
   too, and the slider (World tab) now goes down to 0.2x. Held items keep
   their size and stay in your fist.

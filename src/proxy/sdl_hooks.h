@@ -45,12 +45,20 @@ bool game_wants_relative_mouse();  // true while Hytale is in SDL's relative mou
 bool game_mouse_look();
 bool window_size(int& points_w, int& points_h, int& pixels_w, int& pixels_h);
 // Moves the OS cursor to a point in the window (applied on SDL's thread).
+// Points here and below are in the window Hytale is told about.
 void warp_mouse(float x, float y);
+// Tells Hytale the mouse is at a point without moving the OS cursor, for spots
+// it can't reach. Lasts until warp_mouse, stop_pointing, or the real mouse
+// moving once the laser is off the screen.
+void point_mouse(float x, float y);
+void laser_off();
+void stop_pointing();
+bool pointing();
 std::string scancode_name(int scancode);
 // Tells Hytale its window has scale times the pixels it really has (1 = the
 // truth), so it renders sharper; the extra pixels go to a buffer of that size.
-void set_render_scale(float scale);
-float render_scale();
+// With fit, it's also told the window is 16:9 (see fit_16_9).
+void set_told_size(float scale, bool fit);
 // Adds relative mouse motion for Hytale's camera, delivered as an SDL event.
 void inject_mouse_motion(int dx, int dy);
 // Keys, buttons and scrolling delivered straight into Hytale's SDL events

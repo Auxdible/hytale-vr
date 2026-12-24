@@ -7,6 +7,7 @@
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
 #include "../src/core/vrmath.h"
+#include "../src/core/window_fit.h"
 
 #include <cmath>
 #include <cstdio>
@@ -381,7 +382,22 @@ void test_held_moves() {
     }
 }
 
+void test_window_fit() {
+    using namespace hvr;
+    const auto is = [](WindowSize s, int w, int h) { return s.width == w && s.height == h; };
+    check(is(fit_16_9(1920, 1080), 1920, 1080), "a full-screen window keeps its size");
+    check(is(fit_16_9(1280, 720), 1280, 720), "a 16:9 window keeps its size");
+    check(is(fit_16_9(1920, 1057), 1920, 1080), "a maximized window gets its title bar's height back");
+    check(is(fit_16_9(1000, 900), 1600, 900), "a squarish window is widened");
+    check(is(fit_16_9(3440, 1440), 3440, 1935), "an ultrawide window is made taller");
+    check(is(fit_16_9(0, 0), 0, 0), "a minimized window stays empty");
+    // The laser's spot, sent through the real cursor, comes back where it was.
+    const float y = 1000.0f, real = map_point(y, 1080, 1057);
+    check(real < 1057 && std::fabs(map_point(real, 1057, 1080) - y) < 0.01f, "a point survives the round trip");
+}
+
 int main() {
+    test_window_fit();
     test_held_moves();
     test_ability4_binding();
     test_stereo_math();
