@@ -84,6 +84,7 @@ struct Settings {
     bool controller_input = true;
     bool left_handed = false;       // laser and click on the left hand
     float haptics = 1.0f;           // how strongly the controllers vibrate (0 = off)
+    bool damage_buzz = true;        // both controllers buzz when you lose health (needs the plugin)
     float look_speed = 900.0f;      // mouse pixels per second at full stick
     float deadzone = 0.18f;
     int key_jump = scancode::Space;

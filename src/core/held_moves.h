@@ -3,6 +3,7 @@
 // throw, and what the plugin says about the held item and your character.
 #pragma once
 
+#include <cstdlib>
 #include <string>
 
 namespace hvr {
@@ -18,6 +19,8 @@ struct HeldState {
     bool creative = false;   // playing in Creative mode
     bool reload = false;     // a crossbow with room for more arrows
     bool empty = false;      // and none loaded
+    float health = -1;       // "hp<health>/<max>", or -1 and 0 when the plugin doesn't say
+    float max_health = 0;
 };
 
 inline HeldState parse_held(const std::string& text) {
@@ -35,6 +38,13 @@ inline HeldState parse_held(const std::string& text) {
         else if (flag == "creative") state.creative = true;
         else if (flag == "reload") state.reload = true;
         else if (flag == "empty") state.empty = true;
+        else if (flag.rfind("hp", 0) == 0) {
+            const size_t slash = flag.find('/');
+            if (slash != std::string::npos && slash > 2) {
+                state.health = std::strtof(flag.c_str() + 2, nullptr);
+                state.max_health = std::strtof(flag.c_str() + slash + 1, nullptr);
+            }
+        }
         at = next;
     }
     return state;

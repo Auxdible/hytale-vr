@@ -63,6 +63,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("controller_input", s.controller_input);
     visit("left_handed", s.left_handed);
     visit("haptics", s.haptics);
+    visit("damage_buzz", s.damage_buzz);
     visit("look_speed", s.look_speed);
     visit("deadzone", s.deadzone);
     visit("key_jump", s.key_jump);

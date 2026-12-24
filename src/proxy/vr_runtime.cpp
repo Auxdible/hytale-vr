@@ -17,6 +17,7 @@
 #include "../core/comfort.h"
 #include "../core/controls.h"
 #include "../core/item_shape.h"
+#include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
 #include "../core/stereo_math.h"
 #include "avatar.h"
@@ -268,6 +269,8 @@ std::string g_held_kind = "none";
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
 bool g_hytale_crouched = false, g_creative = false;
 bool g_can_reload = false, g_unloaded = false;  // a crossbow with room for arrows, and with none loaded
+DamageBuzz g_damage;
+float g_hurt = 0;  // 0..1: a hit the controllers have yet to buzz for
 FoodUse g_food;
 bool g_stand_to_eat = false;  // Hytale places food instead of eating it while crouched
 bool g_crouch_key = false;    // the crouch key is held
@@ -364,6 +367,7 @@ void poll_plugin() {
             g_creative = state.creative;
             g_can_reload = state.reload;
             g_unloaded = state.empty;
+            g_hurt = std::fmax(g_hurt, g_damage.step(state.health, state.max_health, GetTickCount64()));
             g_aim_at = GetTickCount64();
             if (!g_aim_asked_along.empty()) {
                 g_aim_answer_along = g_aim_asked_along.front();
@@ -380,6 +384,7 @@ void poll_plugin() {
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
+        g_damage = DamageBuzz{};
     }
 }
 
@@ -615,6 +620,11 @@ void controls(const FrameContext& context, float dt) {
     g_view.dot = false;
     g_motion = 0;
     if (!g_actions.ready) return;
+    if (g_hurt > 0) {
+        if (s.damage_buzz && s.controller_input)
+            for (int hand = 0; hand < 2; ++hand) haptic(s, hand, 0.06f + 0.16f * g_hurt, 70.0f, g_hurt);
+        g_hurt = 0;
+    }
 
     ::vr::VRActiveActionSet_t active{};
     active.ulActionSet = g_actions.set;

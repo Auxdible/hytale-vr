@@ -401,6 +401,10 @@ void tab_controls(Settings& s) {
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
     changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
     hint("How strongly the controllers buzz. 0 turns it off.");
+    if (s.haptics > 0) {
+        changed |= ImGui::Checkbox("Buzz when you take damage", &s.damage_buzz);
+        hint("Both controllers, harder for a bigger hit. Needs the server plugin from the same build.");
+    }
     if (changed) app::settings_changed();
     ImGui::Spacing();
     const char* rows[][2] = {

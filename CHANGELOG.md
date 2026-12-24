@@ -4,6 +4,9 @@
 
 - "Vibration strength" (Controls tab) sets how strongly the controllers buzz,
   or turns it off.
+- Both controllers buzz when you take damage, harder for a bigger hit ("Buzz
+  when you take damage", Controls tab, on). Install the server plugin from the
+  same build.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette and steady view in one tap.
 - The comfort vignette also darkens the edges when you fall, glide or get

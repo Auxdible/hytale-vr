@@ -27,6 +27,9 @@ shader mods do, and adds an in-game VR menu.
   tab to set it with the slider instead.
 - **Hytale on a big screen in VR** for everything else (main menu, loading), in
   a dark room with a floor.
+- **Vibration.** The controllers buzz as you swing, draw a bow, and take damage
+  (harder for a bigger hit; needs the server plugin). The Controls tab sets how
+  strongly, or turns it off.
 - **Laser pointer.** Point at the screen and pull the trigger to click.
 - **Controller play.** Move, look, jump, sprint, crouch, attack, use, inventory and hotbar.
 - **Renderer log.** One button writes how Hytale draws a frame (render targets,
