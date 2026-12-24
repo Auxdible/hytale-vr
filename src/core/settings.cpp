@@ -45,6 +45,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("swing_speed", s.swing_speed);
     visit("vignette", s.vignette);
     visit("vignette_carried", s.vignette_carried);
+    visit("wall_fade", s.wall_fade);
     visit("steady_view", s.steady_view);
     visit("tune_hytale", s.tune_hytale);
     visit("toggle_sprint", s.toggle_sprint);

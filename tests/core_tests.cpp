@@ -1,5 +1,6 @@
 // Tests for the platform-free parts of the VR runtime.
 #include "../src/core/comfort.h"
+#include "../src/core/wall_fade.h"
 #include "../src/core/controls.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/hytale_settings.h"
@@ -584,11 +585,43 @@ void test_comfort() {
         apply_comfort(s, preset);
         check(comfort_preset(parse_settings(format_settings(s))) == preset, "a preset survives saving");
     }
+    check(s.wall_fade, "Balanced fades inside blocks");
+    s.wall_fade = false;
+    check(comfort_preset(s) == Comfort::Custom, "turning off the fade leaves the preset");
+    s.wall_fade = true;
     s.vignette = 0.3f;
     check(comfort_preset(s) == Comfort::Custom, "changing one setting leaves the preset");
 }
 
+void test_wall_fade() {
+    using namespace hvr;
+    using Answer = WallFade::Answer;
+    WallFade f;
+    uint64_t now = 1000;
+    check(!f.ask(0.12f, now), "the steady view's own offset asks nothing");
+    check(f.ask(0.3f, now), "leaning asks");
+    check(!f.ask(0.3f, now + 50) && f.ask(0.3f, now + 100), "about ten times a second");
+    now += 110;
+    check(f.step(0.05f, now) == 0, "an older plugin never answers, and nothing fades");
+    f.answer(Answer::Near, now);
+    check(!f.blocked, "near a block doesn't start a fade");
+    f.answer(Answer::Block, now);
+    check(near(f.step(0.06f, now), 0.5f), "eases in");
+    check(f.step(0.1f, now) == 1, "all the way to black");
+    f.answer(Answer::Near, now + 100);
+    check(f.blocked, "near a block doesn't end one either");
+    check(f.step(0.01f, now + 600) == 1, "black while the answer is fresh");
+    check(near(f.step(0.06f, now + 601), 0.5f), "a stale answer fades back in");
+    f.answer(Answer::Block, now + 700);
+    f.ask(0.12f, now + 701);
+    check(f.blocked, "still away just under where it started");
+    f.ask(0.05f, now + 702);
+    f.answer(Answer::Block, now + 703);
+    check(!f.blocked && f.step(1, now + 703) == 0, "back at Hytale's camera is always clear");
+}
+
 int main() {
+    test_wall_fade();
     test_comfort();
     test_window_fit();
     test_food_use();

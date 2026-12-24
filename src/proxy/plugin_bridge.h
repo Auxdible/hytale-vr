@@ -25,6 +25,10 @@ std::string format_swing_message(int hand, const HandRay& ray, float speed, cons
                                  const HandRay* from = nullptr, float reach = 0);
 // Asks what the ray reaches: "AIM ox oy oz dx dy dz lx ly lz".
 std::string format_aim_message(const HandRay& ray, const float look[3]);
+// Asks whether your head is in a block: "HEAD ox oy oz lx ly lz", offset being
+// from the player's eye in Hytale world axes. Answered "HEAD clear", "HEAD near"
+// or "HEAD block"; an older plugin doesn't answer.
+std::string format_head_message(const float offset[3], const float look[3]);
 // role names this client to the plugin.
 std::string format_hello_message(const std::string& role = "hytale-vr");
 

@@ -40,6 +40,13 @@ std::string format_aim_message(const HandRay& ray, const float look[3]) {
     return text;
 }
 
+std::string format_head_message(const float offset[3], const float look[3]) {
+    char text[200]{};
+    std::snprintf(text, sizeof(text), "HEAD %.4f %.4f %.4f %.5f %.5f %.5f\n", offset[0], offset[1], offset[2], look[0],
+                  look[1], look[2]);
+    return text;
+}
+
 std::string format_hello_message(const std::string& role) {
     return "HELLO " + role + " " + std::to_string(kPluginBridgeProtocol) + "\n";
 }
