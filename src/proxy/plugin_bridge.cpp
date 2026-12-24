@@ -40,6 +40,11 @@ std::string format_aim_message(const HandRay& ray, const float look[3]) {
     return text;
 }
 
+std::string format_teleport_message(bool jump, int id, const HandRay& ray, const float look[3]) {
+    // The same numbers as AIM, after the word and the arc's number.
+    return (jump ? "JUMP " : "ARC ") + std::to_string(id) + format_aim_message(ray, look).substr(3);
+}
+
 std::string format_hello_message(const std::string& role) {
     return "HELLO " + role + " " + std::to_string(kPluginBridgeProtocol) + "\n";
 }

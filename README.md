@@ -21,7 +21,8 @@ shader mods do, and adds an in-game VR menu.
   bobbing, camera shake and sprint zoom are switched off, and its field of view
   raised, in its settings file for you (the original is kept as
   `%LOCALAPPDATA%\HytaleVR\hytale_settings_before_vr.json`, and
-  `Uninstall.bat` puts it back).
+  `Uninstall.bat` puts it back). You can also move by teleporting instead of
+  walking (World tab, off by default; needs the server plugin on the world).
 - **Sharpness.** By default Hytale draws as many pixels as each eye's image in
   the headset has, for a sharp picture that isn't wasteful. Untick "Sharpness to match the headset" in the World
   tab to set it with the slider instead.
@@ -67,6 +68,7 @@ puts it back.
 | Right trigger | Attack / break (left click) |
 | Left trigger | Use / place (right click) |
 | Left stick | Move, click to sprint |
+| Left stick forward, then let go, with Move by teleporting | Aim an arc, then go where it lands (pull back to cancel) |
 | Right stick | Turn (in the world; flick up/down for the hotbar), look, or scroll in menus |
 | A | Jump |
 | B | Back (Esc) |

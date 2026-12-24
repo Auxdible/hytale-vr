@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Move by teleporting (World tab, off): push the left stick forward to aim an
+  arc from that hand, let go to land on the ring. Pull back to cancel. The
+  server plugin decides where you can land: up to 8 blocks away, one block up
+  or four down, with room to stand and not in water. Without the plugin, and
+  while you swim, climb, ride or glide, the stick walks. Install the server
+  plugin from the same build.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette and steady view in one tap.
 - The comfort vignette also darkens the edges when you fall, glide or get

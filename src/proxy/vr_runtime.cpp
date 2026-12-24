@@ -19,6 +19,7 @@
 #include "../core/item_shape.h"
 #include "../core/held_moves.h"
 #include "../core/stereo_math.h"
+#include "../core/teleport.h"
 #include "avatar.h"
 #include "gl_api.h"
 #include "gl_hooks.h"
@@ -308,6 +309,23 @@ struct Taps {
     int primary = 0, use = 0;  // frames left to hold each button
 } g_taps;  // Toggle sprint: on until you stop moving
 
+float g_vignette = 0;  // eased toward the larger of g_motion and g_carried
+
+// Teleport movement (see TeleportStick): the arcs asked about and not
+// answered yet, and the ray of the one shown. A jump sends that same ray, so
+// you land where the ring was.
+TeleportStick g_teleport;
+struct AskedArc {
+    int id;
+    HandRay ray;
+};
+std::deque<AskedArc> g_arcs_asked;
+HandRay g_arc_ray;
+// Until when Hytale's camera may still be moving to where a jump landed.
+// Nothing smooths, anchors or learns from its motion meanwhile.
+uint64_t g_jump_settles_at = 0;
+bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
+
 void poll_plugin() {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
@@ -363,6 +381,22 @@ void poll_plugin() {
             }
             continue;
         }
+        ArcAnswer arc;
+        if (parse_arc(line, arc)) {
+            while (!g_arcs_asked.empty() && g_arcs_asked.front().id < arc.id) g_arcs_asked.pop_front();
+            if (g_arcs_asked.empty() || g_arcs_asked.front().id != arc.id) continue;
+            if (g_teleport.take(arc, GetTickCount64())) g_arc_ray = g_arcs_asked.front().ray;
+            g_arcs_asked.pop_front();
+            continue;
+        }
+        if (line.rfind("JUMP ", 0) == 0) {
+            const bool ok = line.size() > 3 && line.compare(line.size() - 3, 3, " ok") == 0;
+            // The camera moves around the time this arrives.
+            if (ok) g_jump_settles_at = GetTickCount64() + 400;
+            else logf("Plugin: %s", line.c_str());
+            if (line.find(" no error") != std::string::npos) g_teleport.jump_failed();
+            continue;
+        }
         if (line != "HIT miss") logf("Plugin: %s", line.c_str());
     }
     const bool now = plugin().connected();
@@ -372,6 +406,7 @@ void poll_plugin() {
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
+        g_teleport.forget_plugin(), g_arcs_asked.clear();
     }
 }
 
@@ -428,6 +463,60 @@ void send_aim(const Settings& s, bool drawing, bool urgent) {
         if (g_aim_asked_along.size() >= 8) g_aim_asked_along.pop_front();
         g_aim_asked_along.push_back(direction);
     }
+}
+
+// The hand whose stick moves you.
+const HandView& moving_hand(const Settings& s) { return g_view.hands[s.left_handed ? 1 : 0]; }
+
+// Asks where the arc from the moving hand lands, its ray worked out as in
+// send_aim, or jumps to where the arc shown now does.
+void send_teleport(const Settings& s, bool jump, int id) {
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    const HandView& hand = moving_hand(s);
+    if (!g_hmd_valid || !hand.valid || !stereo::engine_camera(engine_view, look, engine_position)) return;
+    const float look_axes[3] = {look.x, look.y, look.z};
+    if (jump) {
+        if (!plugin().send_line(format_teleport_message(true, id, g_arc_ray, look_axes))) return;
+        g_jump_settles_at = GetTickCount64() + 600;
+        g_vignette = std::fmax(g_vignette, s.vignette);  // a short dim over the jump, as for a snap turn
+        const ::vr::VRActionHandle_t haptic = g_actions.haptic[s.left_handed ? 1 : 0];
+        if (haptic)
+            ::vr::VRInput()->TriggerHapticVibrationAction(haptic, 0, 0.03f, 120.0f, 0.5f,
+                                                        ::vr::k_ulInvalidInputValueHandle);
+        return;
+    }
+    const Mat4 turn = rotation_y(g_yaw_offset);
+    const Vec3 offset =
+        transform_direction(turn, position_of(hand.pose) - g_neutral) * s.world_scale + stereo::view_offset();
+    const Vec3 axes = normalize(transform_direction(turn, transform_direction(hand.pose, {0, 0, -1})));
+    HandRay ray;
+    ray.origin[0] = offset.x, ray.origin[1] = offset.y, ray.origin[2] = offset.z;
+    ray.direction[0] = axes.x, ray.direction[1] = axes.y, ray.direction[2] = axes.z;
+    if (!plugin().send_line(format_teleport_message(false, id, ray, look_axes))) return;
+    if (g_arcs_asked.size() >= 16) g_arcs_asked.pop_front();
+    g_arcs_asked.push_back({id, ray});
+}
+
+// The arc for this frame: drawn from where the hand is now, as long as the
+// plugin found the last one to fly, with the ring where that one landed.
+void show_arc(const Settings& s) {
+    const HandView& hand = moving_hand(s);
+    g_view.arc = g_teleport.showing(GetTickCount64()) && g_hmd_valid && hand.valid;
+    if (!g_view.arc) return;
+    const float blocks = std::max(s.world_scale, 0.1f);  // per meter
+    const Vec3 origin = position_of(hand.pose);
+    const Vec3 direction = normalize(transform_direction(hand.pose, {0, 0, -1}));
+    const ArcAnswer& arc = g_teleport.answer;
+    for (int i = 0; i < SceneView::kArcDots; ++i) {
+        const float t = arc.time * static_cast<float>(i + 1) / SceneView::kArcDots;
+        g_view.arc_dots[i] = origin + arc_offset(direction, t) * (1.0f / blocks);
+    }
+    g_view.arc_lands = arc.kind == ArcAnswer::Kind::Land;
+    // Back from Hytale's axes to the room: send_teleport's offset, undone.
+    g_view.arc_landing = g_neutral + transform_direction(rotation_y(-g_yaw_offset),
+                                                         (arc.landing - stereo::view_offset()) * (1.0f / blocks));
+    g_view.arc_ring = 0.35f / blocks;
 }
 
 // Each hand's grip as the held item was last drawn there, standing space
@@ -488,7 +577,6 @@ bool swing_start(int hand, float world_scale, HandRay& ray) {
     return true;
 }
 float g_motion = 0;          // 0..1: how hard the stick is moving or smoothly turning you
-float g_vignette = 0;        // eased toward the larger of g_motion and g_carried
 CarriedMotion g_carried_motion;
 float g_carried = 0;         // 0..1: how hard you're moved without the stick (falling, gliding, knockback)
 
@@ -945,6 +1033,16 @@ void controls(const FrameContext& context, float dt) {
     const bool play = !context.menu_open;
     float mx, my;
     stick(g_actions.move, mx, my);
+    {
+        // Teleporting, a push forward aims an arc instead of walking. Riding
+        // and gliding are always steered with the stick.
+        const bool can_teleport = s.move_mode == 1 && play && !pointer_mode && g_world_frame && g_world_aligned &&
+                                  g_hmd_valid && g_plugin_connected && !g_mounted && !g_gliding &&
+                                  moving_hand(s).valid;
+        const TeleportStick::Out go = g_teleport.step(can_teleport, mx, my, s.deadzone, GetTickCount64());
+        if (go.ask || go.jump) send_teleport(s, go.jump, go.id);
+        if (!go.walk) mx = my = 0;
+    }
     {
         // In the world the stick walks where you look (or your other hand
         // points), even while Hytale's camera is still turning to catch up:
@@ -1476,6 +1574,13 @@ void prepare_world(const Settings& s, bool showed_world) {
             g_act.ready = std::fabs(MouseFollower::wrap(target_yaw - yaw_of(engine_forward))) < 0.02f &&
                           std::fabs(pitch_of(aim) - pitch_of(engine_forward)) < 0.02f;
         int dx = 0, dy = 0;
+        if (jump_settling()) {
+            // The jump sets the camera to where it looked a moment ago; that
+            // isn't the mouse's doing, so don't learn from it.
+            g_follower.have_last = false;
+            g_follower.moved_yaw = g_follower.moved_pitch = 0;
+            g_follower.counts_x = g_follower.counts_y = g_follower.window = 0;
+        }
         g_follower.pull = g_act.aiming && !g_act.pressing ? 0.6f : 0.3f;  // snappier while a click waits on it
         g_follower.step(yaw_of(engine_forward), pitch_of(engine_forward), target_yaw, pitch_of(aim), dx, dy);
         sdl::inject_mouse_motion(dx, dy);
@@ -1484,7 +1589,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     }
 
     // For the comfort vignette: how fast Hytale moves you when the stick doesn't.
-    if (have_engine && showed_world) {
+    if (have_engine && showed_world && !jump_settling()) {
         static Vec3 last_position;
         static uint64_t last_tick = 0;
         const uint64_t tick = GetTickCount64();
@@ -1504,7 +1609,8 @@ void prepare_world(const Settings& s, bool showed_world) {
     // falling and the like carry the view along with the character.
     const bool walk = s.room_walk && !s.seated && s.controller_input && have_engine && showed_world && g_context.game_relative &&
                       !g_context.menu_open;
-    const bool lock = walk && !g_stick_moving;
+    // So does a jump, however many frames Hytale takes over it.
+    const bool lock = walk && !g_stick_moving && !jump_settling();
     if (lock && !g_room_locked) g_room_anchor = engine_position + g_body_offset;
     if (!lock && g_room_locked) g_body_offset = g_room_anchor - engine_position;
     g_room_locked = lock;
@@ -1580,7 +1686,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.anchor = g_room_locked ? g_room_anchor : g_body_offset;
     setup.world_locked = g_room_locked;
     setup.no_occlusion = s.no_occlusion;
-    setup.steady = s.steady_view;
+    setup.steady = s.steady_view && !jump_settling();  // or it would trail behind a jump
     setup.lift = g_crouch.lift;
     // An open glider is held above your head by both arms, as Hytale draws
     // it in first person, not in one controller's hand.
@@ -1826,6 +1932,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.target_hand = holder;
         if (g_view.target)
             g_view.target_point = origin + direction * (g_aim_distance / std::max(settings.world_scale, 0.1f));
+        show_arc(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth for the held item, so they and the item cover each other.
             Scene::HandDepth depth;
@@ -1853,7 +1960,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         }
         g_world_frame = false;
         g_view.light = 1;
-        g_view.target = false;
+        g_view.target = g_view.arc = false;
         g_view.grip_area = g_view.reload_area = 0;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {

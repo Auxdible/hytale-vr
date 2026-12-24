@@ -292,6 +292,14 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Set Hytale's settings for VR", &s.tune_hytale);
     hint("View bobbing, camera shake and sprint zoom off, and (with Start in VR) field of view 120. Set in "
          "Hytale's own settings file when it starts and closes; takes effect from the next start.");
+    ImGui::TextUnformatted("Move by");
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("walking", &s.move_mode, 0);
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("teleporting", &s.move_mode, 1);
+    hint("Teleporting: push the stick forward to aim an arc from that hand, let go to land there, pull back to "
+         "cancel. Needs the Hytale VR server plugin on the world; without it, and while you swim, climb, ride or "
+         "glide, the stick walks.");
     ImGui::TextUnformatted("The stick walks where");
     ImGui::SameLine();
     changed |= ImGui::RadioButton("you look", &s.move_with, 0);

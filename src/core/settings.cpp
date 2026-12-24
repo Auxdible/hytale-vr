@@ -48,6 +48,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("steady_view", s.steady_view);
     visit("tune_hytale", s.tune_hytale);
     visit("toggle_sprint", s.toggle_sprint);
+    visit("move_mode", s.move_mode);
     visit("move_with", s.move_with);
     visit("seated", s.seated);
     visit("real_crouch", s.real_crouch);
@@ -135,6 +136,7 @@ void clamp(Settings& s) {
     s.hotbar_bottom = std::clamp(s.hotbar_bottom, s.hotbar_top + 0.02f, 1.0f);
     s.swing_speed = std::clamp(s.swing_speed, 0.8f, 6.0f);
     s.vignette = std::clamp(s.vignette, 0.0f, 1.0f);
+    s.move_mode = std::clamp(s.move_mode, 0, 1);
     s.move_with = std::clamp(s.move_with, 0, 1);
     s.crouch_depth = std::clamp(s.crouch_depth, 0.15f, 0.7f);
     s.item_size = std::clamp(s.item_size, 0.2f, 2.0f);
