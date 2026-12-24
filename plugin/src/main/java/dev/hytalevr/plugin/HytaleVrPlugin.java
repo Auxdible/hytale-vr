@@ -27,6 +27,9 @@ public final class HytaleVrPlugin extends JavaPlugin {
         return thread;
     });
     private volatile boolean itemsFailed;
+    private volatile boolean headFailed = false;
+    /** A failing teleport is asked about many times a second; its cause is logged once. */
+    private volatile boolean teleportWarned;
 
     public HytaleVrPlugin(JavaPluginInit init) {
         super(init);
@@ -94,6 +97,47 @@ public final class HytaleVrPlugin extends JavaPlugin {
             } catch (RejectedExecutionException e) {
                 client.send(ItemRules.noFile(path));  // shutting down
             }
+            return;
+        }
+        if (line.startsWith("HEAD ")) {
+            final HeadMessage head = HeadMessage.parse(line);
+            if (head == null) return;
+            final PlayerRef player = vrPlayer();
+            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+            // No answer means nothing fades.
+            if (world == null) return;
+            world.execute(() -> {
+                try {
+                    client.send("HEAD " + HeadCheck.check(player, world, head));
+                } catch (RuntimeException | LinkageError e) {
+                    // Asked ten times a second, so say it once.
+                    if (!headFailed) getLogger().at(Level.WARNING).withCause(e).log("VR head check failed");
+                    headFailed = true;
+                }
+            });
+            return;
+        }
+        if (line.startsWith("ARC ") || line.startsWith("JUMP ")) {
+            final TeleportMessage teleport = TeleportMessage.parse(line);
+            if (teleport == null) return;
+            final PlayerRef player = vrPlayer();
+            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+            if (world == null) {
+                client.send(teleport.reply(teleport.jump() ? "no player" : "walk"));
+                return;
+            }
+            world.execute(() -> {
+                String result;
+                try {
+                    result = TeleportHandler.handle(player, world, teleport);
+                } catch (RuntimeException | LinkageError e) {
+                    // Another Hytale version may lack something this needs: walk instead.
+                    if (!teleportWarned) getLogger().at(Level.WARNING).withCause(e).log("VR teleport failed");
+                    teleportWarned = true;
+                    result = teleport.jump() ? "no error" : "walk";
+                }
+                client.send(teleport.reply(result));
+            });
             return;
         }
         if (line.startsWith("SWING ")) {

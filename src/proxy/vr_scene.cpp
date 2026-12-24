@@ -543,6 +543,27 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
             glr.glDepthMask(1);
         }
     }
+    if (scene.arc) {
+        // Green with a ring where you'd land, dim red where you can't.
+        const float good[4] = {0.45f, 1.0f, 0.4f, 0.85f}, bad[4] = {0.9f, 0.2f, 0.15f, 0.4f};
+        const float* color = scene.arc_lands ? good : bad;
+        glr.glDepthMask(0);
+        for (const Vec3& dot : scene.arc_dots) {
+            const float size = std::clamp(hvr::length(dot - scene.eye) * 0.01f, 0.006f, 0.05f);
+            draw(kCubeFirst, kCubeCount, vp, translation(dot) * hvr::scale({size, size, size}), 1, color);
+        }
+        if (scene.arc_lands) {
+            constexpr int kSides = 12;
+            const float angle = 2 * 3.14159265f / kSides, r = scene.arc_ring;
+            const float side = 2 * r * std::tan(angle / 2);
+            for (int i = 0; i < kSides; ++i)
+                draw(kCubeFirst, kCubeCount, vp,
+                     translation(scene.arc_landing) * rotation_y(angle * static_cast<float>(i)) *
+                         translation({r, 0.02f, 0}) * hvr::scale({0.03f, 0.02f, side}),
+                     1, good);
+        }
+        glr.glDepthMask(1);
+    }
     if (scene.dot) {
         const float dot_color[4] = {1.0f, 0.82f, 0.35f, 1.0f};
         const Vec3 local{(scene.dot_u - 0.5f) * s.width, (0.5f - scene.dot_v) * s.height, 0.004f};
@@ -623,6 +644,20 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
     glr.glUniform3f(u_eye_, scene.eye.x, scene.eye.y, scene.eye.z);
     glr.glBlendEquation(gl::FUNC_ADD);
     const Mat4 vp = projection * view;
+    if (scene.blackout > 0.001f) {
+        // Before the HUD, so the menu that turns this off stays readable.
+        glr.glDisable(gl::DEPTH_TEST);
+        glr.glEnable(gl::BLEND);
+        glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+        const Mat4 clip = hvr::scale({4, 4, 1});
+        glr.glUniformMatrix4fv(u_mvp_, 1, gl::FALSE_, clip.m);
+        glr.glUniformMatrix4fv(u_model_, 1, gl::FALSE_, clip.m);
+        glr.glUniform1i(u_mode_, 7);
+        // A lens shut past its middle: the same black everywhere.
+        glr.glUniform4f(u_color_, -1.0f, 1.0f, 0, scene.blackout);
+        glr.glDrawArrays(gl::TRIANGLES, kQuadFirst, kQuadCount);
+        glr.glUniform4f(u_color_, 1, 1, 1, 1);
+    }
     if (hud_texture) {
         glr.glBindTexture(gl::TEXTURE_2D, hud_texture);
         glr.glDisable(gl::DEPTH_TEST);

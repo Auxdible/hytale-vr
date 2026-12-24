@@ -212,6 +212,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "none " + kind;
+        HeadCheck.AXES.note(aim.look(), serverLook);  // so the axes are known by the time a head leans
         final AxisMapping mapping = AxisMapping.find(aim.look(), serverLook);
         if (mapping == null) return "none " + kind;
         final double[] offset = mapping.apply(aim.origin());
@@ -290,7 +291,8 @@ final class SwingHandler {
      * open, "+shield" with a shield in the utility (off-hand) slot, and
      * "+crouching" and "+creative", in which Hytale places food instead of
      * eating it. A crossbow with room for more arrows adds "+reload", and
-     * "+empty" with none loaded.
+     * "+empty" with none loaded. Last comes the player's health (see
+     * HeldKinds.healthFlag).
      */
     static String heldState(Ref<EntityStore> player, Store<EntityStore> store) {
         final StringBuilder state = new StringBuilder(heldKind(heldItem(player, store)));
@@ -322,6 +324,13 @@ final class SwingHandler {
                 state.append("+reload");
                 if (ammo.get() < 1) state.append("+empty");
             }
+        }
+        try {
+            final EntityStatMap stats = store.getComponent(player, EntityStatMap.getComponentType());
+            final EntityStatValue health = stats != null ? stats.get(DefaultEntityStatTypes.getHealth()) : null;
+            if (health != null) state.append(HeldKinds.healthFlag(health.get(), health.getMax()));
+        } catch (RuntimeException | LinkageError e) {
+            // Only the damage buzz needs it, so the rest still goes out without.
         }
         return state.toString();
     }

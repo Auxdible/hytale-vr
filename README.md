@@ -17,16 +17,21 @@ shader mods do, and adds an in-game VR menu.
   right controller points. Optional room-scale: the view stays put while your
   character steps after your head.
 - **Comfort.** Steady view smooths Hytale's camera sway out of what you see,
-  the edges darken while the stick moves or turns you, and Hytale's own view
+  the edges darken while the stick moves or turns you, the world fades to black
+  while your head is in a block (with the server plugin), and Hytale's own view
   bobbing, camera shake and sprint zoom are switched off, and its field of view
   raised, in its settings file for you (the original is kept as
   `%LOCALAPPDATA%\HytaleVR\hytale_settings_before_vr.json`, and
-  `Uninstall.bat` puts it back).
+  `Uninstall.bat` puts it back). You can also move by teleporting instead of
+  walking (World tab, off by default; needs the server plugin on the world).
 - **Sharpness.** By default Hytale draws as many pixels as each eye's image in
   the headset has, for a sharp picture that isn't wasteful. Untick "Sharpness to match the headset" in the World
   tab to set it with the slider instead.
 - **Hytale on a big screen in VR** for everything else (main menu, loading), in
   a dark room with a floor.
+- **Vibration.** The controllers buzz as you swing, draw a bow, and take damage
+  (harder for a bigger hit; needs the server plugin). The Controls tab sets how
+  strongly, or turns it off.
 - **Laser pointer.** Point at the screen and pull the trigger to click.
 - **Controller play.** Move, look, jump, sprint, crouch, attack, use, inventory and hotbar.
 - **Renderer log.** One button writes how Hytale draws a frame (render targets,
@@ -66,7 +71,9 @@ puts it back.
 | Laser + right trigger | Click what you point at |
 | Right trigger | Attack / break (left click) |
 | Left trigger | Use / place (right click) |
-| Left stick | Move, click to sprint |
+| Left stick | Move (a light push walks slowly), click to sprint |
+| Left stick click in menus | SteamVR's keyboard, to type in the text box you clicked (B or another click closes it) |
+| Left stick forward, then let go, with Move by teleporting | Aim an arc, then go where it lands (pull back to cancel) |
 | Right stick | Turn (in the world; flick up/down for the hotbar), look, or scroll in menus |
 | A | Jump |
 | B | Back (Esc) |
@@ -79,6 +86,7 @@ puts it back.
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
 | Right grip + right stick left or right | Rotate the block you're placing |
+| Right grip + left stick click | Open chat and the keyboard; Enter sends |
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
@@ -86,11 +94,18 @@ puts it back.
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |
 
+With "Swap the sticks" (Controls tab), the left and right stick trade places in
+this list, clicks and the right grip's pick and rotate included. "Left-handed"
+swaps the triggers, laser and item hand.
+
 Bindings can be changed in SteamVR's controller settings. The ability keys
 follow Hytale's defaults (Q, E, R; Rotate Block is R too). Hytale has no
 keyboard key for Ability 4 (the crossbow's manual reload), so Hytale VR binds
 it to F13 in Hytale's settings (from the next time Hytale starts). If you've
-bound Ability 4 to a key yourself, that key is used instead. While you ride a boat or mount, the left stick steers it as it is
+bound Ability 4 to a key yourself, that key is used instead. Walking slowly
+holds Hytale's Walk key, Left Alt: if you bound Walk to another key, set
+`key_walk` in `settings.ini` to its SDL scancode (0 for none), and keep Walk
+Behavior on Hold in Hytale's controls. While you ride a boat or mount, the left stick steers it as it is
 (A and D turn) instead of walking where you look.
 
 ## How it works

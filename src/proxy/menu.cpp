@@ -8,7 +8,9 @@
 
 #include <cstdlib>
 #include <string>
+#include <utility>
 
+#include "../core/comfort.h"
 #include "app.h"
 #include "census.h"
 #include "gl_api.h"
@@ -255,6 +257,21 @@ void tab_world(Settings& s) {
     hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
     ImGui::Spacing();
+    ImGui::TextUnformatted("Comfort");
+    ImGui::SameLine(150 * g_scale);
+    {
+        const Comfort now = comfort_preset(s);
+        const std::pair<const char*, Comfort> presets[] = {
+            {"Comfortable", Comfort::Comfortable}, {"Balanced", Comfort::Balanced}, {"Off##comfort", Comfort::Off}};
+        for (const auto& [label, preset] : presets) {
+            if (preset != Comfort::Comfortable) ImGui::SameLine();
+            if (ImGui::RadioButton(label, now == preset)) {
+                apply_comfort(s, preset);
+                changed = true;
+            }
+        }
+    }
+    hint("Sets turning, the vignette, the fade inside blocks and steady view in one go. Change any of them below to make it your own.");
     ImGui::TextUnformatted("Turning");
     ImGui::SameLine(150 * g_scale);
     changed |= ImGui::RadioButton("Snap", &s.turn_mode, 0);
@@ -266,18 +283,35 @@ void tab_world(Settings& s) {
         changed |= slider("Turn speed", &s.smooth_speed, 30.0f, 360.0f, "%.0f deg/s");
     changed |= slider("Comfort vignette", &s.vignette, 0.0f, 1.0f, "%.2f");
     hint("Darkens the edges while the stick moves or turns you. 0 turns it off.");
+    if (s.vignette > 0) {
+        changed |= ImGui::Checkbox("Vignette when you fall or glide", &s.vignette_carried);
+        hint("Also when something knocks you back: any movement you didn't push the stick for.");
+    }
+    changed |= ImGui::Checkbox("Fade to black inside blocks", &s.wall_fade);
+    hint("When you lean your head into a block or through a wall. Needs the server plugin.");
     changed |= ImGui::Checkbox("Steady view", &s.steady_view);
     hint("Smooths Hytale's camera sway out of the view while you walk.");
     changed |= ImGui::Checkbox("Set Hytale's settings for VR", &s.tune_hytale);
     hint("View bobbing, camera shake and sprint zoom off, and (with Start in VR) field of view 120. Set in "
          "Hytale's own settings file when it starts and closes; takes effect from the next start.");
+    ImGui::TextUnformatted("Move by");
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("walking", &s.move_mode, 0);
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("teleporting", &s.move_mode, 1);
+    hint("Teleporting: push the stick forward to aim an arc from that hand, let go to land there, pull back to "
+         "cancel. Needs the Hytale VR server plugin on the world; without it, and while you swim, climb, ride or "
+         "glide, the stick walks.");
     ImGui::TextUnformatted("The stick walks where");
     ImGui::SameLine();
     changed |= ImGui::RadioButton("you look", &s.move_with, 0);
     ImGui::SameLine();
     changed |= ImGui::RadioButton("your other hand points", &s.move_with, 1);
     changed |= ImGui::Checkbox("Toggle sprint", &s.toggle_sprint);
-    hint("Click the left stick to sprint; you keep sprinting until you stop moving or click again.");
+    hint("Click the stick you move with to sprint; you keep sprinting until you stop moving or click again.");
+    changed |= ImGui::Checkbox("Light push walks slowly", &s.walk_softly);
+    hint("Push the stick only partway to walk. Uses Hytale's Walk key (Left Alt), with Walk Behavior "
+         "on Hold in Hytale's controls, as it is by default.");
     changed |= ImGui::Checkbox("Seated", &s.seated);
     hint("For playing sitting down: you see from your character's eyes, and leaning doesn't crouch or walk.");
     if (!s.seated) {
@@ -354,7 +388,7 @@ void tab_world(Settings& s) {
     ImGui::Spacing();
     if (ImGui::Button("Recenter")) session::recenter();
     ImGui::SameLine();
-    hint("or click the right stick");
+    hint(s.swap_sticks ? "or click the left stick" : "or click the right stick");
     ImGui::Spacing();
     hint(("Renderer: " + stereo::summary()).c_str());
 }
@@ -369,30 +403,46 @@ void tab_screen(Settings& s) {
     ImGui::Spacing();
     if (ImGui::Button("Recenter screen")) session::recenter();
     ImGui::SameLine();
-    hint("or click the right stick");
+    hint(s.swap_sticks ? "or click the left stick" : "or click the right stick");
 }
 
 void tab_controls(Settings& s) {
     bool changed = false;
     changed |= ImGui::Checkbox("Play with controllers", &s.controller_input);
     changed |= ImGui::Checkbox("Left-handed (laser on the left hand)", &s.left_handed);
+    changed |= ImGui::Checkbox("Swap the sticks", &s.swap_sticks);
+    hint("The right stick moves you and the left one turns, along with their clicks.");
+    changed |= ImGui::Checkbox("Type with SteamVR's keyboard", &s.vr_keyboard);
+    hint("Click the stick you move with in a menu, or with the right grip in the world for chat. B closes it.");
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
+    changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
+    hint("How strongly the controllers buzz. 0 turns it off.");
+    if (s.haptics > 0) {
+        changed |= ImGui::Checkbox("Buzz when you take damage", &s.damage_buzz);
+        hint("Both controllers, harder for a bigger hit. Needs the server plugin from the same build.");
+    }
     if (changed) app::settings_changed();
     ImGui::Spacing();
+    const bool swap = s.swap_sticks;
     const char* rows[][2] = {
         {"Laser + trigger", "Click what you point at"},
         {"Right trigger", "Attack / break (left click)"},
         {"Left trigger", "Use / place (right click)"},
-        {"Left stick", "Move, click to sprint"},
-        {"Right stick", "Turn (in the world), look, or scroll in menus"},
+        {swap ? "Right stick" : "Left stick", "Move (a light push walks slowly), click to sprint"},
+        {swap ? "Right stick click in menus" : "Left stick click in menus", "Keyboard, for the text box you clicked"},
+        {swap ? "Left stick" : "Right stick", "Turn (in the world), look, or scroll in menus"},
         {"A", "Jump"},
         {"B", "Back (Esc)"},
         {"X", "Inventory"},
         {"Y", "This VR menu"},
         {"Left grip", "Crouch"},
-        {"Right grip", "Next hotbar slot"},
-        {"Right stick click", "Recenter"},
+        {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
+        {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
+        {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},
+        {swap ? "Right grip + right stick click" : "Right grip + left stick click", "Chat, with the keyboard"},
+        {swap ? "Left stick up / down" : "Right stick up / down", "Previous or next hotbar slot"},
+        {swap ? "Left stick click" : "Right stick click", "Recenter"},
     };
     if (ImGui::BeginTable("controls", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
         ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthFixed, 170 * g_scale);

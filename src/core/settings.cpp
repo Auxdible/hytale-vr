@@ -44,9 +44,13 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("swing_to_hit", s.swing_to_hit);
     visit("swing_speed", s.swing_speed);
     visit("vignette", s.vignette);
+    visit("vignette_carried", s.vignette_carried);
+    visit("wall_fade", s.wall_fade);
     visit("steady_view", s.steady_view);
     visit("tune_hytale", s.tune_hytale);
     visit("toggle_sprint", s.toggle_sprint);
+    visit("walk_softly", s.walk_softly);
+    visit("move_mode", s.move_mode);
     visit("move_with", s.move_with);
     visit("seated", s.seated);
     visit("real_crouch", s.real_crouch);
@@ -61,11 +65,15 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("show_floor", s.show_floor);
     visit("controller_input", s.controller_input);
     visit("left_handed", s.left_handed);
+    visit("swap_sticks", s.swap_sticks);
+    visit("haptics", s.haptics);
+    visit("damage_buzz", s.damage_buzz);
     visit("look_speed", s.look_speed);
     visit("deadzone", s.deadzone);
     visit("key_jump", s.key_jump);
     visit("key_sprint", s.key_sprint);
     visit("key_crouch", s.key_crouch);
+    visit("key_walk", s.key_walk);
     visit("key_inventory", s.key_inventory);
     visit("key_interact", s.key_interact);
     visit("key_forward", s.key_forward);
@@ -77,6 +85,8 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_ability3", s.key_ability3);
     visit("key_ability4", s.key_ability4);
     visit("key_rotate_block", s.key_rotate_block);
+    visit("key_chat", s.key_chat);
+    visit("vr_keyboard", s.vr_keyboard);
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
@@ -134,6 +144,7 @@ void clamp(Settings& s) {
     s.hotbar_bottom = std::clamp(s.hotbar_bottom, s.hotbar_top + 0.02f, 1.0f);
     s.swing_speed = std::clamp(s.swing_speed, 0.8f, 6.0f);
     s.vignette = std::clamp(s.vignette, 0.0f, 1.0f);
+    s.move_mode = std::clamp(s.move_mode, 0, 1);
     s.move_with = std::clamp(s.move_with, 0, 1);
     s.crouch_depth = std::clamp(s.crouch_depth, 0.15f, 0.7f);
     s.item_size = std::clamp(s.item_size, 0.2f, 2.0f);
@@ -150,12 +161,14 @@ void clamp(Settings& s) {
     s.screen_width = std::clamp(s.screen_width, 0.8f, 12.0f);
     s.screen_height = std::clamp(s.screen_height, -1.5f, 2.0f);
     s.look_speed = std::clamp(s.look_speed, 100.0f, 4000.0f);
+    s.haptics = std::clamp(s.haptics, 0.0f, 1.5f);
     s.deadzone = std::clamp(s.deadzone, 0.0f, 0.6f);
     s.menu_scale = std::clamp(s.menu_scale, 0.6f, 2.0f);
     s.spyglass_zoom = std::clamp(s.spyglass_zoom, 1.0f, 8.0f);
     s.key_jump = clamp_key(s.key_jump, defaults.key_jump);
     s.key_sprint = clamp_key(s.key_sprint, defaults.key_sprint);
     s.key_crouch = clamp_key(s.key_crouch, defaults.key_crouch);
+    s.key_walk = s.key_walk == 0 ? 0 : clamp_key(s.key_walk, defaults.key_walk);
     s.key_inventory = clamp_key(s.key_inventory, defaults.key_inventory);
     s.key_interact = clamp_key(s.key_interact, defaults.key_interact);
     s.key_forward = clamp_key(s.key_forward, defaults.key_forward);
@@ -167,6 +180,7 @@ void clamp(Settings& s) {
     s.key_ability3 = clamp_key(s.key_ability3, defaults.key_ability3);
     s.key_ability4 = s.key_ability4 == 0 ? 0 : clamp_key(s.key_ability4, defaults.key_ability4);
     s.key_rotate_block = clamp_key(s.key_rotate_block, defaults.key_rotate_block);
+    s.key_chat = s.key_chat == 0 ? 0 : clamp_key(s.key_chat, defaults.key_chat);
     s.menu_key = clamp_key(s.menu_key, defaults.menu_key);
 }
 

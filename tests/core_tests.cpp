@@ -1,11 +1,16 @@
 // Tests for the platform-free parts of the VR runtime.
+#include "../src/core/comfort.h"
+#include "../src/core/wall_fade.h"
 #include "../src/core/controls.h"
+#include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
+#include "../src/core/text_entry.h"
+#include "../src/core/teleport.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
 
@@ -147,6 +152,17 @@ void test_stick() {
     check(stick_curve(0.1f, 0.18f) == 0.0f && near(stick_curve(1.0f, 0.18f), 1.0f), "stick curve ends");
     check(stick_curve(-1.0f, 0.18f) < 0, "stick curve keeps sign");
 
+    SoftWalk walk;
+    check(!walk.step(0.1f, 0.18f, true), "a centered stick doesn't walk");
+    check(walk.step(0.4f, 0.18f, true), "a light push walks");
+    check(walk.step(0.65f, 0.18f, true), "still walks between the marks");
+    check(!walk.step(0.75f, 0.18f, true), "a firm push runs");
+    check(!walk.step(0.65f, 0.18f, true), "still runs between the marks");
+    check(walk.step(0.5f, 0.18f, true), "easing off walks again");
+    check(!walk.step(0.4f, 0.18f, false), "sprinting and the like stop the walk");
+    check(walk.step(0.4f, 0.18f, true) && !walk.step(0.0f, 0.18f, true), "centering lets go");
+    check(walk.step(0.7f, 0.6f, true) && !walk.step(1.0f, 0.6f, true), "a big deadzone leaves room for both");
+
     MotionAccumulator motion;
     int x = 0, y = 0, total = 0;
     for (int i = 0; i < 10; ++i) {
@@ -168,6 +184,13 @@ void test_settings_round_trip() {
     Settings clamped = parse_settings("screen_distance = 99\nmenu_key = -4\n# comment\nnonsense\nunknown = 3\n");
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
+
+    check(!parse_settings("").swap_sticks && parse_settings("swap_sticks = true\n").swap_sticks, "sticks swap when asked");
+    check(near(parse_settings("haptics = 9\n").haptics, 1.5f) && parse_settings("haptics = 0\n").haptics == 0,
+          "vibration strength is clamped and can be off");
+    check(parse_settings("").key_walk == scancode::LAlt && parse_settings("key_walk = 0\n").key_walk == 0,
+          "the walk key can be none");
+    check(parse_settings("key_walk = 999\n").key_walk == scancode::LAlt, "a bad walk key falls back");
 
     check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
     const Settings old_hands = parse_settings("hand_size = 0.8\n");
@@ -483,6 +506,11 @@ void test_held_moves() {
         const HeldState crossbow = parse_held("crossbow+reload+empty");
         check(crossbow.reload && crossbow.empty && !plain.reload && !plain.empty, "reload flags");
         check(parse_held("").kind == "item", "an empty kind is an item");
+        const HeldState hurt = parse_held("crossbow+reload+hp42.50/120.00");
+        check(hurt.kind == "crossbow" && hurt.reload && near(hurt.health, 42.5f) && near(hurt.max_health, 120),
+              "health along with other flags");
+        check(plain.health < 0 && plain.max_health == 0, "an older plugin says nothing about health");
+        check(parse_held("item+hp").health < 0 && parse_held("item+hp5").health < 0, "half a health flag is none");
     }
     check(charges("spear") && charges("staff") && charges("throw") && charges("weapon"), "held moves charge");
     check(!charges("tool") && !charges("bow") && !charges("none"), "tools and bows don't charge");
@@ -560,7 +588,269 @@ void test_window_fit() {
     check(real < 1057 && std::fabs(map_point(real, 1057, 1080) - y) < 0.01f, "a point survives the round trip");
 }
 
+void test_comfort() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    auto run = [&](float side, float down, float seconds, bool steering) {
+        CarriedMotion m;
+        float out = 0;
+        for (float t = 0; t < seconds; t += dt) out = m.step(side * dt, -down * dt, 0, dt, steering);
+        return out;
+    };
+    check(run(0, 0, 1, false) == 0, "standing still darkens nothing");
+    check(run(6, 0, 0.1f, false) == 1, "knocked sideways counts fully");
+    check(run(6, 0, 1, true) == 0, "walking with the stick is left to the stick");
+    check(run(0, 8, 0.25f, false) == 0, "coming down from a jump doesn't count");
+    check(near(run(0, 8, 1, true), 0.5f), "a long fall counts, stick or not");
+    check(run(500, 0, 0.1f, false) == 0, "a teleport doesn't count");
+    check(run(8, 1.5f, 1, false) == 1, "gliding counts");
+
+    Settings s;
+    check(comfort_preset(s) == Comfort::Balanced, "a new install is Balanced");
+    for (Comfort preset : {Comfort::Comfortable, Comfort::Off, Comfort::Balanced}) {
+        apply_comfort(s, preset);
+        check(comfort_preset(parse_settings(format_settings(s))) == preset, "a preset survives saving");
+    }
+    check(s.wall_fade, "Balanced fades inside blocks");
+    s.wall_fade = false;
+    check(comfort_preset(s) == Comfort::Custom, "turning off the fade leaves the preset");
+    s.wall_fade = true;
+    s.vignette = 0.3f;
+    check(comfort_preset(s) == Comfort::Custom, "changing one setting leaves the preset");
+}
+
+void test_wall_fade() {
+    using namespace hvr;
+    using Answer = WallFade::Answer;
+    WallFade f;
+    uint64_t now = 1000;
+    check(!f.ask(0.12f, now), "the steady view's own offset asks nothing");
+    check(f.ask(0.3f, now), "leaning asks");
+    check(!f.ask(0.3f, now + 50) && f.ask(0.3f, now + 100), "about ten times a second");
+    now += 110;
+    check(f.step(0.05f, now) == 0, "an older plugin never answers, and nothing fades");
+    f.answer(Answer::Near, now);
+    check(!f.blocked, "near a block doesn't start a fade");
+    f.answer(Answer::Block, now);
+    check(near(f.step(0.06f, now), 0.5f), "eases in");
+    check(f.step(0.1f, now) == 1, "all the way to black");
+    f.answer(Answer::Near, now + 100);
+    check(f.blocked, "near a block doesn't end one either");
+    check(f.step(0.01f, now + 600) == 1, "black while the answer is fresh");
+    check(near(f.step(0.06f, now + 601), 0.5f), "a stale answer fades back in");
+    f.answer(Answer::Block, now + 700);
+    f.ask(0.12f, now + 701);
+    check(f.blocked, "still away just under where it started");
+    f.ask(0.05f, now + 702);
+    f.answer(Answer::Block, now + 703);
+    check(!f.blocked && f.step(1, now + 703) == 0, "back at Hytale's camera is always clear");
+}
+
+void test_text_entry() {
+    using namespace hvr;
+    const auto split = [](const std::string& in) {
+        std::string out;
+        for (const TypeStep& s : split_char_input(in.data(), in.size()))
+            out += s.key ? "<" + std::to_string(s.key) + ">" : s.text;
+        return out;
+    };
+    check(split("a") == "a" && split("\xC3\xA9") == "\xC3\xA9", "characters are typed as they are");
+    check(split("abcdefgh") == "abcdefgh", "a full field without a terminator");
+    check(split(std::string("a\0b", 3)) == "a", "nothing after the terminator");
+    check(split("\b") == "<42>" && split("\x7F") == "<42>", "backspace");
+    check(split("\n") == "<40>" && split("\r") == "<40>" && split("\r\n") == "<40>", "one Enter each");
+    check(split("\n\n") == "<40><40>", "two Enters");
+    check(split("\t") == "<43>" && split("\x1B") == "<41>", "tab and escape");
+    check(split("\x1B[A\x1B[B") == "<82><81>" && split("\x1B[C\x1BOD") == "<79><80>", "arrows");
+    check(split("\x1B[3~") == "<76>" && split("\x1B[1;5C") == "<79>", "delete, and an arrow with a modifier");
+    check(split("\x1B[5~x") == "x" && split("\x1B[1") == "", "unknown and cut off sequences type nothing");
+    check(split("a\bb") == "a<42>b", "order kept");
+    check(split("a\xE2\x82") == "a" && split("\x01") == "", "half a character and stray control codes dropped");
+
+    TypeQueue q;
+    std::string log;
+    const auto text = [&](const std::string& s) { log += s; };
+    const auto key = [&](int k, bool down) { log += (down ? "+" : "-") + std::to_string(k); };
+    for (TypeStep& s : split_char_input("ab\n\nc", 5)) q.add(s);
+    q.step(text, key);
+    check(log == "ab+40", "text, then the key goes down");
+    q.step(text, key);
+    check(log == "ab+40", "and is held a moment");
+    q.step(text, key);
+    check(log == "ab+40-40", "and let go before the next");
+    for (int i = 0; i < 10; ++i) q.step(text, key);
+    check(log == "ab+40-40+40-40c", "everything in order");
+    q.add({{}, 42});
+    q.step(text, key);
+    q.add({"z", 0});
+    q.clear(key);
+    q.step(text, key);
+    check(log == "ab+40-40+40-40c+42-42", "clearing lets go of the key and drops the rest");
+
+    const float dt = 0.1f;
+    TypingMode m;
+    check(!m.step(true, true, 1, dt).muted, "nothing muted without the keyboard");
+    m.open(true);
+    TypingMode::Out o = m.step(false, true, 0, dt);
+    check(o.muted && !o.close && m.up, "controllers muted while it's up");
+    o = m.step(true, true, 0, dt);
+    check(o.close && o.muted && !m.up, "back closes it");
+    check(m.step(false, true, 0, dt).muted, "and the press doesn't go through");
+    check(!m.step(false, false, 0, dt).muted && !m.step(false, true, 0, dt).muted, "let go, the controllers play again");
+    m.open(false);
+    int frames = 0;
+    while (m.up && frames < 100) m.step(false, false, 1, dt), ++frames;
+    check(frames >= 14 && frames <= 17, "walking off closes it");
+
+    check(our_keyboard_event(3, 0, 3) && our_keyboard_event(0, 0, 3), "our keyboard's events");
+    check(!our_keyboard_event(2, 0, 3) && !our_keyboard_event(0, 9, 3), "not an old one's or an overlay's");
+
+    const Vec3 head{1, 1.6f, 2};
+    const Screen hud = place_screen(head, {1, 0, 0}, 1.6f, 1.9f, 16.0f / 9.0f, -0.1f);
+    const Mat4 pose = keyboard_pose(head, hud);
+    const Vec3 at = position_of(pose), to_head = normalize(head - at);
+    check(at.x > head.x + 0.3f && near(at.z, head.z), "the keyboard is toward the screen");
+    check((head.y - at.y) / (at.x - head.x) > (head.y - hud.center.y + hud.height / 2) / 1.6f, "below its bottom edge");
+    const Vec3 facing = transform_direction(pose, {0, 0, 1});
+    check(near(facing.x, to_head.x) && near(facing.y, to_head.y) && near(facing.z, to_head.z), "facing you");
+
+    GripChord g;
+    g.step(true, 0, false, 0, dt);
+    check(g.step(true, 0, false, 0, dt, true).keyboard, "grip and left stick click opens the keyboard");
+    check(!g.step(false, 0, false, 0, dt).interact, "without interacting");
+    check(!g.step(false, 0, false, 0, dt, true).keyboard, "not without the grip");
+
+    check(parse_settings("key_chat = 0").key_chat == 0 && parse_settings("key_chat = 900").key_chat == 40,
+          "chat key can be turned off");
+}
+
+void test_damage_buzz() {
+    using namespace hvr;
+    DamageBuzz d;
+    uint64_t t = 1000;
+    const auto next = [&](float health, float max) { return d.step(health, max, t += 80); };
+    check(next(40, 100) == 0, "the first reading doesn't buzz");
+    const float light = next(35, 100);
+    check(light > 0.2f && light < 0.5f, "a small hit buzzes lightly");
+    t += 300;
+    check(next(5, 100) == 1, "a big hit buzzes fully");
+    check(next(100, 100) == 0, "healing or respawning doesn't buzz");
+    t += 300;
+    check(next(99.5f, 100) == 0 && next(99, 100) == 0 && next(98.5f, 100) == 0, "slow ticks don't buzz");
+    check(next(98.5f, 150) == 0 && next(98.5f, 150) == 0, "a higher max doesn't buzz");
+    check(next(150, 150) == 0 && next(150, 100) == 0 && next(100, 100) == 0, "nor health held down by a lower one");
+    check(next(80, 100) > 0, "hits after that do");
+    check(next(60, 100) == 0 && next(60, 100) == 0 && next(60, 100) == 0 && next(60, 100) > 0,
+          "a hit right after another waits its turn");
+    t += 300;
+    check(next(-1, 0) == 0 && next(20, 100) == 0, "health coming back after answers without it doesn't buzz");
+    t += 5000;
+    check(next(5, 100) == 0, "nor the first reading after a long gap");
+    check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
+}
+
+void test_teleport() {
+    using namespace hvr;
+    using Kind = ArcAnswer::Kind;
+    ArcAnswer a;
+    check(parse_arc("ARC 7 ok 0.500 1.5 -1.6 -2", a) && a.id == 7 && a.kind == Kind::Land && near(a.time, 0.5f) &&
+              near(a.landing.y, -1.6f) && near(a.landing.z, -2),
+          "a landing is read");
+    check(parse_arc("ARC 8 no 0.3", a) && a.kind == Kind::Blocked && near(a.time, 0.3f), "a blocked arc is read");
+    check(parse_arc("ARC 9 walk", a) && a.kind == Kind::Walk, "walk is read");
+    check(!parse_arc("ARC 9 ok 0.5 1", a) && !parse_arc("ARC", a) && !parse_arc("AIM none none", a) &&
+              !parse_arc("ARC 1 ok 0.5 nan 0 0", a),
+          "anything else isn't an arc");
+    // The same numbers as ArcMathTest.landsOnTheFloor: both ends draw one arc.
+    const Vec3 p = arc_offset({1, 0, 0}, 0.5f);
+    check(near(p.x, 4) && near(p.y, -1.25f) && near(p.z, 0), "the arc has the plugin's shape");
+
+    const float dz = 0.18f;
+    const auto answer = [](int id, Kind kind) {
+        ArcAnswer r;
+        r.id = id;
+        r.kind = kind;
+        return r;
+    };
+    {
+        TeleportStick t;
+        check(t.step(false, 0, 0.25f, dz, 0).walk && t.step(false, -1, 0, dz, 10).walk, "without the plugin it walks");
+        check(t.step(true, 0, 1, dz, 20).walk, "a push that began walking keeps walking");
+        t.step(true, 0, 0, dz, 30);
+        const auto go = t.step(true, 0, 1, dz, 40);
+        check(go.ask && !go.walk, "a new push aims");
+    }
+    {
+        TeleportStick t;
+        const auto go = t.step(true, 0, 1, dz, 1000);
+        int asks = 1;
+        check(t.take(answer(go.id, Kind::Land), 1030) && t.showing(1040), "an answer shows the arc");
+        for (uint64_t now = 1010; now < 2000; now += 10) {
+            const auto o = t.step(true, 0.9f, 0.1f, dz, now);  // rolled to the side: still aiming
+            check(!o.walk && !o.jump, "aiming moves nothing");
+            if (o.ask) ++asks, t.take(answer(o.id, Kind::Land), now);
+        }
+        check(asks >= 10 && asks <= 15, "asks 10 to 15 times a second");
+        check(t.step(true, 0, 0.1f, dz, 2000).jump, "letting go jumps");
+        check(!t.step(true, 0, 0, dz, 2010).jump, "once");
+        const auto again = t.step(true, 0, 1, dz, 2020);
+        check(!t.take(answer(again.id - 1, Kind::Land), 2030) && !t.showing(2030), "an old push's answer is ignored");
+        t.take(answer(again.id, Kind::Blocked), 2040);
+        check(!t.step(true, 0, 0, dz, 2050).jump, "no jump where you can't land");
+        const auto third = t.step(true, 0, 1, dz, 3000);
+        t.take(answer(third.id, Kind::Land), 3010);
+        check(!t.step(true, 0, -0.9f, dz, 3020).jump && !t.step(true, 0, 0, dz, 3030).jump, "pulling back cancels");
+        const auto fourth = t.step(true, 0, 1, dz, 4000);
+        t.take(answer(fourth.id, Kind::Land), 4010);
+        const auto late = t.step(true, 0, 1, dz, 4600);
+        check(!late.walk && !t.showing(4600) && !t.step(true, 0, 0, dz, 4610).jump, "a stale answer isn't jumped to");
+        const auto fifth = t.step(true, 0, 1, dz, 5000);
+        t.take(answer(fifth.id, Kind::Land), 5010);
+        const auto menu = t.step(false, 0, 1, dz, 5020);
+        check(!menu.jump && !menu.walk && !t.step(false, 0, 0, dz, 5030).jump, "a menu opening cancels");
+    }
+    {
+        TeleportStick t;
+        check(!t.step(true, 1, 0, dz, 0).ask && !t.step(true, 0, -1, dz, 10).walk, "sideways and back do nothing");
+        const auto go = t.step(true, 0, 1, dz, 20);
+        t.take(answer(go.id, Kind::Walk), 50);
+        check(t.step(true, 0, 1, dz, 60).walk, "swimming, it walks");
+        t.step(true, 0, 0, dz, 70);
+        check(t.step(true, 0, 1, dz, 80).ask, "and the next push asks again");
+        t.jump_failed();
+        t.step(true, 0, 0, dz, 90);
+        check(t.step(true, 0, 1, dz, 100).walk, "it walks once jumping has failed");
+    }
+    {
+        // An older plugin never answers.
+        TeleportStick t;
+        uint64_t now = 0;
+        for (int push = 0; push < 2; ++push) {
+            check(!t.step(true, 0, 1, dz, now).walk, "the first pushes wait");
+            check(t.step(true, 0, 1, dz, now + 600).walk, "then walk");
+            t.step(true, 0, 0, dz, now + 700);
+            now += 1000;
+        }
+        check(t.step(true, 0, 0.3f, dz, now).walk, "after two, it walks at once");
+        t.step(true, 0, 0, dz, now + 10);
+        t.forget_plugin();
+        check(t.step(true, 0, 1, dz, now + 20).ask, "a new connection gets another try");
+    }
+    Settings s;
+    check(s.move_mode == 0, "teleporting is off by default");
+    s.move_mode = 1;
+    check(parse_settings(format_settings(s)).move_mode == 1, "and is saved");
+    s.move_mode = 9;
+    clamp(s);
+    check(s.move_mode == 1, "and clamped");
+}
+
 int main() {
+    test_wall_fade();
+    test_text_entry();
+    test_damage_buzz();
+    test_teleport();
+    test_comfort();
     test_window_fit();
     test_food_use();
     test_held_moves();

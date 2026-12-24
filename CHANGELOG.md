@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- Type in the headset with SteamVR's keyboard. In a menu, click a text box and
+  then the left stick; in the world, right grip + left stick click opens chat
+  with the keyboard. B or another click closes it, and the controllers don't
+  play while it's up. "Type with SteamVR's keyboard" (Controls tab, on) turns
+  it off. If you moved Hytale's Toggle Chat off Enter, set `key_chat` in
+  settings.ini to that key's SDL scancode.
+- "Swap the sticks" (Controls tab): the right stick moves you and the left one
+  turns, along with their clicks, for playing left-handed.
+- "Vibration strength" (Controls tab) sets how strongly the controllers buzz,
+  or turns it off.
+- Both controllers buzz when you take damage, harder for a bigger hit ("Buzz
+  when you take damage", Controls tab, on). Install the server plugin from the
+  same build.
+- A light push of the left stick walks slowly; push it further to run. It holds
+  Hytale's Walk key (Left Alt; `key_walk` in settings.ini if you moved it) and
+  needs Walk Behavior on Hold in Hytale's controls, the default. "Light push
+  walks slowly" (World tab, on) turns it off.
+- Move by teleporting (World tab, off): push the left stick forward to aim an
+  arc from that hand, let go to land on the ring. Pull back to cancel. The
+  server plugin decides where you can land: up to 8 blocks away, one block up
+  or four down, with room to stand and not in water. Without the plugin, and
+  while you swim, climb, ride or glide, the stick walks. Install the server
+  plugin from the same build.
+- Comfort presets (World tab): Comfortable, Balanced (what a new install has)
+  and Off set turning, the vignette, the fade inside blocks and steady view in
+  one tap.
+- The world fades to black while your head is in a block, at its very edge, or
+  through a wall, instead of showing the inside of the block. The HUD, the menu
+  and your hands stay visible. "Fade to black inside blocks" (World tab, on)
+  turns it off. Install the server plugin from the same build.
+- The comfort vignette also darkens the edges when you fall, glide or get
+  knocked back, not only while you push the stick. "Vignette when you fall or
+  glide" (World tab, on) turns that off.
+- The Controls tab says what the right grip really does.
 - You no longer see into a block when you lean past its edge. Hytale drops the
   faces that point away from its own camera; the faces are now picked by where
   each eye is.
