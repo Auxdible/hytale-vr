@@ -209,7 +209,15 @@ constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02, SHADING_L
     X(void, glTexStorage3D, (GLenum target, GLsizei levels, GLenum format, GLsizei width, GLsizei height,    \
                              GLsizei depth))                                                                 \
     X(void, glBindImageTexture, (GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer,   \
-                                 GLenum access, GLenum format))
+                                 GLenum access, GLenum format))                                              \
+    X(void, glMemoryBarrier, (GLbitfield barriers))                                                          \
+    X(void, glClearTexImage, (GLuint texture, GLint level, GLenum format, GLenum type, const void* data))    \
+    X(void, glClearTexSubImage, (GLuint texture, GLint level, GLint x, GLint y, GLint z, GLsizei width,      \
+                                 GLsizei height, GLsizei depth, GLenum format, GLenum type,                  \
+                                 const void* data))                                                          \
+    X(void, glCopyImageSubData, (GLuint src, GLenum src_target, GLint src_level, GLint src_x, GLint src_y,   \
+                                 GLint src_z, GLuint dst, GLenum dst_target, GLint dst_level, GLint dst_x,   \
+                                 GLint dst_y, GLint dst_z, GLsizei width, GLsizei height, GLsizei depth))
 
 struct GlApi {
 #define HVR_GL_DECLARE(ret, name, params) ret(APIENTRY* name) params = nullptr;

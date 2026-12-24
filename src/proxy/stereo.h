@@ -24,7 +24,7 @@ struct EyeSetup {
     Mat4 eye_to_head[2];         // GetEyeToHeadTransform
     Mat4 head;                   // headset pose in Hytale's axes, relative to where the camera sits
     float world_scale = 1;       // world units per meter
-    bool no_occlusion = true;    // skip Hytale's occluder pass so nothing near the edges of the eyes gets culled
+    bool no_occlusion = false;   // skip Hytale's occluder pass, so terrain behind other terrain is drawn too
     // Where the head's neutral spot sits, horizontally, in world units. When
     // world_locked it's a fixed world position (x, z), so the view stays put
     // while the character catches up; otherwise it's an offset from the camera.
@@ -38,7 +38,8 @@ struct EyeSetup {
     bool grip_valid[2] = {};
     Mat4 grip[2];  // [0] left hand
     int item_hand = 1;
-    enum class Held { Other, Bow, Food, Block, Aimed, Crossbow } held = Held::Other;  // what the plugin says is held
+    enum class Held { Other, Bow, Food, Block, Aimed, Crossbow, Shield } held = Held::Other;  // what the plugin says is held
+    bool offhand_shield = false;  // and whether the item in the other hand is a shield
     float item_size = 1;
     // Your character's hands: each palm from the head (meters), how many
     // meters a model unit is, and where the hand and its item point sit in the
@@ -89,6 +90,8 @@ bool held_item_slender();
 // World units from your grip to the held item's far end (a blade's tip), 0
 // when it isn't known.
 float held_item_reach();
+// And from your grip down to its handle's end.
+float held_item_tail();
 void set_item_fixes(const std::string& fixes);
 // The HUD target for the menu to draw into this frame (0 when not stereo).
 GLuint hud_fbo_this_frame();
@@ -111,6 +114,7 @@ void on_bind_texture_unit(GLuint unit, GLuint texture);
 void on_bind_image_texture(GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer, GLenum access,
                            GLenum format);
 void on_bind_framebuffer(GLenum target, GLuint framebuffer);
+void on_bind_vertex_array(GLuint array);
 void on_use_program(GLuint program);
 void on_link(GLuint program);
 void on_shader_source(GLuint shader, const std::string& source);
@@ -129,7 +133,11 @@ void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* va
 void on_draw_buffers(GLsizei count, const GLenum* buffers);
 void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers);
 // Hytale attached, resized or deleted a texture or framebuffer.
-void on_layout_change();
+void on_layout_change();                      // something was resized, no telling what
+void on_texture_change(GLuint texture);       // resized or deleted
+void on_bound_texture_change(GLenum target);  // the same, for the texture bound to target
+void on_attach(GLuint framebuffer, GLenum point, GLuint texture);  // texture 0: anything else
+void on_attach_bound(GLenum target, GLenum point, GLuint texture);
 // Blend, scissor and rasterizer-discard changes, tracked to avoid asking the driver.
 void on_enable(GLenum cap, bool on);
 void on_blend_func(GLenum src_rgb, GLenum dst_rgb, GLenum src_alpha, GLenum dst_alpha);
@@ -137,7 +145,14 @@ void on_blend_func(GLenum src_rgb, GLenum dst_rgb, GLenum src_alpha, GLenum dst_
 // Draw doubling. Returns true when the draw must run a second time: call
 // draw, second(), draw again, then finish(). When it returns false nothing
 // was changed.
+//
+// To halve the switching between the eyes' targets, the driver is left on the
+// eye drawn last (right eye's framebuffer and camera block), and the next draw
+// starts there. settle() puts Hytale's own bindings back; call it before
+// anything that isn't a doubled draw uses the draw framebuffer or runs a
+// shader. It's nearly free when there's nothing to put back.
 bool draw_begin(GLenum mode, GLsizei count);
+void settle();
 // What an indexed draw reads its indices from, so a held item's mesh can be
 // read back. indexed is false for draws without indices.
 struct DrawElements {
@@ -163,11 +178,23 @@ void after_clear_buffer_fi(GLenum buffer, GLint drawbuffer, GLfloat depth, GLint
 void after_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield mask,
                 GLenum filter);
 void after_generate_mipmap(GLenum target);
+void after_clear_texture(GLuint texture, GLint level, GLenum format, GLenum type, const void* data);
+void after_clear_texture_part(GLuint texture, GLint level, GLint x, GLint y, GLint z, GLsizei width, GLsizei height,
+                              GLsizei depth, GLenum format, GLenum type, const void* data);
 
 std::string summary();
 // Why recent frames were or weren't drawn per eye; resets the counts.
 std::string take_frame_stats();
 void add_draw_time(long long ticks);  // QueryPerformanceCounter ticks spent in a wrapped draw
+
+// One frame's draws, in QueryPerformanceCounter ticks: all of them, those into
+// shadow maps, and the time spent asking the driver about textures and
+// framebuffers (part of the draws' time when a draw needed it).
+struct FrameCost {
+    long long draw_ticks = 0, shadow_ticks = 0, check_ticks = 0;
+    int draws = 0, shadow_draws = 0, checks = 0;
+};
+FrameCost take_frame_cost();  // since the last call
 
 // Virtual back buffer: Hytale's window drawing goes to an offscreen buffer of
 // this size (0 turns it off). Returns whether it's on.

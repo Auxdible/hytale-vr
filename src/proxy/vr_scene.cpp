@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "avatar.h"
@@ -348,6 +349,12 @@ float Scene::measure_brightness(GLuint fbo, int width, int height) {
     glr.glGetIntegerv(gl::PIXEL_PACK_BUFFER_BINDING, &pack);
     glr.glBindBuffer(gl::PIXEL_PACK_BUFFER, light_pbo_);
     float brightness = -1;
+    // Read a few frames after it was copied: any sooner and the GPU may not
+    // have got to it yet, and reading would wait for it.
+    if (light_pending_ && ++light_age_ < 4) {
+        glr.glBindBuffer(gl::PIXEL_PACK_BUFFER, static_cast<GLuint>(pack));
+        return brightness;
+    }
     if (light_pending_) {
         static uint8_t pixels[kSize * kSize * 4];
         glr.glGetBufferSubData(gl::PIXEL_PACK_BUFFER, 0, sizeof(pixels), pixels);
@@ -366,6 +373,7 @@ float Scene::measure_brightness(GLuint fbo, int width, int height) {
     glr.glPixelStorei(0x0D05 /* PACK_ALIGNMENT */, 4);
     glr.glReadPixels(0, 0, kSize, kSize, gl::RGBA, gl::UNSIGNED_BYTE, nullptr);
     light_pending_ = true;
+    light_age_ = 0;
     glr.glBindBuffer(gl::PIXEL_PACK_BUFFER, static_cast<GLuint>(pack));
     return brightness;
 }
@@ -426,6 +434,22 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
                                hand.hovering ? 0.85f : 0.45f};
         draw(kCubeFirst, kCubeCount, vp,
              aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.003f, 0.003f, length}), 1, beam);
+    }
+    const std::pair<float, const Mat4*> areas[] = {{scene.grip_area, &scene.grip_area_model},
+                                                   {scene.reload_area, &scene.reload_area_model}};
+    for (const auto& [strength, model] : areas) {
+        if (strength <= 0.01f) continue;
+        // Faint through whatever covers it, so a wide blade can't hide it, and
+        // stronger where it's in plain view.
+        const float shown = std::clamp(strength, 0.0f, 1.0f);
+        const float through[4] = {1.0f, 0.82f, 0.15f, 0.15f * shown};
+        const float plain[4] = {1.0f, 0.82f, 0.15f, 0.4f * shown};
+        glr.glDepthMask(0);
+        glr.glDisable(gl::DEPTH_TEST);
+        draw(kCubeFirst, kCubeCount, vp, *model, 1, through);
+        glr.glEnable(gl::DEPTH_TEST);
+        draw(kCubeFirst, kCubeCount, vp, *model, 1, plain);
+        glr.glDepthMask(1);
     }
     if (scene.target && scene.hands[scene.target_hand].valid) {
         // A faint line from the hand to what you'll interact with, and a mark on it.

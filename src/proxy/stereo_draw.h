@@ -15,6 +15,7 @@ inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::D
         return;
     }
     if (!stereo::active()) {
+        stereo::settle();
         draw();
         return;
     }
@@ -29,6 +30,7 @@ inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::D
         draw();
         stereo::draw_finish();
     } else {
+        stereo::settle();
         draw();
     }
     if (moved) stereo::restore_first_person();

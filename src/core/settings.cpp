@@ -14,7 +14,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("vsync_off_in_vr", s.vsync_off_in_vr);
     visit("world_view", s.world_view);
     visit("room_walk", s.room_walk);
-    visit("no_occlusion", s.no_occlusion);
+    visit("draw_hidden_terrain", s.no_occlusion);  // "no_occlusion" was on by default, and slow
     visit("hud_distance", s.hud_distance);
     visit("hud_width", s.hud_width);
     visit("world_scale", s.world_scale);
@@ -34,7 +34,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("character_arms", s.character_arms);
     visit("target_line", s.target_line);
     visit("aim_actions_by_hand", s.aim_actions_by_hand);
-    visit("hand_size", s.arm_size);  // "arm_size" was 1.0 when the arms came in too big
+    visit("hand_scale", s.arm_size);  // was "hand_size", at twice this (see parse_settings)
     visit("hotbar_on_hand", s.hotbar_on_hand);
     visit("hotbar_width", s.hotbar_width);
     visit("hotbar_left", s.hotbar_left);
@@ -80,6 +80,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
+    visit("crossbow_touch_reload", s.crossbow_touch_reload);
     visit("spyglass_zoom", s.spyglass_zoom);
     visit("menu_key", s.menu_key);
     visit("menu_scale", s.menu_scale);
@@ -141,7 +142,7 @@ void clamp(Settings& s) {
     s.grip_tilt = std::clamp(s.grip_tilt, -90.0f, 90.0f);
     s.grip_turn = std::clamp(s.grip_turn, -180.0f, 180.0f);
     s.bow_grip = std::clamp(s.bow_grip, -0.5f, 0.5f);
-    s.arm_size = std::clamp(s.arm_size, 0.4f, 2.0f);
+    s.arm_size = std::clamp(s.arm_size, 0.2f, 2.0f);
     s.turn_mode = std::clamp(s.turn_mode, 0, 1);
     s.snap_degrees = std::clamp(s.snap_degrees, 10.0f, 90.0f);
     s.smooth_speed = std::clamp(s.smooth_speed, 30.0f, 360.0f);
@@ -171,6 +172,8 @@ void clamp(Settings& s) {
 
 Settings parse_settings(const std::string& text) {
     Settings s;
+    float old_hand_size = 0;
+    bool has_hand_scale = false;
     std::istringstream lines(text);
     std::string line;
     while (std::getline(lines, line)) {
@@ -183,7 +186,12 @@ Settings parse_settings(const std::string& text) {
         visit_fields(s, [&](const char* name, auto& field) {
             if (key == name) assign(field, value);
         });
+        if (key == "hand_size") assign(old_hand_size, value);
+        if (key == "hand_scale") has_hand_scale = true;
     }
+    // Hands were twice too big: settings saved before that changed get half
+    // the size they had.
+    if (!has_hand_scale && old_hand_size > 0) s.arm_size = old_hand_size * 0.5f;
     clamp(s);
     return s;
 }

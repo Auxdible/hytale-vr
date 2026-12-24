@@ -99,5 +99,7 @@ static_assert(offsetof(MouseWheelEvent, direction) == 32, "SDL_MouseWheelEvent l
 
 // Marks events HytaleVR pushes itself, so its own filter lets them through.
 constexpr uint32_t kOurEvent = 0x48565221;
+// Our laser's own mouse events, which go to our menu while it's open.
+constexpr uint32_t kPointerEvent = 0x48565222;
 
 }  // namespace sdl3

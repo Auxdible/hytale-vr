@@ -112,7 +112,7 @@ EXPORTS
     glGetDoublev = hvr_x_glGetDoublev
     glGetError = hvr_x_glGetError
     glGetFloatv = hvr_x_glGetFloatv
-    glGetIntegerv = hvr_x_glGetIntegerv
+    glGetIntegerv = hvr_glGetIntegerv
     glGetLightfv = hvr_x_glGetLightfv
     glGetLightiv = hvr_x_glGetLightiv
     glGetMapdv = hvr_x_glGetMapdv

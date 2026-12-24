@@ -2,10 +2,71 @@
 
 ## Unreleased
 
-- Sharper picture: Hytale now draws as tall as each eye's image in the
-  headset. At the window's own size (1920x1080) every pixel was stretched
-  about twice as tall as wide in a Quest 2. "Sharpness to match the headset"
-  (World tab, on by default) sets it; untick it to use the slider.
+- Bows, crossbows, guns and shields are held the right way around: a bow's
+  string toward you, crossbows and guns the right way up, and a shield upright
+  by its bar with its front facing out. They now go by how Hytale models them
+  instead of a guess from their shape. A turn you saved in the menu for one of
+  these is dropped, since it's no longer needed.
+- Reload a crossbow by hand: a yellow spot over its stock shows where to put
+  your other hand, and touching it loads the crossbow. It shows while the
+  crossbow is empty, or partly loaded once you point it down or bring your
+  hand near. Pointing it at the floor and firing it empty still reload too.
+  Install the server plugin from the same build.
+- Water no longer shows through blocks in the right eye. Hytale keeps a list,
+  per pixel, of the water, glass and particles drawn there and empties it every
+  frame; the right eye's list was never emptied, so old water stayed in view.
+- Water's reflections, glints, light patterns, tint and shore foam are worked
+  out from each eye. They came from Hytale's camera, so both eyes got the same
+  ones, and they slid as you moved your head.
+- The ripple over the picture underwater lines up between your eyes.
+- The soft shadows in corners land in the right place. Hytale sampled around
+  each pixel as if the picture were centered, which an eye's isn't.
+- Shadows no longer slide over the ground as you move your head or walk. They
+  were looked up from Hytale's camera instead of from your eye.
+- One likely cause of random stutters is gone: when Hytale made or dropped any texture (an icon, a
+  map tile), the mod looked at all of its framebuffers again, waiting for the
+  graphics driver each time. It now only does so when one of them changed.
+- The log's 5-second lines count stutters and say where the slowest frame's
+  time went: draws, shadows, SteamVR, the mod or Hytale.
+- Menu buttons can be clicked when Hytale isn't full screen. In VR, Hytale is
+  now told its window is 16:9 whatever its real shape, so its menus are laid
+  out as they are full screen and the laser lands on what you see.
+- The laser also works where the Windows cursor can't: with another window or
+  the taskbar over Hytale, part of its window off the monitor, or another
+  window in focus. It used to click whatever was on top, or stop moving.
+- Eating no longer puts the food down. Hytale places berries and other food
+  as a block when you use them crouched, and in Creative, and crouching or
+  sitting down in your room counted as crouched. Your character now stands up
+  to eat: always with food at your mouth, and with the use trigger unless you
+  hold the crouch button (which still places food). In Creative, where Hytale
+  can't eat, food at your mouth does nothing. Raising a shield with food in
+  your other hand no longer uses the food either. Install the server plugin from
+  the same build.
+- Your hands are half the size they were. A Hand size you had set is halved
+  too, and the slider (World tab) now goes down to 0.2x. Held items keep
+  their size and stay in your fist.
+- Sharper picture: Hytale now draws as many pixels as each eye's image in the
+  headset has, instead of the window's 1920x1080. "Sharpness to match the
+  headset" (World tab, on by default) sets it; untick it to use the slider.
+- Faster 3D where there's a lot to see:
+  - Terrain hidden behind other terrain is skipped again, as Hytale does on a
+    monitor. The copy of last frame's depth that hid chunks in view stays off,
+    and leaning well away from your character draws everything. "Draw hidden
+    terrain too" (World tab, off) replaces "Stop pop-in".
+  - Drawing each thing for both eyes switches between them half as often.
+  - The brightness check that lights your hands no longer waits for the GPU.
+- The log's 5-second lines add how long frames take, on the GPU and waiting
+  for SteamVR, and how many draws are made for both eyes.
+- Swings with an empty hand or a tool hit what your hand points at again.
+  Since the last build they went up the held item's axis, out of the top of
+  your fist, so they missed what was in front of you (a plant, say).
+- Two-handed holds show where to grab: bring your other hand near a weapon,
+  tool, crossbow or gun and a yellow area appears around the handle. It
+  slides along with your hand and brightens once you're close enough to hold
+  the trigger and take hold.
+- Axes and other one-sided tools are held on the handle itself, not beside it.
+- A weapon swing still clicks with a server plugin older than this build:
+  if the plugin doesn't answer within a moment, Hytale's own click happens.
 - Particles from a held item (a torch's embers, an item's glow) follow the
   item into your hand instead of hanging in front of your face.
 - No more hitch every 5 seconds: leftover diagnostic logging read Hytale's

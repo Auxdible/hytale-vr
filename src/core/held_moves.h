@@ -14,6 +14,10 @@ struct HeldState {
     bool mounted = false;  // riding a boat, mount or seat: the stick steers it
     bool gliding = false;  // a glider is open
     bool shield = false;   // a shield is ready to raise (in your off hand)
+    bool crouching = false;  // Hytale has your character crouched
+    bool creative = false;   // playing in Creative mode
+    bool reload = false;     // a crossbow with room for more arrows
+    bool empty = false;      // and none loaded
 };
 
 inline HeldState parse_held(const std::string& text) {
@@ -27,6 +31,10 @@ inline HeldState parse_held(const std::string& text) {
         if (flag == "mounted") state.mounted = true;
         else if (flag == "gliding") state.gliding = true;
         else if (flag == "shield") state.shield = true;
+        else if (flag == "crouching") state.crouching = true;
+        else if (flag == "creative") state.creative = true;
+        else if (flag == "reload") state.reload = true;
+        else if (flag == "empty") state.empty = true;
         at = next;
     }
     return state;
@@ -80,6 +88,51 @@ struct ChargeRelease {
             return settle > 0;
         }
         return true;
+    }
+};
+
+// Eating. Hytale's use button eats food only in Adventure mode and standing
+// up; crouched, or in Creative, the same button places the food as a block.
+// So your character stands up to eat, and the button waits until it has:
+//  - food at your mouth is always eaten, never placed (Creative can't eat, so
+//    there it does nothing);
+//  - with the use trigger, crouching in your room doesn't count, but the
+//    crouch button does, so crouch button + use still places food.
+struct FoodUse {
+    static constexpr float kReach = 0.16f, kLeave = 0.21f;  // meters from your mouth, in and out
+    static constexpr float kStandUp = 0.15f;                // seconds for Hytale to see the crouch key go up
+
+    struct Out {
+        bool at_mouth = false;  // the triggers do nothing else meanwhile
+        bool stand = false;     // keep the crouch key up
+        bool eat = false;       // hold the use button (food at your mouth)
+        bool wait = false;      // the use trigger waits
+    };
+
+    bool at_mouth = false;
+    bool pressing = false;
+    float stood = 0;  // seconds since the crouch key was last down
+
+    // mouth_distance is from the held item to your mouth, negative when not
+    // tracked; crouch_key whether the crouch key was down last frame. Call
+    // every frame, whatever is held.
+    Out step(const HeldState& held, float mouth_distance, bool use_trigger, bool crouch_button, bool crouch_key,
+             float dt) {
+        Out out;
+        stood = crouch_key ? 0 : stood + dt;
+        at_mouth = held.kind == "food" && mouth_distance >= 0 && mouth_distance < (at_mouth ? kLeave : kReach);
+        const bool by_trigger = held.kind == "food" && use_trigger && !crouch_button;
+        out.at_mouth = at_mouth;
+        if (held.creative || !(at_mouth || by_trigger)) {
+            pressing = false;
+            return out;
+        }
+        out.stand = true;
+        // Once pressed it stays pressed: letting go would start the bite over.
+        pressing = pressing || (!held.crouching && stood >= kStandUp);
+        out.eat = at_mouth && pressing;
+        out.wait = !pressing;
+        return out;
     }
 };
 

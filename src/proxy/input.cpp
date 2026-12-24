@@ -76,6 +76,17 @@ bool target_focused() {
     return foreground == g_target || GetAncestor(foreground, GA_ROOT) == GetAncestor(g_target, GA_ROOT);
 }
 
+bool cursor_reaches(float u, float v) {
+    RECT client{};
+    if (!target_focused() || !GetClientRect(g_target, &client)) return false;
+    POINT at{static_cast<LONG>(u * static_cast<float>(client.right)), static_cast<LONG>(v * static_cast<float>(client.bottom))};
+    if (at.x > client.right - 1) at.x = client.right - 1;
+    if (at.y > client.bottom - 1) at.y = client.bottom - 1;
+    if (!ClientToScreen(g_target, &at) || !MonitorFromPoint(at, MONITOR_DEFAULTTONULL)) return false;
+    HWND shown = WindowFromPoint(at);
+    return shown && GetAncestor(shown, GA_ROOT) == GetAncestor(g_target, GA_ROOT);
+}
+
 static void send_key(uint16_t scan, bool down) {
     INPUT in{};
     in.type = INPUT_KEYBOARD;
@@ -123,7 +134,7 @@ void mouse_button(int button, bool down) {
         g_buttons[button] = g_sdl_buttons[button] = false;
         return;
     }
-    if (target_focused()) {
+    if (target_focused() && !sdl::pointing()) {
         if (!g_buttons[button]) {
             send_button(button, true);
             g_buttons[button] = true;
@@ -145,7 +156,7 @@ void mouse_move(int dx, int dy) {
 
 void wheel(int clicks) {
     if (clicks == 0) return;
-    if (!target_focused()) {
+    if (!target_focused() || sdl::pointing()) {
         sdl::inject_wheel(clicks);
         return;
     }

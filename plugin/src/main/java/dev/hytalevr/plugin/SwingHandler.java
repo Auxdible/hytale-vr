@@ -1,22 +1,27 @@
 package dev.hytalevr.plugin;
 
+import com.hypixel.hytale.builtin.mounts.MountedComponent;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.math.shape.Box;
 import com.hypixel.hytale.math.vector.Transform;
-import com.hypixel.hytale.builtin.mounts.MountedComponent;
+import com.hypixel.hytale.protocol.GameMode;
 import com.hypixel.hytale.protocol.MovementStates;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
 import com.hypixel.hytale.server.core.asset.type.item.config.ItemTool;
-import com.hypixel.hytale.server.core.inventory.InventoryComponent;
+import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
+import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.modules.entity.component.BoundingBox;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.Damage;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageCause;
 import com.hypixel.hytale.server.core.modules.entity.damage.DamageSystems;
+import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
+import com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue;
+import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntityStatTypes;
 import com.hypixel.hytale.server.core.modules.interaction.BlockHarvestUtils;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
@@ -282,7 +287,10 @@ final class SwingHandler {
     /**
      * The held kind with what the player is doing: "+mounted" while riding a
      * boat, mount or seat (the stick steers it), "+gliding" with a glider
-     * open, and "+shield" with a shield in the utility (off-hand) slot.
+     * open, "+shield" with a shield in the utility (off-hand) slot, and
+     * "+crouching" and "+creative", in which Hytale places food instead of
+     * eating it. A crossbow with room for more arrows adds "+reload", and
+     * "+empty" with none loaded.
      */
     static String heldState(Ref<EntityStore> player, Store<EntityStore> store) {
         final StringBuilder state = new StringBuilder(heldKind(heldItem(player, store)));
@@ -296,13 +304,24 @@ final class SwingHandler {
         if (movement != null && movement.getMovementStates() != null) {
             final MovementStates states = movement.getMovementStates();
             if (states.gliding) state.append("+gliding");
+            if (states.crouching) state.append("+crouching");
             if ((states.mounting || states.passenger) && state.indexOf("+mounted") < 0) state.append("+mounted");
         }
+        final Player character = store.getComponent(player, Player.getComponentType());
+        if (character != null && character.getGameMode() == GameMode.Creative) state.append("+creative");
         final InventoryComponent.Utility utility =
                 store.getComponent(player, InventoryComponent.Utility.getComponentType());
         if (utility != null) {
             final ItemStack offhand = utility.getActiveItem();
             if (!ItemStack.isEmpty(offhand) && "shield".equals(heldKind(offhand))) state.append("+shield");
+        }
+        if (state.indexOf("crossbow") == 0) {
+            final EntityStatMap stats = store.getComponent(player, EntityStatMap.getComponentType());
+            final EntityStatValue ammo = stats != null ? stats.get(DefaultEntityStatTypes.getAmmo()) : null;
+            if (ammo != null && ammo.get() < ammo.getMax()) {
+                state.append("+reload");
+                if (ammo.get() < 1) state.append("+empty");
+            }
         }
         return state.toString();
     }

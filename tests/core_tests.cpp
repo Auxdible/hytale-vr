@@ -7,6 +7,7 @@
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
 #include "../src/core/vrmath.h"
+#include "../src/core/window_fit.h"
 
 #include <cmath>
 #include <cstdio>
@@ -92,6 +93,36 @@ void test_stick() {
               "light fix goes into both functions");
         check(!add_light_fix(shader), "light fix only once");
         std::string plain = "#version 410 core\nvoid main() {}\n";
+        std::string deferred =
+            "in vec3 fragFrustumRay;\nvoid main()\n{\n    vec3 positionFromCameraWS = fragFrustumRay * depth;\n}\n";
+        check(add_position_fix(deferred) &&
+                  deferred == "uniform vec3 hvrEyePosition;\nin vec3 fragFrustumRay;\nvoid main()\n{\n"
+                              "    vec3 positionFromCameraWS = fragFrustumRay * depth + hvrEyePosition;\n}\n",
+              "world position starts at the eye");
+        check(!add_position_fix(deferred), "position fix only once");
+        std::string view_space = "in vec3 fragFrustumRay;\nvec3 positionFromCameraVS = fragFrustumRay * depth;\n";
+        check(!add_position_fix(view_space), "view-space positions left alone");
+        std::string water = "mat4 InvViewMatrix;\nfragPositionVS = mat3(ViewMatrix) * positionWS.xyz;\n"
+                            "const vec3 vCameraPositionWS = vec3(0.0);\n";
+        check(add_water_fix(water) &&
+                  water == "mat4 InvViewMatrix;\nfragPositionVS = (ViewMatrix * vec4(positionWS.xyz, 1.0)).xyz;\n"
+                           "vec3 vCameraPositionWS = InvViewMatrix[3].xyz;\n",
+              "water seen from the eye");
+        check(!add_water_fix(water), "water fix only once");
+        std::string icon = "#define USE_SCENE_DATA_OVERRIDE 1\nmat4 InvViewMatrix;\n"
+                           "vec3 cameraToFragment = normalize(fragPositionWS);\n";
+        check(!add_water_fix(icon), "icon shaders have no scene matrices to use");
+        std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
+                             "sin(texCoords.y * uDistortionFrequency)\n";
+        check(add_ripple_fix(ripple) && ripple.find("(texCoords.x + hvrViewCenter.x)") != std::string::npos,
+              "underwater ripple follows straight ahead");
+        check(!add_ripple_fix(ripple), "ripple fix only once");
+        std::string occlusion = "( 1.0f - uProjectionMatrix[0][2])( 1.0f + uProjectionMatrix[1][2])";
+        check(add_occlusion_fix(occlusion) &&
+                  occlusion == "( 1.0f - uProjectionMatrix[2][0])( 1.0f - uProjectionMatrix[2][1])",
+              "contact shadows know the view is off center");
+        check(!add_occlusion_fix(occlusion), "occlusion fix only once");
+        check(!add_water_fix(plain) && !add_ripple_fix(plain) && !add_occlusion_fix(plain), "no water in other shaders");
         check(!add_light_fix(plain) && plain == "#version 410 core\nvoid main() {}\n", "other shaders untouched");
     }
     MoveKeys idle = stick_to_keys(0.05f, 0.1f, 0.18f);
@@ -124,6 +155,12 @@ void test_settings_round_trip() {
     Settings clamped = parse_settings("screen_distance = 99\nmenu_key = -4\n# comment\nnonsense\nunknown = 3\n");
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
+
+    check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
+    const Settings old_hands = parse_settings("hand_size = 0.8\n");
+    check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");
+    check(near(parse_settings(format_settings(old_hands)).arm_size, 0.4f), "but only once");
+    check(near(parse_settings("hand_scale = 0.6\nhand_size = 0.8\n").arm_size, 0.6f), "the new size wins over the old");
 }
 
 void test_stereo_math() {
@@ -254,6 +291,76 @@ void test_item_shape() {
         check(!m.grip_at_origin && near(m.grip, -20 + 0.15f * 40), "shovel is held near the handle's end");
     }
     {
+        // An axe: the head sticks out one side, the grip stays on the handle.
+        std::vector<Vec3> axe;
+        add_box(axe, {-1, -4, -1}, {1, 30, 1});
+        add_box(axe, {1, 22, -1}, {13, 30, 1});
+        const ItemMeasure m = measure_item(axe);
+        check(m.ok && near(m.center.x, 6) && near(m.handle_center.x, 0), "axe is held on its handle's line");
+        check(near(m.handle_center.y, m.center.y), "the handle's line keeps the height");
+    }
+    {
+        // Hytale's bows stand up y with the grip at +z and the string at -z.
+        std::vector<Vec3> bow;
+        add_box(bow, {-2, 45, 4}, {2, 57, 8});
+        add_box(bow, {-1, 57, -8}, {1, 102, 6});
+        add_box(bow, {-1, 0, -8}, {1, 45, 6});
+        const ItemMeasure m = measure_item(bow, ItemFacing::Bow);
+        check(m.ok && m.up.y > 0.5f && m.out.z > 0.5f, "a bow faces away from its string");
+    }
+    {
+        // Hytale's crossbow: limbs wider than the stock is long, the grip
+        // hanging down at the back. Its sides are alike, so only the model's
+        // own up tells which way up it goes.
+        std::vector<Vec3> crossbow;
+        add_box(crossbow, {-2, 0, -18}, {2, 12, -4});
+        add_box(crossbow, {-3, 6, -23}, {3, 14, 26});
+        add_box(crossbow, {-33, 10, 24}, {33, 16, 32});
+        const ItemMeasure m = measure_item(crossbow, ItemFacing::Crossbow);
+        check(m.ok && m.long_axis == 2 && m.up.z > 0.5f, "a crossbow points along its stock");
+        // Its grip's frame has y down when it's pointed ahead.
+        check(cross(m.up, m.out).y < -0.5f, "a crossbow is the right way up");
+        const ItemMeasure gun = measure_item(crossbow, ItemFacing::Gun);
+        check(gun.up.z > 0.5f && gun.out.y < -0.5f, "a gun's grip hangs down");
+    }
+    {
+        // A mod's crossbow lying along x is measured from its points.
+        std::vector<Vec3> odd;
+        add_box(odd, {-20, -1, -2}, {20, 1, 2});
+        add_box(odd, {16, -1, -3}, {20, 1, 3});
+        const ItemMeasure m = measure_item(odd, ItemFacing::Crossbow);
+        check(m.ok && m.long_axis == 0 && m.up.x > 0.5f, "an oddly modeled crossbow still points ahead");
+    }
+    {
+        // A shield: front at +x, its bar behind the middle.
+        std::vector<Vec3> shield;
+        add_box(shield, {2, 0, -20}, {10, 66, 20});
+        add_box(shield, {-4, 24, -2}, {2, 42, 2});
+        const ItemMeasure left = measure_item(shield, ItemFacing::ShieldLeft);
+        const ItemMeasure right = measure_item(shield, ItemFacing::ShieldRight);
+        check(left.up.y > 0.5f && near(left.grip, 0) && left.handle_center.x < left.center.x,
+              "a shield is held upright by the bar behind its middle");
+        // Its grip's frame has y to the left.
+        check(cross(left.up, left.out).x > 0.5f && cross(right.up, right.out).x < -0.5f,
+              "a shield's front faces out from either hand");
+    }
+    {
+        ReloadTouch touch;
+        check(!touch.step(0.05f), "a hand already at the reload spot doesn't reload");
+        check(!touch.step(0.3f) && !touch.step(0.1f) && touch.step(0.07f), "reaching the spot reloads");
+        check(!touch.step(0.05f) && !touch.step(0.12f) && !touch.step(0.05f), "once, until the hand leaves");
+        check(!touch.step(0.2f) && touch.step(0.05f), "and again after it left");
+        check(reload_spot(0.4f).y < 0 && reload_spot(0.4f).z > 0.1f, "the spot is over the stock, ahead of the grip");
+    }
+    {
+        float spot = 0;
+        check(off_hand_spot(0.3f, 0.6f, 1.0f, 0.05f, spot) && near(spot, 0.3f), "the marked place follows the hand");
+        check(off_hand_spot(0.9f, 0.6f, 0.4f, 0.05f, spot) && near(spot, 0.35f), "it stays on the item");
+        check(off_hand_spot(-0.3f, 0.6f, 1.0f, 0.05f, spot) && near(spot, 0.1f), "no handle below: it goes above");
+        check(off_hand_spot(-0.2f, 0.6f, 1.0f, 0.5f, spot) && near(spot, -0.2f), "a long handle has room below");
+        check(!off_hand_spot(0.1f, 0.6f, 0.12f, 0.05f, spot), "a short item has no room");
+    }
+    {
         std::vector<Vec3> dot{{0, 0, 0}, {0.5f, 0.5f, 0}};
         check(!measure_item(dot).ok, "a tiny item can't be measured");
     }
@@ -286,6 +393,72 @@ void test_ability4_binding() {
     }
 }
 
+void test_food_use() {
+    using namespace hvr;
+    const auto held = [](const char* text) { return parse_held(text); };
+    const float dt = 1.0f / 90;
+    // Runs frames with the crouch key following what the runtime would press.
+    struct Sim {
+        FoodUse food;
+        bool key = false;
+        FoodUse::Out run(const HeldState& h, float mouth, bool trigger, bool button, bool room, int frames, float dt) {
+            FoodUse::Out out;
+            for (int i = 0; i < frames; ++i) {
+                out = food.step(h, mouth, trigger, button, key, dt);
+                key = (button || room) && !out.stand;
+            }
+            return out;
+        }
+    };
+    {
+        Sim sim;
+        sim.run(held("food"), 0.6f, false, false, false, 30, dt);
+        check(sim.run(held("food"), 0.1f, false, false, false, 1, dt).eat, "standing, food at your mouth is eaten at once");
+        check(sim.run(held("food"), 0.19f, false, false, false, 1, dt).eat, "a small wobble keeps eating");
+        const FoodUse::Out away = sim.run(held("food"), 0.3f, false, false, false, 1, dt);
+        check(!away.eat && !away.stand && !away.at_mouth, "taken away, eating stops");
+    }
+    for (const bool button : {false, true}) {
+        Sim sim;
+        sim.run(held("food+crouching"), 0.6f, false, button, true, 30, dt);
+        check(sim.key, "crouched before eating");
+        FoodUse::Out out = sim.run(held("food+crouching"), 0.1f, false, button, true, 60, dt);
+        check(!sim.key && out.stand && !out.eat, "crouched, it stands up and waits for Hytale before using food");
+        out = sim.run(held("food"), 0.1f, false, button, true, 1, dt);
+        check(out.eat && !sim.key, "stood up, food at your mouth is eaten");
+        check(sim.run(held("food+crouching"), 0.1f, false, button, true, 1, dt).eat, "a bite isn't interrupted");
+        sim.run(held("food"), 0.6f, false, button, true, 1, dt);
+        check(sim.key, "crouched again after eating");
+    }
+    {
+        Sim sim;  // a plugin that doesn't say whether you're crouched
+        sim.run(held("food"), 0.6f, false, false, true, 30, dt);
+        check(!sim.run(held("food"), 0.1f, false, false, true, 5, dt).eat, "waits a moment after the crouch key");
+        check(sim.run(held("food"), 0.1f, false, false, true, 20, dt).eat, "then eats");
+    }
+    {
+        Sim sim;
+        sim.run(held("food+crouching"), 0.6f, false, false, true, 30, dt);
+        FoodUse::Out out = sim.run(held("food+crouching"), 0.6f, true, false, true, 5, dt);
+        check(out.stand && out.wait, "crouched in your room, the use trigger waits to eat");
+        out = sim.run(held("food"), 0.6f, true, false, true, 20, dt);
+        check(out.stand && !out.wait && !out.eat, "then goes through");
+        out = sim.run(held("food+crouching"), 0.6f, true, true, false, 5, dt);
+        check(!out.stand && !out.wait && sim.key, "with the crouch button the use trigger places food");
+    }
+    {
+        Sim sim;
+        sim.run(held("food+creative"), 0.6f, false, false, false, 30, dt);
+        FoodUse::Out out = sim.run(held("food+creative"), 0.1f, true, false, false, 30, dt);
+        check(out.at_mouth && !out.eat, "Creative never places food at your mouth");
+        out = sim.run(held("food+creative"), 0.6f, true, false, false, 30, dt);
+        check(!out.at_mouth && !out.wait && !out.stand, "Creative's use trigger still places");
+        out = sim.run(held("block"), 0.1f, true, false, true, 30, dt);
+        check(!out.at_mouth && !out.wait && !out.stand && !out.eat, "only food is eaten");
+        check(!sim.run(held("food"), -1, false, false, false, 30, dt).at_mouth, "an untracked hand isn't at your mouth");
+    }
+}
+
 void test_held_moves() {
     using namespace hvr;
     {
@@ -294,6 +467,8 @@ void test_held_moves() {
         const HeldState flags = parse_held("item+mounted+shield");
         check(flags.kind == "item" && flags.mounted && flags.shield && !flags.gliding, "held kind with flags");
         check(parse_held("glider+gliding").gliding, "gliding flag");
+        const HeldState crossbow = parse_held("crossbow+reload+empty");
+        check(crossbow.reload && crossbow.empty && !plain.reload && !plain.empty, "reload flags");
         check(parse_held("").kind == "item", "an empty kind is an item");
     }
     check(charges("spear") && charges("staff") && charges("throw") && charges("weapon"), "held moves charge");
@@ -358,7 +533,23 @@ void test_held_moves() {
     }
 }
 
+void test_window_fit() {
+    using namespace hvr;
+    const auto is = [](WindowSize s, int w, int h) { return s.width == w && s.height == h; };
+    check(is(fit_16_9(1920, 1080), 1920, 1080), "a full-screen window keeps its size");
+    check(is(fit_16_9(1280, 720), 1280, 720), "a 16:9 window keeps its size");
+    check(is(fit_16_9(1920, 1057), 1920, 1080), "a maximized window gets its title bar's height back");
+    check(is(fit_16_9(1000, 900), 1600, 900), "a squarish window is widened");
+    check(is(fit_16_9(3440, 1440), 3440, 1935), "an ultrawide window is made taller");
+    check(is(fit_16_9(0, 0), 0, 0), "a minimized window stays empty");
+    // The laser's spot, sent through the real cursor, comes back where it was.
+    const float y = 1000.0f, real = map_point(y, 1080, 1057);
+    check(real < 1057 && std::fabs(map_point(real, 1057, 1080) - y) < 0.01f, "a point survives the round trip");
+}
+
 int main() {
+    test_window_fit();
+    test_food_use();
     test_held_moves();
     test_ability4_binding();
     test_stereo_math();

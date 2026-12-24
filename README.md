@@ -22,9 +22,8 @@ shader mods do, and adds an in-game VR menu.
   raised, in its settings file for you (the original is kept as
   `%LOCALAPPDATA%\HytaleVR\hytale_settings_before_vr.json`, and
   `Uninstall.bat` puts it back).
-- **Sharpness.** By default Hytale draws as tall as each eye's image in the
-  headset (about 2.2x a 1080p window on a Quest 2), so the picture isn't
-  stretched up and down. Untick "Sharpness to match the headset" in the World
+- **Sharpness.** By default Hytale draws as many pixels as each eye's image in
+  the headset has, for a sharp picture that isn't wasteful. Untick "Sharpness to match the headset" in the World
   tab to set it with the slider instead.
 - **Hytale on a big screen in VR** for everything else (main menu, loading), in
   a dark room with a floor.
@@ -74,13 +73,15 @@ puts it back.
 | X | Inventory |
 | Y | VR menu |
 | Left grip | Crouch (or crouch for real) |
+| Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
+| Left grip + left trigger with food | Place it |
 | Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
 | Right grip + right stick left or right | Rotate the block you're placing |
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
-| Point a crossbow at the floor for a moment | Reload it (Ability 4) |
+| Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |

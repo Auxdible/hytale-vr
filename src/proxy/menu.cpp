@@ -251,7 +251,8 @@ void tab_world(Settings& s) {
     hint("if you're in a world and still see the big screen");
     changed |= ImGui::Checkbox("Walk when you move in your room", &s.room_walk);
     hint("Your character steps to where your head is, so leaning and walking around work.");
-    changed |= ImGui::Checkbox("Stop pop-in (turn off Hytale's occlusion culling)", &s.no_occlusion);
+    changed |= ImGui::Checkbox("Draw hidden terrain too (slow)", &s.no_occlusion);
+    hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
     ImGui::Spacing();
     ImGui::TextUnformatted("Turning");
@@ -292,7 +293,7 @@ void tab_world(Settings& s) {
     ImGui::Spacing();
     ImGui::TextUnformatted("Hands");
     changed |= ImGui::Checkbox("Your character's arms", &s.character_arms);
-    if (s.character_arms) changed |= slider("Hand size", &s.arm_size, 0.4f, 2.0f, "%.2fx");
+    if (s.character_arms) changed |= slider("Hand size", &s.arm_size, 0.2f, 2.0f, "%.2fx");
     changed |= ImGui::Checkbox("Line to what you'll interact with", &s.target_line);
     changed |= ImGui::Checkbox("Use and place where your hand points", &s.aim_actions_by_hand);
     hint("Hytale's camera turns to your hand's target for the moment you click.");
@@ -346,6 +347,7 @@ void tab_world(Settings& s) {
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
     changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);
+    changed |= ImGui::Checkbox("Touch a crossbow's yellow spot to reload", &s.crossbow_touch_reload);
     changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.0f, 8.0f, "%.1fx");
     hint("Raise a spyglass to your eye to look through it.");
     if (changed) app::settings_changed();

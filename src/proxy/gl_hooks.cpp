@@ -31,6 +31,10 @@ HVR_REAL(glLinkProgram, void, (GLuint))
 HVR_REAL(glObjectLabel, void, (GLenum, GLuint, GLsizei, const GLchar*))
 HVR_REAL(glUseProgram, void, (GLuint))
 HVR_REAL(glBindFramebuffer, void, (GLenum, GLuint))
+HVR_REAL(glBindVertexArray, void, (GLuint))
+HVR_REAL(glInvalidateFramebuffer, void, (GLenum, GLsizei, const GLenum*))
+HVR_REAL(glCheckFramebufferStatus, GLenum, (GLenum))
+HVR_REAL(glBeginTransformFeedback, void, (GLenum))
 HVR_REAL(glBindBufferBase, void, (GLenum, GLuint, GLuint))
 HVR_REAL(glBindBufferRange, void, (GLenum, GLuint, GLuint, GLintptr, GLsizeiptr))
 HVR_REAL(glBufferSubData, void, (GLenum, GLintptr, GLsizeiptr, const void*))
@@ -83,6 +87,9 @@ HVR_REAL(glDeleteFramebuffers, void, (GLsizei, const GLuint*))
 HVR_REAL(glGenerateMipmap, void, (GLenum))
 HVR_REAL(glClearBufferiv, void, (GLenum, GLint, const GLint*))
 HVR_REAL(glClearBufferuiv, void, (GLenum, GLint, const GLuint*))
+HVR_REAL(glClearTexImage, void, (GLuint, GLint, GLenum, GLenum, const void*))
+HVR_REAL(glClearTexSubImage, void,
+         (GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void*))
 HVR_REAL(glBlendFuncSeparate, void, (GLenum, GLenum, GLenum, GLenum))
 HVR_REAL(glBlendFuncSeparatei, void, (GLuint, GLenum, GLenum, GLenum, GLenum))
 HVR_REAL(glBlendFunci, void, (GLuint, GLenum, GLenum))
@@ -110,11 +117,14 @@ std::atomic<int> g_game_interval{1};
 std::atomic<bool> g_force_vsync_off{false};
 
 #define WATCHING (!internal_call())
+// Before Hytale does anything but a doubled draw with what's bound.
+#define SETTLE \
+    if (WATCHING) stereo::settle()
 
 void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* strings, const GLint* lengths) {
     if (WATCHING) census::on_shader_source(shader, count, strings, lengths);
     if (WATCHING && strings && count > 0) {
-        // Lit shaders get their light lookups fixed for the eyes (off until stereo turns it on).
+        // Shaders that light the world get their lookups fixed for the eyes (off until stereo turns it on).
         std::string source;
         for (GLsizei i = 0; i < count; ++i) {
             if (!strings[i]) continue;
@@ -124,9 +134,13 @@ void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* co
                 source.append(strings[i]);
         }
         stereo::on_shader_source(shader, source);
-        if (add_light_fix(source)) {
-            static std::atomic<int> logged{0};
-            if (logged++ == 0) logf("Stereo: fixing clustered lights in Hytale's lit shaders");
+        const bool lights = add_light_fix(source), position = add_position_fix(source);
+        const bool water = add_water_fix(source), ripple = add_ripple_fix(source), occlusion = add_occlusion_fix(source);
+        if (lights || position || water || ripple || occlusion) {
+            static std::atomic<int> logged_lights{0}, logged_position{0}, logged_water{0};
+            if (lights && logged_lights++ == 0) logf("Stereo: fixing clustered lights in Hytale's lit shaders");
+            if (position && logged_position++ == 0) logf("Stereo: fixing where Hytale's shadows and fog are looked up");
+            if (water && logged_water++ == 0) logf("Stereo: fixing where Hytale's water is seen from");
             const GLchar* text = source.c_str();
             real_glShaderSource(shader, 1, &text, nullptr);
             return;
@@ -157,6 +171,22 @@ void APIENTRY hook_glBindFramebuffer(GLenum target, GLuint framebuffer) {
     real_glBindFramebuffer(target, framebuffer);
     if (WATCHING) stereo::on_bind_framebuffer(target, framebuffer);
 }
+void APIENTRY hook_glBindVertexArray(GLuint array) {
+    real_glBindVertexArray(array);
+    if (WATCHING) stereo::on_bind_vertex_array(array);
+}
+void APIENTRY hook_glInvalidateFramebuffer(GLenum target, GLsizei count, const GLenum* attachments) {
+    SETTLE;
+    real_glInvalidateFramebuffer(target, count, attachments);
+}
+GLenum APIENTRY hook_glCheckFramebufferStatus(GLenum target) {
+    SETTLE;
+    return real_glCheckFramebufferStatus(target);
+}
+void APIENTRY hook_glBeginTransformFeedback(GLenum mode) {
+    SETTLE;
+    real_glBeginTransformFeedback(mode);
+}
 void APIENTRY hook_glBindBufferBase(GLenum target, GLuint index, GLuint buffer) {
     if (WATCHING) census::on_bind_buffer_range(target, index, buffer, 0, -1);
     real_glBindBufferBase(target, index, buffer);
@@ -174,20 +204,24 @@ void APIENTRY hook_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr si
 }
 void APIENTRY hook_glBlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1,
                                      GLint dy1, GLbitfield mask, GLenum filter) {
+    SETTLE;
     if (WATCHING) census::on_blit(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask);
     real_glBlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
     if (WATCHING) stereo::after_blit(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter);
 }
 void APIENTRY hook_glDispatchCompute(GLuint x, GLuint y, GLuint z) {
+    SETTLE;
     if (WATCHING) census::on_dispatch(x, y, z);
     real_glDispatchCompute(x, y, z);
 }
 void APIENTRY hook_glClearBufferfv(GLenum buffer, GLint drawbuffer, const GLfloat* value) {
+    SETTLE;
     if (WATCHING) census::on_clear_buffer(buffer, drawbuffer);
     real_glClearBufferfv(buffer, drawbuffer, value);
     if (WATCHING) stereo::after_clear_buffer(buffer, drawbuffer, value, 0);
 }
 void APIENTRY hook_glClearBufferfi(GLenum buffer, GLint drawbuffer, GLfloat depth, GLint stencil) {
+    SETTLE;
     if (WATCHING) census::on_clear_buffer(buffer, drawbuffer);
     real_glClearBufferfi(buffer, drawbuffer, depth, stencil);
     if (WATCHING) stereo::after_clear_buffer_fi(buffer, drawbuffer, depth, stencil);
@@ -387,56 +421,62 @@ void APIENTRY hook_glProgramUniform3fv(GLuint program, GLint location, GLsizei c
     if (WATCHING && stereo::wanted()) stereo::on_uniform(program, location, count, value, 3);
 }
 void APIENTRY hook_glDrawBuffers(GLsizei count, const GLenum* buffers) {
+    SETTLE;
     real_glDrawBuffers(count, buffers);
     if (WATCHING) stereo::on_draw_buffers(count, buffers);
 }
 void APIENTRY hook_glDeleteFramebuffers(GLsizei count, const GLuint* framebuffers) {
+    SETTLE;
     if (WATCHING) stereo::on_delete_framebuffers(count, framebuffers);
     real_glDeleteFramebuffers(count, framebuffers);
 }
 void APIENTRY hook_glFramebufferTexture(GLenum a, GLenum b, GLuint c, GLint d) {
+    SETTLE;
     real_glFramebufferTexture(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, c);
 }
 void APIENTRY hook_glFramebufferTexture2D(GLenum a, GLenum b, GLenum c, GLuint d, GLint e) {
+    SETTLE;
     real_glFramebufferTexture2D(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, d);
 }
 void APIENTRY hook_glFramebufferTextureLayer(GLenum a, GLenum b, GLuint c, GLint d, GLint e) {
+    SETTLE;
     real_glFramebufferTextureLayer(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, 0);
 }
 void APIENTRY hook_glFramebufferRenderbuffer(GLenum a, GLenum b, GLenum c, GLuint d) {
+    SETTLE;
     real_glFramebufferRenderbuffer(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, 0);
 }
 void APIENTRY hook_glNamedFramebufferTexture(GLuint a, GLenum b, GLuint c, GLint d) {
     real_glNamedFramebufferTexture(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach(a, b, c);
 }
 void APIENTRY hook_glNamedFramebufferTextureLayer(GLuint a, GLenum b, GLuint c, GLint d, GLint e) {
     real_glNamedFramebufferTextureLayer(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach(a, b, 0);
 }
 void APIENTRY hook_glNamedFramebufferRenderbuffer(GLuint a, GLenum b, GLenum c, GLuint d) {
     real_glNamedFramebufferRenderbuffer(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach(a, b, 0);
 }
 void APIENTRY hook_glTexStorage2D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
     real_glTexStorage2D(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTexStorage3D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e, GLsizei f) {
     real_glTexStorage3D(a, b, c, d, e, f);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTextureStorage2D(GLuint a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
     real_glTextureStorage2D(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_texture_change(a);
 }
 void APIENTRY hook_glTexImage3D(GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLsizei f, GLint g, GLenum h, GLenum i, const void* j) {
     real_glTexImage3D(a, b, c, d, e, f, g, h, i, j);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glRenderbufferStorage(GLenum a, GLenum b, GLsizei c, GLsizei d) {
     real_glRenderbufferStorage(a, b, c, d);
@@ -476,14 +516,25 @@ void APIENTRY hook_glGenerateMipmap(GLenum target) {
     if (WATCHING) stereo::after_generate_mipmap(target);
 }
 void APIENTRY hook_glClearBufferiv(GLenum buffer, GLint drawbuffer, const GLint* value) {
+    SETTLE;
     if (WATCHING) census::on_clear_buffer(buffer, drawbuffer);
     real_glClearBufferiv(buffer, drawbuffer, value);
     if (WATCHING) stereo::after_clear_buffer(buffer, drawbuffer, value, 1);
 }
 void APIENTRY hook_glClearBufferuiv(GLenum buffer, GLint drawbuffer, const GLuint* value) {
+    SETTLE;
     if (WATCHING) census::on_clear_buffer(buffer, drawbuffer);
     real_glClearBufferuiv(buffer, drawbuffer, value);
     if (WATCHING) stereo::after_clear_buffer(buffer, drawbuffer, value, 2);
+}
+void APIENTRY hook_glClearTexImage(GLuint texture, GLint level, GLenum format, GLenum type, const void* data) {
+    real_glClearTexImage(texture, level, format, type, data);
+    if (WATCHING) stereo::after_clear_texture(texture, level, format, type, data);
+}
+void APIENTRY hook_glClearTexSubImage(GLuint texture, GLint level, GLint x, GLint y, GLint z, GLsizei width,
+                                      GLsizei height, GLsizei depth, GLenum format, GLenum type, const void* data) {
+    real_glClearTexSubImage(texture, level, x, y, z, width, height, depth, format, type, data);
+    if (WATCHING) stereo::after_clear_texture_part(texture, level, x, y, z, width, height, depth, format, type, data);
 }
 
 BOOL WINAPI hook_wglSwapIntervalEXT(int interval) {
@@ -506,6 +557,10 @@ const Hook kHooks[] = {
     HVR_HOOK(glObjectLabel),
     HVR_HOOK(glUseProgram),
     HVR_HOOK(glBindFramebuffer),
+    HVR_HOOK(glBindVertexArray),
+    HVR_HOOK(glInvalidateFramebuffer),
+    HVR_HOOK(glCheckFramebufferStatus),
+    HVR_HOOK(glBeginTransformFeedback),
     HVR_HOOK(glBindBufferBase),
     HVR_HOOK(glBindBufferRange),
     HVR_HOOK(glBufferSubData),
@@ -575,6 +630,8 @@ const Hook kHooks[] = {
     HVR_HOOK(glNamedRenderbufferStorage),
     HVR_HOOK(glClearBufferiv),
     HVR_HOOK(glClearBufferuiv),
+    HVR_HOOK(glClearTexImage),
+    HVR_HOOK(glClearTexSubImage),
     HVR_HOOK(wglSwapIntervalEXT),
 };
 

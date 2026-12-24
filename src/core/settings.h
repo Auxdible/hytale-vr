@@ -21,13 +21,13 @@ struct Settings {
     // World view: Hytale's own 3D, drawn once per eye
     bool world_view = true;
     bool room_walk = false;         // walking in your room walks your character
-    bool no_occlusion = true;       // turn off Hytale's occlusion culling in 3D (stops pop-in)
+    bool no_occlusion = false;      // turn off Hytale's occlusion culling in 3D (stops pop-in, but draws far more)
     float hud_distance = 1.6f;      // meters
     float hud_width = 1.9f;         // meters
     float world_scale = 1.0f;       // Hytale blocks per meter of head movement
     float render_scale = 1.0f;      // Hytale draws at this many times the window's size while in VR (1 = off)
-    // Instead, as many times as makes it as tall as each eye's image in the
-    // headset, so the picture isn't stretched up and down (and blurry).
+    // Instead, as many times as gives it as many pixels as each eye's image in
+    // the headset, so the picture is sharp without drawing more than it shows.
     bool sharpness_auto = true;
     int turn_mode = 0;              // 0 snap, 1 smooth
     float snap_degrees = 30.0f;
@@ -61,7 +61,7 @@ struct Settings {
     bool character_arms = true;     // your character's forearms and hands from Hytale's files, not blocky hands
     bool aim_actions_by_hand = true;  // placing, using and shooting go where your hand points (needs the plugin for its target)
     bool target_line = true;        // a line from your hand to what you'll interact with (needs the plugin)
-    float arm_size = 0.8f;          // of your character's size in the world
+    float arm_size = 0.4f;          // of your character's size in the world
     bool hotbar_on_hand = true;     // the hotbar floats over the left controller
     float hotbar_width = 0.22f;     // meters
     float hotbar_left = 0.31f;      // where the hotbar is in Hytale's HUD, as fractions of the window
@@ -109,6 +109,8 @@ struct Settings {
     // Pointing a crossbow at the floor for a moment reloads it (Ability 4),
     // the way a real one is cocked with its front on the ground.
     bool crossbow_floor_reload = true;
+    // So does your other hand on the yellow spot over its stock.
+    bool crossbow_touch_reload = true;
     // A spyglass raised to your eye zooms by this much (1 = off), as Hytale's zoom does.
     float spyglass_zoom = 4.0f;
 

@@ -37,6 +37,13 @@ struct SceneView {
     bool character_arms = true;
     float arm_scale = 1.0f / 32.0f;
     float light = 1.0f;  // how lit the hands are: 1 in daylight, lower at night and in caves
+    // Where your other hand can take hold of the item: a yellow sleeve around
+    // its handle (standing space, a unit cube scaled to size). 0 hides it.
+    float grip_area = 0;  // 0..1: how strongly it shows
+    Mat4 grip_area_model;
+    // Where your other hand goes to reload a crossbow, marked the same way.
+    float reload_area = 0;
+    Mat4 reload_area_model;
     // A line from the item hand to what Hytale will interact with.
     bool target = false;
     int target_hand = 1;
@@ -97,6 +104,7 @@ private:
     int arm_first_[2] = {}, arm_count_[2] = {};
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
+    int light_age_ = 0;  // frames since it was copied
     int width_ = 0, height_ = 0;
     Vec3 eye_;
 };

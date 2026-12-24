@@ -8,6 +8,9 @@ namespace hvr::input {
 // buttons and scrolling go straight into Hytale's SDL (mouse_move doesn't).
 void set_target(void* hwnd);
 bool target_focused();
+// True when the Windows cursor can click this spot (0..1 across and down the
+// window): the window has focus and is what's showing there.
+bool cursor_reaches(float u, float v);
 
 void key(int sdl_scancode, bool down);
 void mouse_button(int button, bool down);  // 1 left, 2 middle, 3 right
