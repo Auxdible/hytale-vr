@@ -23,6 +23,26 @@ inline MoveKeys stick_to_keys(float x, float y, float deadzone) {
     return keys;
 }
 
+// Decides when the stick is pushed lightly enough to walk slowly. The movement
+// keys only know full speed, so this holds Hytale's Walk key.
+struct SoftWalk {
+    // How far past the deadzone the stick is, 0..1. Two marks, so a thumb
+    // resting near one doesn't flicker between walking and running. With the
+    // default deadzone they are about 0.6 and 0.7 of the whole push.
+    static constexpr float kWalkBelow = 0.5f, kRunAbove = 0.62f;
+
+    bool walking = false;
+
+    // push is how far the stick is from its center; allowed is false whenever
+    // something else sets your speed (sprinting, crouching, riding, gliding).
+    bool step(float push, float deadzone, bool allowed) {
+        const float travel = (push - deadzone) / (1 - deadzone);
+        if (!allowed || travel < 0 || travel > kRunAbove) walking = false;
+        else if (travel < kWalkBelow) walking = true;
+        return walking;
+    }
+};
+
 // Re-expresses a stick push (x right, y forward) meant relative to one facing
 // relative to another facing, where turn is how far the first facing is to
 // the left of the second (yaw angles grow to the left).

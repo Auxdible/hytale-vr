@@ -299,6 +299,9 @@ void tab_world(Settings& s) {
     changed |= ImGui::RadioButton("your other hand points", &s.move_with, 1);
     changed |= ImGui::Checkbox("Toggle sprint", &s.toggle_sprint);
     hint("Click the left stick to sprint; you keep sprinting until you stop moving or click again.");
+    changed |= ImGui::Checkbox("Light push walks slowly", &s.walk_softly);
+    hint("Push the left stick only partway to walk. Uses Hytale's Walk key (Left Alt), with Walk Behavior "
+         "on Hold in Hytale's controls, as it is by default.");
     changed |= ImGui::Checkbox("Seated", &s.seated);
     hint("For playing sitting down: you see from your character's eyes, and leaning doesn't crouch or walk.");
     if (!s.seated) {
@@ -405,7 +408,7 @@ void tab_controls(Settings& s) {
         {"Laser + trigger", "Click what you point at"},
         {"Right trigger", "Attack / break (left click)"},
         {"Left trigger", "Use / place (right click)"},
-        {"Left stick", "Move, click to sprint"},
+        {"Left stick", "Move (a light push walks slowly), click to sprint"},
         {"Right stick", "Turn (in the world), look, or scroll in menus"},
         {"A", "Jump"},
         {"B", "Back (Esc)"},

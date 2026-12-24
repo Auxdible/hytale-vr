@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A light push of the left stick walks slowly; push it further to run. It holds
+  Hytale's Walk key (Left Alt; `key_walk` in settings.ini if you moved it) and
+  needs Walk Behavior on Hold in Hytale's controls, the default. "Light push
+  walks slowly" (World tab, on) turns it off.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette and steady view in one tap.
 - The comfort vignette also darkens the edges when you fall, glide or get

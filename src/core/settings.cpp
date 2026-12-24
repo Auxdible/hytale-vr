@@ -48,6 +48,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("steady_view", s.steady_view);
     visit("tune_hytale", s.tune_hytale);
     visit("toggle_sprint", s.toggle_sprint);
+    visit("walk_softly", s.walk_softly);
     visit("move_with", s.move_with);
     visit("seated", s.seated);
     visit("real_crouch", s.real_crouch);
@@ -67,6 +68,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_jump", s.key_jump);
     visit("key_sprint", s.key_sprint);
     visit("key_crouch", s.key_crouch);
+    visit("key_walk", s.key_walk);
     visit("key_inventory", s.key_inventory);
     visit("key_interact", s.key_interact);
     visit("key_forward", s.key_forward);
@@ -157,6 +159,7 @@ void clamp(Settings& s) {
     s.key_jump = clamp_key(s.key_jump, defaults.key_jump);
     s.key_sprint = clamp_key(s.key_sprint, defaults.key_sprint);
     s.key_crouch = clamp_key(s.key_crouch, defaults.key_crouch);
+    s.key_walk = s.key_walk == 0 ? 0 : clamp_key(s.key_walk, defaults.key_walk);
     s.key_inventory = clamp_key(s.key_inventory, defaults.key_inventory);
     s.key_interact = clamp_key(s.key_interact, defaults.key_interact);
     s.key_forward = clamp_key(s.key_forward, defaults.key_forward);

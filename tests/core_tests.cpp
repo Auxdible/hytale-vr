@@ -135,6 +135,17 @@ void test_stick() {
     check(stick_curve(0.1f, 0.18f) == 0.0f && near(stick_curve(1.0f, 0.18f), 1.0f), "stick curve ends");
     check(stick_curve(-1.0f, 0.18f) < 0, "stick curve keeps sign");
 
+    SoftWalk walk;
+    check(!walk.step(0.1f, 0.18f, true), "a centered stick doesn't walk");
+    check(walk.step(0.4f, 0.18f, true), "a light push walks");
+    check(walk.step(0.65f, 0.18f, true), "still walks between the marks");
+    check(!walk.step(0.75f, 0.18f, true), "a firm push runs");
+    check(!walk.step(0.65f, 0.18f, true), "still runs between the marks");
+    check(walk.step(0.5f, 0.18f, true), "easing off walks again");
+    check(!walk.step(0.4f, 0.18f, false), "sprinting and the like stop the walk");
+    check(walk.step(0.4f, 0.18f, true) && !walk.step(0.0f, 0.18f, true), "centering lets go");
+    check(walk.step(0.7f, 0.6f, true) && !walk.step(1.0f, 0.6f, true), "a big deadzone leaves room for both");
+
     MotionAccumulator motion;
     int x = 0, y = 0, total = 0;
     for (int i = 0; i < 10; ++i) {
@@ -156,6 +167,10 @@ void test_settings_round_trip() {
     Settings clamped = parse_settings("screen_distance = 99\nmenu_key = -4\n# comment\nnonsense\nunknown = 3\n");
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
+
+    check(parse_settings("").key_walk == scancode::LAlt && parse_settings("key_walk = 0\n").key_walk == 0,
+          "the walk key can be none");
+    check(parse_settings("key_walk = 999\n").key_walk == scancode::LAlt, "a bad walk key falls back");
 
     check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
     const Settings old_hands = parse_settings("hand_size = 0.8\n");
