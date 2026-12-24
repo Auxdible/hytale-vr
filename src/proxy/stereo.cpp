@@ -2055,8 +2055,8 @@ ItemShape learn_item_shape(GLsizei count, const DrawElements& elements) {
     shape.id = static_cast<int>(points.size() % 100000) * 1000 + static_cast<int>(std::lround(length)) % 1000;
     if (shape.id == 0) shape.id = 1;
     Vec3 u = measure.up, v = measure.out;
-    // A bow's parts crowd on its belly, so that side faces away and the string comes to you.
-    if (held == Held::Bow) v = Vec3{} - v;
+    // A bow's string comes to you, whichever hand it's in.
+    if (held == Held::Bow && !bow_facing(parts, u, v)) v = Vec3{} - v;
     // Turned around from the menu, for the odd item the guesses above get wrong.
     const auto fix = g_item_fixes.find(shape.id);
     const int how = fix != g_item_fixes.end() ? fix->second : 0;

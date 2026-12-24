@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bows face the right way again, with the string toward you. Measuring items
+  by their model had made some of them turn around.
 - Water no longer shows through blocks in the right eye. Hytale keeps a list,
   per pixel, of the water, glass and particles drawn there and empties it every
   frame; the right eye's list was never emptied, so old water stayed in view.

@@ -279,6 +279,17 @@ void test_item_shape() {
         check(near(m.handle_center.y, m.center.y), "the handle's line keeps the height");
     }
     {
+        // A bow standing up y with its string at -x: most pivots (the limbs'
+        // tips and the string) sit near the string, one at the grip.
+        const std::vector<Vec3> pivots{{6, 0.5f, 0}, {0, 20, 0}, {0, -19, 0}, {-1, 10, 0}, {-1, -10, 0}};
+        Vec3 up, out;
+        check(bow_facing(pivots, up, out) && out.x > 0.5f && up.y > 0.5f, "a bow faces away from its string");
+        std::vector<Vec3> turned;
+        for (const Vec3& p : pivots) turned.push_back({-p.x, p.y, p.z});
+        check(bow_facing(turned, up, out) && out.x < -0.5f, "also when its model faces the other way");
+        check(!bow_facing({{0, 0, 0}, {0, 1, 0}}, up, out), "a bow in one piece can't be told");
+    }
+    {
         float spot = 0;
         check(off_hand_spot(0.3f, 0.6f, 1.0f, 0.05f, spot) && near(spot, 0.3f), "the marked place follows the hand");
         check(off_hand_spot(0.9f, 0.6f, 0.4f, 0.05f, spot) && near(spot, 0.35f), "it stays on the item");
