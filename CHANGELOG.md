@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Drawing takes less of your processor's time, which is what held the frame rate
+  back in busy places. Hytale's draws went to one eye and the other in turns,
+  and switching eyes is slow; runs of them now go to one eye and then all
+  together to the other. The picture is the same. "Faster drawing" in the VR
+  menu turns it off, and the log says how many draws ran together.
 - You no longer see into a block when you lean past its edge. Hytale drops the
   faces that point away from its own camera; the faces are now picked by where
   each eye is.

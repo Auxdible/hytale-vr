@@ -254,6 +254,9 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Draw hidden terrain too (slow)", &s.no_occlusion);
     hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
+    changed |= ImGui::Checkbox("Faster drawing", &s.batch_draws);
+    hint("Draws many things for one eye, then for the other, instead of switching for each one. Turn off if "
+         "something looks different in one eye.");
     ImGui::Spacing();
     ImGui::TextUnformatted("Turning");
     ImGui::SameLine(150 * g_scale);

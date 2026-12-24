@@ -12,6 +12,7 @@
 
 #include <string>
 
+#include "../core/draw_batch.h"
 #include "../core/vrmath.h"
 #include "gl_api.h"
 
@@ -25,6 +26,7 @@ struct EyeSetup {
     Mat4 head;                   // headset pose in Hytale's axes, relative to where the camera sits
     float world_scale = 1;       // world units per meter
     bool no_occlusion = false;   // skip Hytale's occluder pass, so terrain behind other terrain is drawn too
+    bool batch_draws = true;     // draw runs of things for one eye, then the other (see start_run)
     // Where the head's neutral spot sits, horizontally, in world units. When
     // world_locked it's a fixed world position (x, z), so the view stays put
     // while the character catches up; otherwise it's an offset from the camera.
@@ -173,6 +175,26 @@ bool skip_draw(GLenum mode);
 void restore_culling();
 void draw_second();
 void draw_finish();
+
+// Runs of draws (core/draw_batch.h). Instead of drawing for the second eye right
+// away, start_run (after draw_begin and the first draw) puts it off, and
+// run_draw adds the draws that follow; both return false when the draw can't
+// wait. end_run then draws them all for the second eye. It has to come before
+// Hytale changes or asks for anything but the few things followed below; every
+// GL function it gets from us does that first (see guard in gl_hooks.h).
+extern volatile int32_t run_open;
+void close_run();
+inline void end_run() {
+    if (run_open) close_run();
+}
+bool start_run(GLenum mode, const BatchedDraw& draw);
+bool run_draw(GLenum mode, const BatchedDraw& draw);
+// Call before the real function.
+void before_uniform(GLint location, GLsizei count, UniformKind kind, const void* value);
+void before_bind_vertex_array(GLuint array);
+void before_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size);
+// A uniform may have been set in a way before_uniform didn't see, in the program in use or in any.
+void forget_uniforms(bool any_program);
 
 // Clears and blits on stereo targets are repeated on their twins.
 void after_clear(GLbitfield mask);

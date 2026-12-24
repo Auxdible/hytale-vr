@@ -1,5 +1,7 @@
 // Tests for the platform-free parts of the VR runtime.
+#include "../src/core/call_guard.h"
 #include "../src/core/controls.h"
+#include "../src/core/draw_batch.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/item_shape.h"
@@ -11,7 +13,20 @@
 
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <random>
+#include <string>
 #include <vector>
+
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+#define TEST_CALL_GUARD
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#endif
 
 namespace {
 
@@ -560,7 +575,139 @@ void test_window_fit() {
     check(real < 1057 && std::fabs(map_point(real, 1057, 1080) - y) < 0.01f, "a point survives the round trip");
 }
 
+// Random draws and state changes: drawn again after the fact, every draw has to
+// see exactly what it saw the first time, and leave things as they were.
+namespace batch_test {
+struct State {
+    uint32_t vertex_array = 0;
+    hvr::UniformRange ranges[4];
+    std::map<int, std::vector<uint32_t>> uniforms;
+    std::string text(int draw) const {
+        std::string s = std::to_string(draw) + " " + std::to_string(vertex_array);
+        for (const auto& r : ranges) s += "," + std::to_string(r.buffer) + ":" + std::to_string(r.offset);
+        for (const auto& [location, value] : uniforms) {
+            s += ";" + std::to_string(location) + "=";
+            for (uint32_t v : value) s += std::to_string(v) + "/";
+        }
+        return s;
+    }
+} state;
+std::vector<std::string>* drawn = nullptr;
+struct Gl {
+    void vertex_array(uint32_t name) { state.vertex_array = name; }
+    void range(int index, const hvr::UniformRange& range) { state.ranges[index] = range; }
+    void uniform(int location, hvr::UniformKind kind, const uint32_t* value) {
+        state.uniforms[location].assign(value, value + hvr::uniform_values(kind));
+    }
+};
+}  // namespace batch_test
+
+void test_draw_batch() {
+    using namespace hvr;
+    using namespace batch_test;
+    std::mt19937 random(1);
+    const auto pick = [&](uint32_t n) { return static_cast<uint32_t>(random() % n); };
+    DrawBatch batch;
+    std::vector<std::string> first, second;
+    bool restored = true, taken = true;
+    int runs = 0, draws = 0;
+    const auto end = [&] {
+        if (!batch.open()) return;
+        const std::string before = state.text(0);
+        drawn = &second;
+        batch.replay(Gl{});
+        restored &= state.text(0) == before;
+        ++runs;
+    };
+    BatchedDraw draw;
+    draw.draw = [](const BatchedDraw& d) { drawn->push_back(state.text(d.count)); };
+    for (int i = 0; i < 40000; ++i) {
+        const uint32_t what = pick(100);
+        if (what < 40) {
+            if (batch.full()) end();
+            draw.count = i;
+            drawn = &first;
+            draw.draw(draw);
+            if (!batch.open()) batch.begin();
+            batch.add(draw);
+            ++draws;
+        } else if (what < 55) {
+            const uint32_t now = pick(5);
+            if (batch.open()) batch.vertex_array(state.vertex_array, now);
+            state.vertex_array = now;
+        } else if (what < 65) {
+            const int index = static_cast<int>(pick(4));
+            const UniformRange now{pick(4), static_cast<int64_t>(pick(4)) * 256, 256};
+            if (batch.open()) batch.range(index, state.ranges[index], now);
+            state.ranges[index] = now;
+        } else if (what < 98) {
+            const int location = static_cast<int>(pick(6));
+            const UniformKind kind = location < 2 ? UniformKind::Matrix4 : UniformKind::F2;
+            uint32_t value[16];
+            for (uint32_t& v : value) v = pick(3);
+            if (!batch.uniform(1, location, kind, value)) {
+                end();
+                taken &= batch.uniform(1, location, kind, value);
+            }
+            Gl{}.uniform(location, kind, value);
+        } else {
+            // Something the batch doesn't follow.
+            end();
+            batch.forget_uniforms(1);
+            state.uniforms[static_cast<int>(pick(6))] = {99};
+        }
+    }
+    end();
+    check(first == second, "a run of draws sees the same state the second time");
+    check(restored, "a run leaves everything where Hytale had it");
+    check(taken, "a uniform is taken once the run has ended");
+    check(runs > 0 && draws > runs * 4, "draws are put together");
+}
+
+#ifdef TEST_CALL_GUARD
+volatile int32_t g_guard_flag = 0;
+int g_noticed = 0;
+uint32_t g_notice_id = 0;
+__declspec(noinline) void guard_notice(uint32_t id) {
+    ++g_noticed;
+    g_notice_id = id;
+    volatile double busy = std::sqrt(static_cast<double>(id) + 0.5);  // uses the registers arguments come in
+    (void)busy;
+}
+__declspec(noinline) double guard_target(int a, double b, long long c, float d, int e, double f, const void* g) {
+    return a + b * 10 + static_cast<double>(c) * 100 + d * 1000 + e * 1e4 + f * 1e5 +
+           static_cast<double>(reinterpret_cast<intptr_t>(g)) * 1e6;
+}
+
+void test_call_guard() {
+    using namespace hvr;
+    auto* code = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto* notice = reinterpret_cast<const void*>(&guard_notice);
+    const auto* target = reinterpret_cast<const void*>(&guard_target);
+    const size_t a = write_call_guard(code, &g_guard_flag, notice, 42, target);
+    const size_t b = write_call_guard(code + kGuardBytes, nullptr, notice, 43, target);
+    check(a <= kGuardBytes && b <= kGuardBytes, "a guard fits its slot");
+    DWORD old = 0;
+    VirtualProtect(code, 4096, PAGE_EXECUTE_READ, &old);
+    const auto guarded = reinterpret_cast<decltype(&guard_target)>(code);
+    const auto always = reinterpret_cast<decltype(&guard_target)>(code + kGuardBytes);
+    const auto* pointer = reinterpret_cast<const void*>(static_cast<intptr_t>(7));
+    const double want = guard_target(1, 2, 3, 4, 5, 6, pointer);
+    check(guarded(1, 2, 3, 4, 5, 6, pointer) == want && g_noticed == 0, "a guard stays out of the way");
+    g_guard_flag = 1;
+    check(guarded(1, 2, 3, 4, 5, 6, pointer) == want && g_noticed == 1 && g_notice_id == 42,
+          "a guard gives notice and passes every argument on");
+    g_guard_flag = 0;
+    check(always(1, 2, 3, 4, 5, 6, pointer) == want && g_noticed == 2 && g_notice_id == 43,
+          "a guard without a flag always gives notice");
+}
+#endif
+
 int main() {
+    test_draw_batch();
+#ifdef TEST_CALL_GUARD
+    test_call_guard();
+#endif
     test_window_fit();
     test_food_use();
     test_held_moves();
