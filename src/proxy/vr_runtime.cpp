@@ -257,6 +257,10 @@ uint64_t g_aim_at = 0, g_aim_asked = 0;
 std::string g_held_kind = "none";
 // What your character is doing, from the plugin along with the held kind.
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
+bool g_hytale_crouched = false, g_creative = false;
+FoodUse g_food;
+bool g_stand_to_eat = false;  // Hytale places food instead of eating it while crouched
+bool g_crouch_key = false;    // the crouch key is held
 float g_scope = 0;  // 0..1: how far a spyglass is up to your eye (eased)
 float g_zoom = 1;   // how far that zooms the view now (1 = not at all)
 // From the plugin: where Hytale's camera should look (its own axes) to hit
@@ -346,6 +350,8 @@ void poll_plugin() {
             g_mounted = state.mounted;
             g_gliding = state.gliding;
             g_shield_ready = state.shield;
+            g_hytale_crouched = state.crouching;
+            g_creative = state.creative;
             g_aim_at = GetTickCount64();
             if (!g_aim_asked_along.empty()) {
                 g_aim_answer_along = g_aim_asked_along.front();
@@ -360,7 +366,7 @@ void poll_plugin() {
     g_plugin_connected = now;
     if (!now) {
         g_held_kind = "none", g_aim_asked_along.clear();
-        g_mounted = g_gliding = g_shield_ready = false;
+        g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
     }
 }
 
@@ -824,12 +830,27 @@ void controls(const FrameContext& context, float dt) {
     } else {
         g_taps = Taps{};
     }
-    // Food held up to your mouth is eaten: Hytale's use, held while it's there.
-    bool eating = false;
-    if (in_world && g_held_kind == "food" && g_view.hands[holder].valid && g_hmd_valid) {
+    // Food held up to your mouth is eaten: Hytale's use, held while it's
+    // there, with your character standing so it isn't placed (see FoodUse).
+    float mouth_distance = -1;
+    if (in_world && g_view.hands[holder].valid && g_hmd_valid) {
         const Vec3 mouth = transform_point(g_hmd, {0, -0.09f, -0.06f});
-        eating = length(position_of(g_view.hands[holder].pose * translation(kPalm)) - mouth) < 0.16f;
+        mouth_distance = length(position_of(g_view.hands[holder].pose * translation(kPalm)) - mouth);
     }
+    HeldState food_held;
+    food_held.kind = in_world ? g_held_kind : "none";
+    food_held.crouching = g_hytale_crouched;
+    food_held.creative = g_creative;
+    const bool was_at_mouth = g_food.at_mouth;
+    const FoodUse::Out food =
+        g_food.step(food_held, mouth_distance, use, boolean(g_actions.crouch).down, g_crouch_key, dt);
+    if (food.at_mouth && !was_at_mouth)
+        logf("Food at your mouth: %s", g_creative ? "Creative mode can't eat, so nothing is pressed"
+                                       : food.wait ? "standing up to eat"
+                                                   : "eating");
+    g_stand_to_eat = food.stand;
+    if (food.at_mouth) primary = use = false;
+    if (food.wait) use = false;
     // A spyglass raised to your eye: the view zooms through a round lens,
     // and Hytale's own spyglass use (which reveals map markers) is held.
     bool scoping = false;
@@ -844,9 +865,11 @@ void controls(const FrameContext& context, float dt) {
     g_zoom = 1 + (s.spyglass_zoom - 1) * g_scope;
     // A shield raised in front of you blocks: your other hand with a shield
     // in the off-hand slot, or the item hand holding one. Hytale's guard is
-    // its use button, held while the shield is up.
+    // its use button, held while the shield is up. Not with food in the item
+    // hand: Hytale gives that button to the food first.
     bool blocking = false;
-    if (s.raise_shield && in_world && g_hmd_valid && (g_shield_ready || g_held_kind == "shield")) {
+    if (s.raise_shield && in_world && g_hmd_valid && g_held_kind != "food" &&
+        (g_shield_ready || g_held_kind == "shield")) {
         const int shield_hand = g_held_kind == "shield" ? holder : 1 - attack_hand;
         const HandView& hand = g_view.hands[shield_hand];
         if (hand.valid && !(g_two_hands && shield_hand != holder)) {
@@ -861,10 +884,10 @@ void controls(const FrameContext& context, float dt) {
     // Using something turns Hytale's camera to what your hand points at
     // first, so blocks go where you point and arrows fly where the bow aims.
     const bool drawing = g_held_kind == "bow" && primary;
-    send_aim(s, drawing, primary || use);
+    send_aim(s, drawing, primary || use || food.wait);
     Vec3 origin, direction;
     // Not with a glider, whose use opens it above your head.
-    const bool act = s.aim_actions_by_hand && in_world && (primary || use) && !eating && g_hmd_valid &&
+    const bool act = s.aim_actions_by_hand && in_world && (primary || use) && g_hmd_valid &&
                      g_held_kind != "glider" && g_held_kind != "spyglass" && action_ray(s, drawing, origin, direction);
     if (act) {
         const bool fresh = g_plugin_connected && g_aim_distance > 0 && GetTickCount64() - g_aim_at < 500;
@@ -900,7 +923,7 @@ void controls(const FrameContext& context, float dt) {
         if (g_taps.use > 0) --g_taps.use;
     }
     input::mouse_button(1, primary && through);
-    input::mouse_button(3, (use && through) || eating || blocking || scoping);
+    input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
         const Pressed* triggers[2] = {&left_trigger, &right_trigger};
@@ -1016,7 +1039,8 @@ void controls(const FrameContext& context, float dt) {
         input::key(s.key_sprint, sprint);
         input::key(225, shift);
     }
-    input::key(s.key_crouch, play && (boolean(g_actions.crouch).down || g_crouch.down));
+    g_crouch_key = play && (boolean(g_actions.crouch).down || g_crouch.down) && !g_stand_to_eat;
+    input::key(s.key_crouch, g_crouch_key);
     input::key(s.key_inventory, play && inventory_button.down && !chord.modifier);
     input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
@@ -1457,7 +1481,8 @@ void prepare_world(const Settings& s, bool showed_world) {
     }
     {
         const float drop = g_neutral.y - head_y;  // meters below standing
-        const bool can = s.real_crouch && !s.seated && have_engine && g_context.game_relative && !g_context.menu_open;
+        const bool can = s.real_crouch && !s.seated && have_engine && g_context.game_relative && !g_context.menu_open &&
+                         !g_stand_to_eat;
         const float engine_y = engine_position.y;
         if (!g_crouch.down && can && drop > s.crouch_depth) {
             g_crouch.down = true;

@@ -8,6 +8,14 @@
 - The laser also works where the Windows cursor can't: with another window or
   the taskbar over Hytale, part of its window off the monitor, or another
   window in focus. It used to click whatever was on top, or stop moving.
+- Eating no longer puts the food down. Hytale places berries and other food
+  as a block when you use them crouched, and in Creative, and crouching or
+  sitting down in your room counted as crouched. Your character now stands up
+  to eat: always with food at your mouth, and with the use trigger unless you
+  hold the crouch button (which still places food). In Creative, where Hytale
+  can't eat, food at your mouth does nothing. Raising a shield with food in
+  your other hand no longer uses the food either. Install the server plugin from
+  the same build.
 - Your hands are half the size they were. A Hand size you had set is halved
   too, and the slider (World tab) now goes down to 0.2x. Held items keep
   their size and stay in your fist.

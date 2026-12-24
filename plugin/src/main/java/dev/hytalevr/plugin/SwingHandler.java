@@ -5,11 +5,13 @@ import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.math.shape.Box;
 import com.hypixel.hytale.math.vector.Transform;
 import com.hypixel.hytale.builtin.mounts.MountedComponent;
+import com.hypixel.hytale.protocol.GameMode;
 import com.hypixel.hytale.protocol.MovementStates;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
 import com.hypixel.hytale.server.core.asset.type.item.config.ItemTool;
 import com.hypixel.hytale.server.core.inventory.InventoryComponent;
+import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.modules.entity.component.BoundingBox;
@@ -282,7 +284,9 @@ final class SwingHandler {
     /**
      * The held kind with what the player is doing: "+mounted" while riding a
      * boat, mount or seat (the stick steers it), "+gliding" with a glider
-     * open, and "+shield" with a shield in the utility (off-hand) slot.
+     * open, "+shield" with a shield in the utility (off-hand) slot, and
+     * "+crouching" and "+creative", in which Hytale places food instead of
+     * eating it.
      */
     static String heldState(Ref<EntityStore> player, Store<EntityStore> store) {
         final StringBuilder state = new StringBuilder(heldKind(heldItem(player, store)));
@@ -296,8 +300,11 @@ final class SwingHandler {
         if (movement != null && movement.getMovementStates() != null) {
             final MovementStates states = movement.getMovementStates();
             if (states.gliding) state.append("+gliding");
+            if (states.crouching) state.append("+crouching");
             if ((states.mounting || states.passenger) && state.indexOf("+mounted") < 0) state.append("+mounted");
         }
+        final Player character = store.getComponent(player, Player.getComponentType());
+        if (character != null && character.getGameMode() == GameMode.Creative) state.append("+creative");
         final InventoryComponent.Utility utility =
                 store.getComponent(player, InventoryComponent.Utility.getComponentType());
         if (utility != null) {

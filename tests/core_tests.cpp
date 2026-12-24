@@ -310,6 +310,72 @@ void test_ability4_binding() {
     }
 }
 
+void test_food_use() {
+    using namespace hvr;
+    const auto held = [](const char* text) { return parse_held(text); };
+    const float dt = 1.0f / 90;
+    // Runs frames with the crouch key following what the runtime would press.
+    struct Sim {
+        FoodUse food;
+        bool key = false;
+        FoodUse::Out run(const HeldState& h, float mouth, bool trigger, bool button, bool room, int frames, float dt) {
+            FoodUse::Out out;
+            for (int i = 0; i < frames; ++i) {
+                out = food.step(h, mouth, trigger, button, key, dt);
+                key = (button || room) && !out.stand;
+            }
+            return out;
+        }
+    };
+    {
+        Sim sim;
+        sim.run(held("food"), 0.6f, false, false, false, 30, dt);
+        check(sim.run(held("food"), 0.1f, false, false, false, 1, dt).eat, "standing, food at your mouth is eaten at once");
+        check(sim.run(held("food"), 0.19f, false, false, false, 1, dt).eat, "a small wobble keeps eating");
+        const FoodUse::Out away = sim.run(held("food"), 0.3f, false, false, false, 1, dt);
+        check(!away.eat && !away.stand && !away.at_mouth, "taken away, eating stops");
+    }
+    for (const bool button : {false, true}) {
+        Sim sim;
+        sim.run(held("food+crouching"), 0.6f, false, button, true, 30, dt);
+        check(sim.key, "crouched before eating");
+        FoodUse::Out out = sim.run(held("food+crouching"), 0.1f, false, button, true, 60, dt);
+        check(!sim.key && out.stand && !out.eat, "crouched, it stands up and waits for Hytale before using food");
+        out = sim.run(held("food"), 0.1f, false, button, true, 1, dt);
+        check(out.eat && !sim.key, "stood up, food at your mouth is eaten");
+        check(sim.run(held("food+crouching"), 0.1f, false, button, true, 1, dt).eat, "a bite isn't interrupted");
+        sim.run(held("food"), 0.6f, false, button, true, 1, dt);
+        check(sim.key, "crouched again after eating");
+    }
+    {
+        Sim sim;  // a plugin that doesn't say whether you're crouched
+        sim.run(held("food"), 0.6f, false, false, true, 30, dt);
+        check(!sim.run(held("food"), 0.1f, false, false, true, 5, dt).eat, "waits a moment after the crouch key");
+        check(sim.run(held("food"), 0.1f, false, false, true, 20, dt).eat, "then eats");
+    }
+    {
+        Sim sim;
+        sim.run(held("food+crouching"), 0.6f, false, false, true, 30, dt);
+        FoodUse::Out out = sim.run(held("food+crouching"), 0.6f, true, false, true, 5, dt);
+        check(out.stand && out.wait, "crouched in your room, the use trigger waits to eat");
+        out = sim.run(held("food"), 0.6f, true, false, true, 20, dt);
+        check(out.stand && !out.wait && !out.eat, "then goes through");
+        out = sim.run(held("food+crouching"), 0.6f, true, true, false, 5, dt);
+        check(!out.stand && !out.wait && sim.key, "with the crouch button the use trigger places food");
+    }
+    {
+        Sim sim;
+        sim.run(held("food+creative"), 0.6f, false, false, false, 30, dt);
+        FoodUse::Out out = sim.run(held("food+creative"), 0.1f, true, false, false, 30, dt);
+        check(out.at_mouth && !out.eat, "Creative never places food at your mouth");
+        out = sim.run(held("food+creative"), 0.6f, true, false, false, 30, dt);
+        check(!out.at_mouth && !out.wait && !out.stand, "Creative's use trigger still places");
+        out = sim.run(held("block"), 0.1f, true, false, true, 30, dt);
+        check(!out.at_mouth && !out.wait && !out.stand && !out.eat, "only food is eaten");
+        check(!sim.run(held("food"), -1, false, false, false, 30, dt).at_mouth, "an untracked hand isn't at your mouth");
+    }
+}
+
 void test_held_moves() {
     using namespace hvr;
     {
@@ -398,6 +464,7 @@ void test_window_fit() {
 
 int main() {
     test_window_fit();
+    test_food_use();
     test_held_moves();
     test_ability4_binding();
     test_stereo_math();

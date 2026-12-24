@@ -73,6 +73,8 @@ puts it back.
 | X | Inventory |
 | Y | VR menu |
 | Left grip | Crouch (or crouch for real) |
+| Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
+| Left grip + left trigger with food | Place it |
 | Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
