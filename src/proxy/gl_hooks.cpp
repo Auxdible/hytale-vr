@@ -135,10 +135,12 @@ void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* co
         }
         stereo::on_shader_source(shader, source);
         const bool lights = add_light_fix(source), position = add_position_fix(source);
-        if (lights || position) {
-            static std::atomic<int> logged_lights{0}, logged_position{0};
+        const bool water = add_water_fix(source), ripple = add_ripple_fix(source), occlusion = add_occlusion_fix(source);
+        if (lights || position || water || ripple || occlusion) {
+            static std::atomic<int> logged_lights{0}, logged_position{0}, logged_water{0};
             if (lights && logged_lights++ == 0) logf("Stereo: fixing clustered lights in Hytale's lit shaders");
             if (position && logged_position++ == 0) logf("Stereo: fixing where Hytale's shadows and fog are looked up");
+            if (water && logged_water++ == 0) logf("Stereo: fixing where Hytale's water is seen from");
             const GLchar* text = source.c_str();
             real_glShaderSource(shader, 1, &text, nullptr);
             return;

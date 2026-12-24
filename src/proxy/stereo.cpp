@@ -182,7 +182,7 @@ std::unordered_map<GLuint, FboInfo> g_fbos;
 enum class PatchKind {
     Projection, InvProjection, View, Reproject, ViewProjection, Corners,
     // Our own light-fix uniforms (see core/light_fix.h).
-    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition,
+    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter,
 };
 
 struct UniformPatch {
@@ -716,6 +716,7 @@ ProgramInfo& program_info(GLuint program) {
             {"hvrEyeProjection", PatchKind::EyeProjection, gl::FLOAT_MAT4, 1},
             {"hvrCameraProjection", PatchKind::CameraProjection, gl::FLOAT_MAT4, 1},
             {"hvrEyePosition", PatchKind::EyePosition, gl::FLOAT_VEC3, 1},
+            {"hvrViewCenter", PatchKind::ViewCenter, gl::FLOAT_VEC3, 1},
         };
         for (const Known& k : known) {
             if (std::strcmp(name, k.name) != 0 || type != k.type || size != k.size) continue;
@@ -1032,6 +1033,12 @@ void set_patches(ProgramInfo& info, int eye) {
             const Mat4 at = inverse_rigid(e.view);
             const float position[3] = {at.at(0, 3), at.at(1, 3), at.at(2, 3)};
             glr.glUniform3fv(patch.location, 1, position);
+            continue;
+        }
+        if (patch.kind == PatchKind::ViewCenter) {
+            // From the picture's middle to straight ahead, in texture coordinates.
+            const float center[3] = {e.projection.at(0, 2) * 0.5f, e.projection.at(1, 2) * 0.5f, 0};
+            glr.glUniform3fv(patch.location, 1, center);
             continue;
         }
         const Mat4 x = mat_at(patch.mono);

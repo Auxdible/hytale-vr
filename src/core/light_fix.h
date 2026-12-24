@@ -36,6 +36,67 @@ inline bool add_position_fix(std::string& source) {
     return true;
 }
 
+// Replaces every copy of `from`.
+inline bool replace_all(std::string& source, const std::string& from, const std::string& to) {
+    bool changed = false;
+    for (size_t at = source.find(from); at != std::string::npos; at = source.find(from, at + to.size())) {
+        source.replace(at, from.size(), to);
+        changed = true;
+    }
+    return changed;
+}
+
+// Hytale's water works out its reflections, glints, light patterns and shore
+// foam from positions that assume the view sits exactly at its camera. An eye
+// sits beside it, so both eyes got the same reflection and all of it slid with
+// your head. InvViewMatrix, which we already set per eye, says where the eye is
+// (its offset is zero for Hytale's own camera, so nothing changes outside VR).
+// Returns true when the shader had that code and was changed. Works on the
+// vertex and the fragment shader alike.
+inline bool add_water_fix(std::string& source) {
+    if (source.find("mat4 InvViewMatrix;") == std::string::npos) return false;
+    // Built without the scene's matrices (for icons), so InvViewMatrix is in the text but not in the shader.
+    if (source.find("#define USE_SCENE_DATA_OVERRIDE 1") != std::string::npos) return false;
+    bool changed = replace_all(source, "fragPositionVS = mat3(ViewMatrix) * positionWS.xyz;",
+                               "fragPositionVS = (ViewMatrix * vec4(positionWS.xyz, 1.0)).xyz;");
+    changed |= replace_all(source, "cameraToFragment = normalize(fragPositionWS);",
+                           "cameraToFragment = normalize(fragPositionWS - InvViewMatrix[3].xyz);");
+    changed |= replace_all(source, "const vec3 vCameraPositionWS = vec3(0.0);",
+                           "vec3 vCameraPositionWS = InvViewMatrix[3].xyz;");
+    changed |= replace_all(source, "positionFromCameraWS = mat3(InvViewMatrix) * positionFromCameraWS;",
+                           "positionFromCameraWS = (InvViewMatrix * vec4(positionFromCameraWS, 1.0)).xyz;");
+    return changed;
+}
+
+// The ripple over the whole picture underwater follows the picture's own
+// coordinates. An eye's picture isn't centered on straight ahead, and the two
+// eyes' differ, so the same spot rippled one way in one eye and another way in
+// the other. This measures the ripple from straight ahead instead.
+inline bool add_ripple_fix(std::string& source) {
+    const char* amplitude = "uniform float uDistortionAmplitude";
+    const std::string x = "cos(texCoords.x * uDistortionFrequency", y = "sin(texCoords.y * uDistortionFrequency";
+    if (source.find("hvrViewCenter") != std::string::npos) return false;
+    const size_t at = source.find(amplitude);
+    if (at == std::string::npos || source.find(x) == std::string::npos || source.find(y) == std::string::npos) return false;
+    replace_all(source, x, "cos((texCoords.x + hvrViewCenter.x) * uDistortionFrequency");
+    replace_all(source, y, "sin((texCoords.y + hvrViewCenter.y) * uDistortionFrequency");
+    // Zero by default, so the shader is unchanged until we set it per eye.
+    source.insert(at, "uniform vec3 hvrViewCenter;\n");
+    return true;
+}
+
+// Hytale's contact shadows (the darkening in corners) read how far off center
+// the view is from the wrong side of the projection matrix. That is always zero,
+// which is right for its own centered camera but not for an eye: each sample
+// around a pixel landed to one side, darkening the wrong places.
+inline bool add_occlusion_fix(std::string& source) {
+    // One shader that isn't about lighting mirrors x; leave it as it is.
+    if (source.find("vec4 ProjInfo = vec4( 2.0f / uProjectionMatrix[0][0]") != std::string::npos) return false;
+    const bool x = replace_all(source, "1.0f - uProjectionMatrix[0][2])", "1.0f - uProjectionMatrix[2][0])");
+    const bool y = replace_all(source, "1.0f + uProjectionMatrix[1][2])", "1.0f - uProjectionMatrix[2][1])");
+    return x || y;
+}
+
 // Returns true when the shader had Hytale's light cluster code and was changed.
 inline bool add_light_fix(std::string& source) {
     const char* fetch = "void fetchClusterData(vec2 screenUV, float depthVS, isampler3D lightGridTexture";

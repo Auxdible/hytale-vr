@@ -5,6 +5,12 @@
 - Water no longer shows through blocks in the right eye. Hytale keeps a list,
   per pixel, of the water, glass and particles drawn there and empties it every
   frame; the right eye's list was never emptied, so old water stayed in view.
+- Water's reflections, glints, light patterns, tint and shore foam are worked
+  out from each eye. They came from Hytale's camera, so both eyes got the same
+  ones, and they slid as you moved your head.
+- The ripple over the picture underwater lines up between your eyes.
+- The soft shadows in corners land in the right place. Hytale sampled around
+  each pixel as if the picture were centered, which an eye's isn't.
 - Shadows no longer slide over the ground as you move your head or walk. They
   were looked up from Hytale's camera instead of from your eye.
 - One likely cause of random stutters is gone: when Hytale made or dropped any texture (an icon, a

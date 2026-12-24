@@ -102,6 +102,27 @@ void test_stick() {
         check(!add_position_fix(deferred), "position fix only once");
         std::string view_space = "in vec3 fragFrustumRay;\nvec3 positionFromCameraVS = fragFrustumRay * depth;\n";
         check(!add_position_fix(view_space), "view-space positions left alone");
+        std::string water = "mat4 InvViewMatrix;\nfragPositionVS = mat3(ViewMatrix) * positionWS.xyz;\n"
+                            "const vec3 vCameraPositionWS = vec3(0.0);\n";
+        check(add_water_fix(water) &&
+                  water == "mat4 InvViewMatrix;\nfragPositionVS = (ViewMatrix * vec4(positionWS.xyz, 1.0)).xyz;\n"
+                           "vec3 vCameraPositionWS = InvViewMatrix[3].xyz;\n",
+              "water seen from the eye");
+        check(!add_water_fix(water), "water fix only once");
+        std::string icon = "#define USE_SCENE_DATA_OVERRIDE 1\nmat4 InvViewMatrix;\n"
+                           "vec3 cameraToFragment = normalize(fragPositionWS);\n";
+        check(!add_water_fix(icon), "icon shaders have no scene matrices to use");
+        std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
+                             "sin(texCoords.y * uDistortionFrequency)\n";
+        check(add_ripple_fix(ripple) && ripple.find("(texCoords.x + hvrViewCenter.x)") != std::string::npos,
+              "underwater ripple follows straight ahead");
+        check(!add_ripple_fix(ripple), "ripple fix only once");
+        std::string occlusion = "( 1.0f - uProjectionMatrix[0][2])( 1.0f + uProjectionMatrix[1][2])";
+        check(add_occlusion_fix(occlusion) &&
+                  occlusion == "( 1.0f - uProjectionMatrix[2][0])( 1.0f - uProjectionMatrix[2][1])",
+              "contact shadows know the view is off center");
+        check(!add_occlusion_fix(occlusion), "occlusion fix only once");
+        check(!add_water_fix(plain) && !add_ripple_fix(plain) && !add_occlusion_fix(plain), "no water in other shaders");
         check(!add_light_fix(plain) && plain == "#version 410 core\nvoid main() {}\n", "other shaders untouched");
     }
     MoveKeys idle = stick_to_keys(0.05f, 0.1f, 0.18f);
