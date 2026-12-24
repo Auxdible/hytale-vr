@@ -95,14 +95,44 @@ struct TextureInfo {
 };
 std::vector<TextureInfo> g_textures;
 extern int g_frame;
-// Bumped whenever Hytale attaches, resizes or deletes textures and
-// framebuffers. Asking the driver about them makes it wait for the GPU, so
-// they're only looked at again after a change (or once in a while).
-int g_layout_epoch = 0;
+// Bumped whenever Hytale resizes or deletes a texture it draws into (or one
+// with a twin). Asking the driver about them makes it wait for the GPU, so
+// they're only looked at again after a change (or once in a while, not all in
+// the same frame).
+std::atomic<int> g_layout_epoch{0};
 constexpr int kRecheckFrames = 600;
-bool layout_fresh(int frame_checked, int epoch_checked) {
-    return frame_checked >= 0 && epoch_checked == g_layout_epoch && g_frame - frame_checked < kRecheckFrames;
+bool layout_fresh(int frame_checked, int epoch_checked, GLuint name) {
+    return frame_checked >= 0 && epoch_checked == g_layout_epoch &&
+           g_frame - frame_checked < kRecheckFrames + static_cast<int>(name % 64) * 16;
 }
+// The textures those are. Hytale makes and drops others (icons, map tiles) all
+// the time; looking at everything again for each of them is a hitch.
+std::mutex g_watched_mutex;
+std::unordered_set<GLuint> g_watched_textures;
+void watch_texture(GLuint texture) {
+    std::lock_guard lock(g_watched_mutex);
+    g_watched_textures.insert(texture);
+}
+
+// Where one frame's draw time went (see FrameCost in stereo.h).
+FrameCost g_cost;
+bool g_shadow_draw = false;  // the draw in flight goes into a shadow map
+
+// Times a look at Hytale's textures or framebuffers.
+struct CheckTimer {
+    static inline int depth = 0;
+    LARGE_INTEGER start{};
+    CheckTimer() {
+        if (depth++ == 0) QueryPerformanceCounter(&start);
+    }
+    ~CheckTimer() {
+        if (--depth > 0) return;
+        LARGE_INTEGER end;
+        QueryPerformanceCounter(&end);
+        g_cost.check_ticks += end.QuadPart - start.QuadPart;
+        ++g_cost.checks;
+    }
+};
 
 TextureInfo* texture_info(GLuint texture, bool create) {
     if (texture == 0 || texture > 4000000) return nullptr;
@@ -139,6 +169,8 @@ struct FboInfo {
     int epoch_checked = -1;
     bool stereo = false;
     bool occluder = false;  // Hytale's small depth-only target for occlusion culling
+    bool shadow = false;    // a shadow map: depth only, and not the size of the picture
+    std::vector<Attachment> seen;  // what was attached at the last look, usable or not
     GLuint twin = 0;
     std::vector<Attachment> attachments;
     std::vector<GLuint> twin_renderbuffers;
@@ -382,10 +414,12 @@ void pick_format(GLenum internal, GLenum& format, GLenum& type) {
 GLuint ensure_twin(GLuint texture) {
     TextureInfo* info = texture_info(texture, true);
     if (!info) return 0;
-    if (info->twin && (info->frame_checked == g_frame || layout_fresh(info->frame_checked, info->epoch_checked)))
+    if (info->twin && (info->frame_checked == g_frame || layout_fresh(info->frame_checked, info->epoch_checked, texture)))
         return info->twin;
     // A copy that failed is tried again once Hytale resizes the texture.
-    if (!info->twin && info->twin_failed && layout_fresh(info->frame_checked, info->epoch_checked)) return 0;
+    if (!info->twin && info->twin_failed && layout_fresh(info->frame_checked, info->epoch_checked, texture)) return 0;
+    CheckTimer timer;
+    watch_texture(texture);
     info->frame_checked = g_frame;
     info->epoch_checked = g_layout_epoch;
     const GLenum target = texture_target(texture);
@@ -571,8 +605,9 @@ bool build_twin_fbo(GLuint fb, FboInfo& info) {
 FboInfo* classify(GLenum target, GLuint fb) {
     if (fb == 0) return nullptr;
     FboInfo& info = g_fbos[fb];
-    if (info.frame_checked == g_frame || layout_fresh(info.frame_checked, info.epoch_checked))
+    if (info.frame_checked == g_frame || layout_fresh(info.frame_checked, info.epoch_checked, fb))
         return info.stereo ? &info : nullptr;
+    CheckTimer timer;
     info.frame_checked = g_frame;
     info.epoch_checked = g_layout_epoch;
     settle_fb();  // what's bound is about to be examined
@@ -593,8 +628,12 @@ FboInfo* classify(GLenum target, GLuint fb) {
     }
     info.occluder = now.size() == 1 && now[0].point == gl::DEPTH_ATTACHMENT &&
                     now[0].type == static_cast<GLint>(gl::TEXTURE) && now[0].width <= 1024 && now[0].height <= 512;
-    for (const Attachment& a : now)
+    for (const Attachment& a : now) {
         if (!main_size_match(a.width, a.height)) usable = false;
+        if (a.type == static_cast<GLint>(gl::TEXTURE)) watch_texture(a.name);
+    }
+    info.seen = now;
+    info.shadow = !usable && !info.occluder && now.size() == 1 && now[0].point == gl::DEPTH_ATTACHMENT;
     if (!usable) {
         info.stereo = false;
         return nullptr;
@@ -1496,6 +1535,34 @@ int g_window_viewport_w = 0;
 
 void on_layout_change() { ++g_layout_epoch; }
 
+void on_texture_change(GLuint texture) {
+    if (!texture) return;
+    std::lock_guard lock(g_watched_mutex);
+    if (g_watched_textures.count(texture)) ++g_layout_epoch;
+}
+
+void on_bound_texture_change(GLenum target) {
+    if (t.active_unit < 0 || t.active_unit >= kUnits) return;
+    if (target == gl::TEXTURE_2D) on_texture_change(t.tex2d[t.active_unit]);
+    else if (target == gl::TEXTURE_2D_ARRAY) on_texture_change(t.tex2d_array[t.active_unit]);
+}
+
+void on_attach(GLuint framebuffer, GLenum point, GLuint texture) {
+    if (!on_render_thread()) return;  // framebuffers aren't shared between threads
+    auto it = g_fbos.find(framebuffer);
+    if (it == g_fbos.end()) return;
+    // Another mip level of a texture that was no use to us still isn't
+    // (Hytale's occlusion pyramid attaches each of its levels in turn).
+    if (!it->second.stereo && texture)
+        for (const Attachment& a : it->second.seen)
+            if (a.point == point && a.name == texture && a.type == static_cast<GLint>(gl::TEXTURE)) return;
+    it->second.epoch_checked = -1;
+}
+
+void on_attach_bound(GLenum target, GLenum point, GLuint texture) {
+    on_attach(target == gl::READ_FRAMEBUFFER ? t.read_fb : t.draw_fb, point, texture);
+}
+
 void on_enable(GLenum cap, bool on) {
     if (bool* tracked = tracked_cap(cap)) *tracked = on;
 }
@@ -1784,7 +1851,10 @@ bool draw_begin(GLenum mode, GLsizei count) {
     if (mode == gl::POINTS && cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) return false;
     Pending& p = g_pending;
     if (t.draw_fb != 0) {
-        if (!classify(gl::DRAW_FRAMEBUFFER, t.draw_fb)) return false;
+        if (!classify(gl::DRAW_FRAMEBUFFER, t.draw_fb)) {
+            g_shadow_draw = g_fbos[t.draw_fb].shadow;
+            return false;
+        }
         p.kind = Kind::Target;
     } else {
         const bool fullscreen = (mode == gl::TRIANGLES || mode == gl::TRIANGLE_STRIP) && count > 0 && count <= 6;
@@ -2343,6 +2413,18 @@ void after_generate_mipmap(GLenum target) {
 void add_draw_time(long long ticks) {
     g_stats.draw_ticks += ticks;
     ++g_stats.draws;
+    g_cost.draw_ticks += ticks;
+    ++g_cost.draws;
+    if (!g_shadow_draw) return;
+    g_shadow_draw = false;
+    g_cost.shadow_ticks += ticks;
+    ++g_cost.shadow_draws;
+}
+
+FrameCost take_frame_cost() {
+    const FrameCost cost = g_cost;
+    g_cost = FrameCost{};
+    return cost;
 }
 
 std::string take_frame_stats() {

@@ -431,50 +431,50 @@ void APIENTRY hook_glDeleteFramebuffers(GLsizei count, const GLuint* framebuffer
 void APIENTRY hook_glFramebufferTexture(GLenum a, GLenum b, GLuint c, GLint d) {
     SETTLE;
     real_glFramebufferTexture(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, c);
 }
 void APIENTRY hook_glFramebufferTexture2D(GLenum a, GLenum b, GLenum c, GLuint d, GLint e) {
     SETTLE;
     real_glFramebufferTexture2D(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, d);
 }
 void APIENTRY hook_glFramebufferTextureLayer(GLenum a, GLenum b, GLuint c, GLint d, GLint e) {
     SETTLE;
     real_glFramebufferTextureLayer(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, 0);
 }
 void APIENTRY hook_glFramebufferRenderbuffer(GLenum a, GLenum b, GLenum c, GLuint d) {
     SETTLE;
     real_glFramebufferRenderbuffer(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach_bound(a, b, 0);
 }
 void APIENTRY hook_glNamedFramebufferTexture(GLuint a, GLenum b, GLuint c, GLint d) {
     real_glNamedFramebufferTexture(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach(a, b, c);
 }
 void APIENTRY hook_glNamedFramebufferTextureLayer(GLuint a, GLenum b, GLuint c, GLint d, GLint e) {
     real_glNamedFramebufferTextureLayer(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach(a, b, 0);
 }
 void APIENTRY hook_glNamedFramebufferRenderbuffer(GLuint a, GLenum b, GLenum c, GLuint d) {
     real_glNamedFramebufferRenderbuffer(a, b, c, d);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_attach(a, b, 0);
 }
 void APIENTRY hook_glTexStorage2D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
     real_glTexStorage2D(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTexStorage3D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e, GLsizei f) {
     real_glTexStorage3D(a, b, c, d, e, f);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTextureStorage2D(GLuint a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
     real_glTextureStorage2D(a, b, c, d, e);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_texture_change(a);
 }
 void APIENTRY hook_glTexImage3D(GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLsizei f, GLint g, GLenum h, GLenum i, const void* j) {
     real_glTexImage3D(a, b, c, d, e, f, g, h, i, j);
-    if (WATCHING) stereo::on_layout_change();
+    if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glRenderbufferStorage(GLenum a, GLenum b, GLsizei c, GLsizei d) {
     real_glRenderbufferStorage(a, b, c, d);

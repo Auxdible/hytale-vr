@@ -179,12 +179,13 @@ void APIENTRY hvr_glReadBuffer(GLenum mode) {
 void APIENTRY hvr_glTexImage2D(GLenum target, GLint level, GLint internal_format, GLsizei width, GLsizei height,
                                GLint border, GLenum format, GLenum type, const void* pixels) {
     real_glTexImage2D(target, level, internal_format, width, height, border, format, type, pixels);
-    if (!hvr::internal_call()) hvr::stereo::on_layout_change();
+    if (!hvr::internal_call()) hvr::stereo::on_bound_texture_change(target);
 }
 
 void APIENTRY hvr_glDeleteTextures(GLsizei count, const GLuint* textures) {
     real_glDeleteTextures(count, textures);
-    if (!hvr::internal_call()) hvr::stereo::on_layout_change();
+    if (hvr::internal_call() || !textures) return;
+    for (GLsizei i = 0; i < count; ++i) hvr::stereo::on_texture_change(textures[i]);
 }
 
 // Hytale asking what's bound should hear its own framebuffer, not our copy.

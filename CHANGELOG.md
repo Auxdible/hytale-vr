@@ -7,6 +7,11 @@
   frame; the right eye's list was never emptied, so old water stayed in view.
 - Shadows no longer slide over the ground as you move your head or walk. They
   were looked up from Hytale's camera instead of from your eye.
+- One likely cause of random stutters is gone: when Hytale made or dropped any texture (an icon, a
+  map tile), the mod looked at all of its framebuffers again, waiting for the
+  graphics driver each time. It now only does so when one of them changed.
+- The log's 5-second lines count stutters and say where the slowest frame's
+  time went: draws, shadows, SteamVR, the mod or Hytale.
 - Menu buttons can be clicked when Hytale isn't full screen. In VR, Hytale is
   now told its window is 16:9 whatever its real shape, so its menus are laid
   out as they are full screen and the laser lands on what you see.

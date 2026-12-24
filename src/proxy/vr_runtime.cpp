@@ -1604,7 +1604,14 @@ struct Timing {
     int frames = 0, gpu_frames = 0;
     double wait_ms = 0, end_ms = 0, gpu_ms = 0, interval_ms = 0;
     int dropped = 0;
+    // Stutters: frames that took much longer than the ones before them, and
+    // where the longest one's time went.
+    int stutters = 0, pace[4] = {};  // pace: frames shown for 1, 2, 3 or more of the headset's
+    double worst_ms = 0, worst_wait_ms = 0, worst_end_ms = 0;
+    stereo::FrameCost worst;
 } g_timing;
+double g_usual_ms = 0;  // how long frames have been taking lately
+LARGE_INTEGER g_frame_done{};
 
 double ms_between(const LARGE_INTEGER& from, const LARGE_INTEGER& to) {
     LARGE_INTEGER frequency;
@@ -1612,7 +1619,34 @@ double ms_between(const LARGE_INTEGER& from, const LARGE_INTEGER& to) {
     return 1000.0 * static_cast<double>(to.QuadPart - from.QuadPart) / static_cast<double>(frequency.QuadPart);
 }
 
+double ticks_ms(long long ticks) {
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    return 1000.0 * static_cast<double>(ticks) / static_cast<double>(frequency.QuadPart);
+}
+
+void note_stutter(double ms, double wait_ms, double end_ms, const stereo::FrameCost& cost) {
+    static const float hz = [] {
+        const float value = ::vr::VRSystem()->GetFloatTrackedDeviceProperty(::vr::k_unTrackedDeviceIndex_Hmd,
+                                                                            ::vr::Prop_DisplayFrequency_Float);
+        return value > 1.0f ? value : 72.0f;
+    }();
+    const int shown = static_cast<int>(std::lround(ms * hz / 1000.0));
+    ++g_timing.pace[shown <= 1 ? 0 : (shown >= 4 ? 3 : shown - 1)];
+    if (g_usual_ms > 0 && ms > g_usual_ms * 1.4 && ms > g_usual_ms + 8.0) ++g_timing.stutters;
+    g_usual_ms = g_usual_ms > 0 ? g_usual_ms + (std::fmin(ms, g_usual_ms * 2.0) - g_usual_ms) * 0.05 : ms;
+    if (ms <= g_timing.worst_ms) return;
+    g_timing.worst_ms = ms;
+    g_timing.worst_wait_ms = wait_ms;
+    g_timing.worst_end_ms = end_ms;
+    g_timing.worst = cost;
+}
+
 void note_frame_timing(const LARGE_INTEGER& begin, const LARGE_INTEGER& wait, const LARGE_INTEGER& done) {
+    const stereo::FrameCost cost = stereo::take_frame_cost();
+    if (g_frame_done.QuadPart && stereo::wanted())
+        note_stutter(ms_between(g_frame_done, done), ms_between(wait, done), ms_between(begin, wait), cost);
+    g_frame_done = done;
     ++g_timing.frames;
     g_timing.end_ms += ms_between(begin, wait);
     g_timing.wait_ms += ms_between(wait, done);
@@ -1633,6 +1667,20 @@ std::string take_timing() {
                   "%.1f ms in our end of frame",
                   g_timing.interval_ms / g, g_timing.gpu_ms / g, g_timing.dropped, g_timing.wait_ms / n,
                   g_timing.end_ms / n);
+    return text;
+}
+
+std::string take_stutters() {
+    const Timing& w = g_timing;
+    const double draws_ms = ticks_ms(w.worst.draw_ticks);
+    char text[384];
+    std::snprintf(text, sizeof(text),
+                  "%d stutters; frames shown for 1/2/3/more headset frames: %d/%d/%d/%d; slowest %.1f ms: %.1f ms in %d "
+                  "draws (%.1f ms in %d for shadows), %.1f ms in %d checks of textures, %.1f ms waiting for SteamVR, "
+                  "%.1f ms in our end of frame, %.1f ms in the rest of Hytale",
+                  w.stutters, w.pace[0], w.pace[1], w.pace[2], w.pace[3], w.worst_ms, draws_ms, w.worst.draws,
+                  ticks_ms(w.worst.shadow_ticks), w.worst.shadow_draws, ticks_ms(w.worst.check_ticks), w.worst.checks,
+                  w.worst_wait_ms, w.worst_end_ms, w.worst_ms - draws_ms - w.worst_wait_ms - w.worst_end_ms);
     g_timing = Timing{};
     return text;
 }
@@ -1658,8 +1706,10 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         if (g_world_frame) ++(drawn ? shown : held);
         const ULONGLONG now = GetTickCount64();
         if (now - last > 5000) {
-            if (last && (stereo::wanted() || shown || held))
+            if (last && (stereo::wanted() || shown || held)) {
                 logf("Timing: %s", take_timing().c_str());
+                logf("Stutters: %s", take_stutters().c_str());
+            }
             if (last && (stereo::wanted() || shown || held))
                 logf("Frames: %s; headset showed the world %d, held the last world frame %d, latched %s, mouse look %s",
                      stereo::take_frame_stats().c_str(), shown, held, g_world_latched ? "yes" : "no",
