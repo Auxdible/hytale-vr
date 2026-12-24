@@ -48,6 +48,7 @@ inline void apply_comfort(Settings& s, Comfort preset) {
     if (!off) s.snap_degrees = most ? 45.0f : 30.0f;
     s.vignette = off ? 0.0f : most ? 0.85f : 0.5f;
     s.vignette_carried = !off;
+    s.wall_fade = !off;
     s.steady_view = !off;
 }
 
@@ -57,7 +58,8 @@ inline Comfort comfort_preset(const Settings& s) {
         Settings want = s;
         apply_comfort(want, preset);
         if (want.turn_mode == s.turn_mode && want.snap_degrees == s.snap_degrees && want.vignette == s.vignette &&
-            want.vignette_carried == s.vignette_carried && want.steady_view == s.steady_view)
+            want.vignette_carried == s.vignette_carried && want.steady_view == s.steady_view &&
+            want.wall_fade == s.wall_fade)
             return preset;
     }
     return Comfort::Custom;

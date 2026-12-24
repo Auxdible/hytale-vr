@@ -17,7 +17,8 @@ shader mods do, and adds an in-game VR menu.
   right controller points. Optional room-scale: the view stays put while your
   character steps after your head.
 - **Comfort.** Steady view smooths Hytale's camera sway out of what you see,
-  the edges darken while the stick moves or turns you, and Hytale's own view
+  the edges darken while the stick moves or turns you, the world fades to black
+  while your head is in a block (with the server plugin), and Hytale's own view
   bobbing, camera shake and sprint zoom are switched off, and its field of view
   raised, in its settings file for you (the original is kept as
   `%LOCALAPPDATA%\HytaleVR\hytale_settings_before_vr.json`, and

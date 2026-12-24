@@ -3,7 +3,12 @@
 ## Unreleased
 
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
-  and Off set turning, the vignette and steady view in one tap.
+  and Off set turning, the vignette, the fade inside blocks and steady view in
+  one tap.
+- The world fades to black while your head is in a block, at its very edge, or
+  through a wall, instead of showing the inside of the block. The HUD, the menu
+  and your hands stay visible. "Fade to black inside blocks" (World tab, on)
+  turns it off. Install the server plugin from the same build.
 - The comfort vignette also darkens the edges when you fall, glide or get
   knocked back, not only while you push the stick. "Vignette when you fall or
   glide" (World tab, on) turns that off.

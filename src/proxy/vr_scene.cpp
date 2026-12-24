@@ -499,6 +499,20 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
     glr.glUniform3f(u_eye_, scene.eye.x, scene.eye.y, scene.eye.z);
     glr.glBlendEquation(gl::FUNC_ADD);
     const Mat4 vp = projection * view;
+    if (scene.blackout > 0.001f) {
+        // Before the HUD, so the menu that turns this off stays readable.
+        glr.glDisable(gl::DEPTH_TEST);
+        glr.glEnable(gl::BLEND);
+        glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+        const Mat4 clip = hvr::scale({4, 4, 1});
+        glr.glUniformMatrix4fv(u_mvp_, 1, gl::FALSE_, clip.m);
+        glr.glUniformMatrix4fv(u_model_, 1, gl::FALSE_, clip.m);
+        glr.glUniform1i(u_mode_, 7);
+        // A lens shut past its middle: the same black everywhere.
+        glr.glUniform4f(u_color_, -1.0f, 1.0f, 0, scene.blackout);
+        glr.glDrawArrays(gl::TRIANGLES, kQuadFirst, kQuadCount);
+        glr.glUniform4f(u_color_, 1, 1, 1, 1);
+    }
     if (hud_texture) {
         glr.glBindTexture(gl::TEXTURE_2D, hud_texture);
         glr.glDisable(gl::DEPTH_TEST);

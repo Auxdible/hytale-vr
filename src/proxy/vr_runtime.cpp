@@ -15,6 +15,7 @@
 #include <string>
 
 #include "../core/comfort.h"
+#include "../core/wall_fade.h"
 #include "../core/controls.h"
 #include "../core/item_shape.h"
 #include "../core/held_moves.h"
@@ -308,6 +309,8 @@ struct Taps {
     int primary = 0, use = 0;  // frames left to hold each button
 } g_taps;  // Toggle sprint: on until you stop moving
 
+WallFade g_wall_fade;  // black while your head is in a block
+
 void poll_plugin() {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
@@ -361,6 +364,15 @@ void poll_plugin() {
                 g_aim_answer_along = g_aim_asked_along.front();
                 g_aim_asked_along.pop_front();
             }
+            continue;
+        }
+        if (line.rfind("HEAD ", 0) == 0) {
+            using Answer = WallFade::Answer;
+            const std::string said = line.substr(5);
+            const bool was_blocked = g_wall_fade.blocked;
+            g_wall_fade.answer(said == "block" ? Answer::Block : said == "near" ? Answer::Near : Answer::Clear,
+                               GetTickCount64());
+            if (g_wall_fade.blocked && !was_blocked) logf("Your head is in a block: fading to black");
             continue;
         }
         if (line != "HIT miss") logf("Plugin: %s", line.c_str());
@@ -428,6 +440,23 @@ void send_aim(const Settings& s, bool drawing, bool urgent) {
         if (g_aim_asked_along.size() >= 8) g_aim_asked_along.pop_front();
         g_aim_asked_along.push_back(direction);
     }
+}
+
+// Asks the plugin whether your head is in a block, while it's far enough from
+// Hytale's camera (which never is) to be in one.
+void send_head(const Settings& s) {
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    if (!s.wall_fade || !plugin().connected() || !g_world_frame || !g_hmd_valid ||
+        !stereo::engine_camera(engine_view, look, engine_position)) {
+        g_wall_fade.away = g_wall_fade.blocked = false;
+        return;
+    }
+    const Vec3 offset = transform_direction(rotation_y(g_yaw_offset), position_of(g_hmd) - g_neutral) * s.world_scale +
+                        stereo::view_offset();
+    if (!g_wall_fade.ask(length(offset), GetTickCount64())) return;
+    const float from_eye[3] = {offset.x, offset.y, offset.z}, look_axes[3] = {look.x, look.y, look.z};
+    plugin().send_line(format_head_message(from_eye, look_axes));
 }
 
 // Each hand's grip as the held item was last drawn there, standing space
@@ -1808,6 +1837,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         const float target = settings.vignette * std::fmax(g_motion, settings.vignette_carried ? g_carried : 0.0f);
         g_vignette += (target - g_vignette) * std::fmin(1.0f, (target > g_vignette ? 6.0f : 3.0f) * g_frame_dt);
         g_view.vignette = g_vignette * 0.85f;
+        g_view.blackout = g_wall_fade.step(g_frame_dt, GetTickCount64());
         g_view.scope = g_scope;
         // The hands follow how bright the world is, so they don't glow at night.
         const float brightness = g_scene.measure_brightness(world.eye_fbo[0], world.width, world.height);
@@ -1852,6 +1882,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             set_status("Hytale is on the big screen. Point at it to use the mouse.");
         }
         g_world_frame = false;
+        g_wall_fade = {};
         g_view.light = 1;
         g_view.target = false;
         g_view.grip_area = g_view.reload_area = 0;
@@ -1896,6 +1927,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     g_view.screen = g_world_frame ? g_hud_panel : g_cinema_screen;
     controls(g_context, dt);
     prepare_world(settings, world.stereo);
+    send_head(settings);
 }
 
 }  // namespace hvr::session

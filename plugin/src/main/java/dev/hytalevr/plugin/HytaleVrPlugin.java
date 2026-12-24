@@ -17,6 +17,7 @@ import java.util.logging.Level;
  */
 public final class HytaleVrPlugin extends JavaPlugin {
     private BridgeServer bridge;
+    private volatile boolean headFailed = false;
 
     public HytaleVrPlugin(JavaPluginInit init) {
         super(init);
@@ -66,6 +67,24 @@ public final class HytaleVrPlugin extends JavaPlugin {
                     result = "none item";
                 }
                 client.send("AIM " + result);
+            });
+            return;
+        }
+        if (line.startsWith("HEAD ")) {
+            final HeadMessage head = HeadMessage.parse(line);
+            if (head == null) return;
+            final PlayerRef player = vrPlayer();
+            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+            // No answer means nothing fades.
+            if (world == null) return;
+            world.execute(() -> {
+                try {
+                    client.send("HEAD " + HeadCheck.check(player, world, head));
+                } catch (RuntimeException | LinkageError e) {
+                    // Asked ten times a second, so say it once.
+                    if (!headFailed) getLogger().at(Level.WARNING).withCause(e).log("VR head check failed");
+                    headFailed = true;
+                }
             });
             return;
         }

@@ -212,6 +212,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "none " + kind;
+        HeadCheck.AXES.note(aim.look(), serverLook);  // so the axes are known by the time a head leans
         final AxisMapping mapping = AxisMapping.find(aim.look(), serverLook);
         if (mapping == null) return "none " + kind;
         final double[] offset = mapping.apply(aim.origin());

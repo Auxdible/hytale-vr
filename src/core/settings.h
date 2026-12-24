@@ -42,6 +42,7 @@ struct Settings {
     float vignette = 0.5f;          // comfort: how much the edges darken while the stick moves or turns you (0 = off)
 
     bool vignette_carried = true;   // and while you fall, glide or get knocked back, without the stick
+    bool wall_fade = true;          // black while your head is in a block (needs the server plugin)
 
     // Hands
     // Hytale's own first-person arms and held item. They are glued to your

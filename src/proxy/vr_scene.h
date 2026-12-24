@@ -30,6 +30,7 @@ struct SceneView {
     bool hotbar = false;
     Mat4 hotbar_model;
     float hotbar_uv[4] = {0, 0, 1, 1};  // u, v of the bottom-left corner, then width, height
+    float blackout = 0;  // 0..1: how black the world is (your head is in a block); the HUD and hands stay
     float vignette = 0;  // 0..1: how dark the edges of the view are (comfort while moving)
     // 0..1: looking through a spyglass: all but a round lens in the middle goes dark, and the hands are hidden.
     float scope = 0;

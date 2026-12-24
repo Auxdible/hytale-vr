@@ -271,7 +271,7 @@ void tab_world(Settings& s) {
             }
         }
     }
-    hint("Sets turning, the vignette and steady view in one go. Change any of them below to make it your own.");
+    hint("Sets turning, the vignette, the fade inside blocks and steady view in one go. Change any of them below to make it your own.");
     ImGui::TextUnformatted("Turning");
     ImGui::SameLine(150 * g_scale);
     changed |= ImGui::RadioButton("Snap", &s.turn_mode, 0);
@@ -287,6 +287,8 @@ void tab_world(Settings& s) {
         changed |= ImGui::Checkbox("Vignette when you fall or glide", &s.vignette_carried);
         hint("Also when something knocks you back: any movement you didn't push the stick for.");
     }
+    changed |= ImGui::Checkbox("Fade to black inside blocks", &s.wall_fade);
+    hint("When you lean your head into a block or through a wall. Needs the server plugin.");
     changed |= ImGui::Checkbox("Steady view", &s.steady_view);
     hint("Smooths Hytale's camera sway out of the view while you walk.");
     changed |= ImGui::Checkbox("Set Hytale's settings for VR", &s.tune_hytale);
