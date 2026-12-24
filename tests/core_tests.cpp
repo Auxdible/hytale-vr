@@ -7,6 +7,7 @@
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
+#include "../src/core/text_entry.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
 
@@ -575,7 +576,86 @@ void test_comfort() {
     check(comfort_preset(s) == Comfort::Custom, "changing one setting leaves the preset");
 }
 
+void test_text_entry() {
+    using namespace hvr;
+    const auto split = [](const std::string& in) {
+        std::string out;
+        for (const TypeStep& s : split_char_input(in.data(), in.size()))
+            out += s.key ? "<" + std::to_string(s.key) + ">" : s.text;
+        return out;
+    };
+    check(split("a") == "a" && split("\xC3\xA9") == "\xC3\xA9", "characters are typed as they are");
+    check(split("abcdefgh") == "abcdefgh", "a full field without a terminator");
+    check(split(std::string("a\0b", 3)) == "a", "nothing after the terminator");
+    check(split("\b") == "<42>" && split("\x7F") == "<42>", "backspace");
+    check(split("\n") == "<40>" && split("\r") == "<40>" && split("\r\n") == "<40>", "one Enter each");
+    check(split("\n\n") == "<40><40>", "two Enters");
+    check(split("\t") == "<43>" && split("\x1B") == "<41>", "tab and escape");
+    check(split("\x1B[A\x1B[B") == "<82><81>" && split("\x1B[C\x1BOD") == "<79><80>", "arrows");
+    check(split("\x1B[3~") == "<76>" && split("\x1B[1;5C") == "<79>", "delete, and an arrow with a modifier");
+    check(split("\x1B[5~x") == "x" && split("\x1B[1") == "", "unknown and cut off sequences type nothing");
+    check(split("a\bb") == "a<42>b", "order kept");
+    check(split("a\xE2\x82") == "a" && split("\x01") == "", "half a character and stray control codes dropped");
+
+    TypeQueue q;
+    std::string log;
+    const auto text = [&](const std::string& s) { log += s; };
+    const auto key = [&](int k, bool down) { log += (down ? "+" : "-") + std::to_string(k); };
+    for (TypeStep& s : split_char_input("ab\n\nc", 5)) q.add(s);
+    q.step(text, key);
+    check(log == "ab+40", "text, then the key goes down");
+    q.step(text, key);
+    check(log == "ab+40", "and is held a moment");
+    q.step(text, key);
+    check(log == "ab+40-40", "and let go before the next");
+    for (int i = 0; i < 10; ++i) q.step(text, key);
+    check(log == "ab+40-40+40-40c", "everything in order");
+    q.add({{}, 42});
+    q.step(text, key);
+    q.add({"z", 0});
+    q.clear(key);
+    q.step(text, key);
+    check(log == "ab+40-40+40-40c+42-42", "clearing lets go of the key and drops the rest");
+
+    const float dt = 0.1f;
+    TypingMode m;
+    check(!m.step(true, true, 1, dt).muted, "nothing muted without the keyboard");
+    m.open(true);
+    TypingMode::Out o = m.step(false, true, 0, dt);
+    check(o.muted && !o.close && m.up, "controllers muted while it's up");
+    o = m.step(true, true, 0, dt);
+    check(o.close && o.muted && !m.up, "back closes it");
+    check(m.step(false, true, 0, dt).muted, "and the press doesn't go through");
+    check(!m.step(false, false, 0, dt).muted && !m.step(false, true, 0, dt).muted, "let go, the controllers play again");
+    m.open(false);
+    int frames = 0;
+    while (m.up && frames < 100) m.step(false, false, 1, dt), ++frames;
+    check(frames >= 14 && frames <= 17, "walking off closes it");
+
+    check(our_keyboard_event(3, 0, 3) && our_keyboard_event(0, 0, 3), "our keyboard's events");
+    check(!our_keyboard_event(2, 0, 3) && !our_keyboard_event(0, 9, 3), "not an old one's or an overlay's");
+
+    const Vec3 head{1, 1.6f, 2};
+    const Screen hud = place_screen(head, {1, 0, 0}, 1.6f, 1.9f, 16.0f / 9.0f, -0.1f);
+    const Mat4 pose = keyboard_pose(head, hud);
+    const Vec3 at = position_of(pose), to_head = normalize(head - at);
+    check(at.x > head.x + 0.3f && near(at.z, head.z), "the keyboard is toward the screen");
+    check((head.y - at.y) / (at.x - head.x) > (head.y - hud.center.y + hud.height / 2) / 1.6f, "below its bottom edge");
+    const Vec3 facing = transform_direction(pose, {0, 0, 1});
+    check(near(facing.x, to_head.x) && near(facing.y, to_head.y) && near(facing.z, to_head.z), "facing you");
+
+    GripChord g;
+    g.step(true, 0, false, 0, dt);
+    check(g.step(true, 0, false, 0, dt, true).keyboard, "grip and left stick click opens the keyboard");
+    check(!g.step(false, 0, false, 0, dt).interact, "without interacting");
+    check(!g.step(false, 0, false, 0, dt, true).keyboard, "not without the grip");
+
+    check(parse_settings("key_chat = 0").key_chat == 0 && parse_settings("key_chat = 900").key_chat == 40,
+          "chat key can be turned off");
+}
+
 int main() {
+    test_text_entry();
     test_comfort();
     test_window_fit();
     test_food_use();

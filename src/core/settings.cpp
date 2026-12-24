@@ -78,6 +78,8 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_ability3", s.key_ability3);
     visit("key_ability4", s.key_ability4);
     visit("key_rotate_block", s.key_rotate_block);
+    visit("key_chat", s.key_chat);
+    visit("vr_keyboard", s.vr_keyboard);
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
@@ -168,6 +170,7 @@ void clamp(Settings& s) {
     s.key_ability3 = clamp_key(s.key_ability3, defaults.key_ability3);
     s.key_ability4 = s.key_ability4 == 0 ? 0 : clamp_key(s.key_ability4, defaults.key_ability4);
     s.key_rotate_block = clamp_key(s.key_rotate_block, defaults.key_rotate_block);
+    s.key_chat = s.key_chat == 0 ? 0 : clamp_key(s.key_chat, defaults.key_chat);
     s.menu_key = clamp_key(s.menu_key, defaults.menu_key);
 }
 

@@ -8,7 +8,7 @@ namespace hvr {
 // Key values are SDL3 scancodes, which name physical keys on any layout.
 namespace scancode {
 constexpr int A = 4, D = 7, E = 8, F = 9, Q = 20, R = 21, S = 22, W = 26;
-constexpr int Escape = 41, Tab = 43, Space = 44;
+constexpr int Return = 40, Escape = 41, Tab = 43, Space = 44;
 constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104;
 constexpr int LCtrl = 224, LShift = 225;
 }  // namespace scancode
@@ -103,6 +103,8 @@ struct Settings {
     int key_ability3 = scancode::R;
     int key_ability4 = scancode::F13;
     int key_rotate_block = scancode::R;
+    int key_chat = scancode::Return;  // Hytale's Toggle Chat (0 = none)
+    bool vr_keyboard = true;        // the left stick's click opens SteamVR's keyboard in menus, and with the right grip, chat
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.
     bool swing_releases_charge = true;

@@ -67,6 +67,7 @@ puts it back.
 | Right trigger | Attack / break (left click) |
 | Left trigger | Use / place (right click) |
 | Left stick | Move, click to sprint |
+| Left stick click in menus | SteamVR's keyboard, to type in the text box you clicked (B or another click closes it) |
 | Right stick | Turn (in the world; flick up/down for the hotbar), look, or scroll in menus |
 | A | Jump |
 | B | Back (Esc) |
@@ -79,6 +80,7 @@ puts it back.
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
 | Right grip + right stick left or right | Rotate the block you're placing |
+| Right grip + left stick click | Open chat and the keyboard; Enter sends |
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |

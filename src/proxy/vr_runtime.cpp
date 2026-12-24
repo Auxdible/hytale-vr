@@ -19,6 +19,7 @@
 #include "../core/item_shape.h"
 #include "../core/held_moves.h"
 #include "../core/stereo_math.h"
+#include "../core/text_entry.h"
 #include "avatar.h"
 #include "gl_api.h"
 #include "gl_hooks.h"
@@ -195,8 +196,23 @@ DWORD WINAPI start_worker(void*) {
     return 0;
 }
 
+// Typing with SteamVR's keyboard (render thread).
+TypingMode g_typing;
+TypeQueue g_type_queue;
+uint64_t g_keyboard_id = 0;  // goes with each opening, so a late event from the last one isn't taken for this one's
+
+void close_keyboard(const char* why) {
+    if (!g_typing.up) return;
+    g_typing.close();
+    if (::vr::VROverlay()) ::vr::VROverlay()->HideKeyboard();
+    logf("Keyboard closed (%s)", why);
+}
+
 // Render thread: tears the session down.
 void shutdown_now() {
+    close_keyboard("VR is stopping");
+    g_type_queue.clear(sdl::inject_key);
+    g_typing = TypingMode{};
     sdl::set_keep_focus(false);
     sdl::stop_pointing();
     input::release_all();
@@ -587,6 +603,75 @@ void place_screen_now(const Settings& settings) {
     g_cinema_screen = g_view.screen;
 }
 
+// Shows SteamVR's keyboard, and opens Hytale's chat for it first if asked to.
+void open_keyboard(const Settings& s, bool chat) {
+    // Whatever happens, the buttons that asked for it do nothing else.
+    g_typing.close();
+    ::vr::IVROverlay* overlay = ::vr::VROverlay();
+    if (!overlay) return;
+    // Minimal: each key comes as it's pressed, since the text shows in Hytale.
+    const ::vr::EVROverlayError error = overlay->ShowKeyboard(
+        ::vr::k_EGamepadTextInputModeNormal, ::vr::k_EGamepadTextInputLineModeSingleLine,
+        ::vr::KeyboardFlag_Minimal | ::vr::KeyboardFlag_ShowArrowKeys, "Hytale", 256, "", ++g_keyboard_id);
+    if (error != ::vr::VROverlayError_None) {
+        logf("SteamVR couldn't show its keyboard: %s", overlay->GetOverlayErrorNameFromEnum(error));
+        return;
+    }
+    const Mat4 pose = keyboard_pose(position_of(g_hmd), g_view.screen);
+    ::vr::HmdMatrix34_t at{};
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 4; ++column) at.m[row][column] = pose.at(row, column);
+    overlay->SetKeyboardTransformAbsolute(::vr::TrackingUniverseStanding, &at);
+    g_typing.open(chat);
+    // Hytale's keys and buttons go up before anything is typed.
+    input::release_all();
+    if (chat && s.key_chat > 0) g_type_queue.add({{}, s.key_chat});
+    logf("Keyboard opened%s", chat ? " with chat" : "");
+}
+
+void keyboard_event(const ::vr::VREvent_t& event) {
+    // We only read SteamVR's global events, never an overlay's own queue, so
+    // a character that SteamVR sends to both still comes here once.
+    const ::vr::VREvent_Keyboard_t& keyboard = event.data.keyboard;
+    if (!g_typing.up || !our_keyboard_event(keyboard.uUserValue, keyboard.overlayHandle, g_keyboard_id)) return;
+    if (event.eventType != ::vr::VREvent_KeyboardCharInput) {
+        close_keyboard(event.eventType == ::vr::VREvent_KeyboardDone ? "done" : "by SteamVR");
+        return;
+    }
+    g_typing.walking = 0;
+    for (TypeStep& step : split_char_input(keyboard.cNewInput, sizeof(keyboard.cNewInput))) {
+        const int key = step.key;
+        g_type_queue.add(std::move(step));
+        // Escape leaves the text box, and Enter sends the chat message: a
+        // second Enter would only open chat again.
+        if (key == type_key::Escape || (key == type_key::Return && g_typing.chat)) {
+            close_keyboard(key == type_key::Escape ? "Escape" : "chat sent");
+            return;
+        }
+    }
+}
+
+// Forgets anything the controllers were in the middle of, so it doesn't carry
+// on when the keyboard closes.
+void drop_controller_state() {
+    input::release_all();
+    sdl::laser_off();
+    g_was_hovering = false;
+    g_swing.click_frames = 0;
+    g_swing.pending[0] = g_swing.pending[1] = false;
+    g_charge_primary = g_charge_use = ChargeRelease{};
+    g_throw = Throw{};
+    g_bow = BowDraw{};
+    g_taps = Taps{};
+    g_act = HandAction{};
+    g_chord = GripChord{};
+    g_off_trigger = Pressed{};
+    g_touch.key = 0;
+    g_plugin_click = g_reload_touched = g_crouch_key = g_stand_to_eat = false;
+    g_sprinting = g_stick_moving = false;
+    g_scroll = 0;
+}
+
 void handle_events() {
     ::vr::VREvent_t event{};
     while (::vr::VRSystem()->PollNextEvent(&event, sizeof(event))) {
@@ -595,12 +680,17 @@ void handle_events() {
             ::vr::VRSystem()->AcknowledgeQuit_Exiting();
             g_stop_requested = true;
         }
+        if (event.eventType == ::vr::VREvent_KeyboardCharInput || event.eventType == ::vr::VREvent_KeyboardDone ||
+            event.eventType == ::vr::VREvent_KeyboardClosed || event.eventType == ::vr::VREvent_KeyboardClosed_Global)
+            keyboard_event(event);
     }
 }
 
 void controls(const FrameContext& context, float dt) {
     const Settings& s = *context.settings;
     poll_plugin();
+    // Even once the keyboard is closed: the last Enter may still be on its way.
+    g_type_queue.step(sdl::inject_text, sdl::inject_key);
     for (HandView& hand : g_view.hands) hand.laser = hand.hovering = false;
     g_view.character_arms = s.character_arms;
     g_view.arm_scale = s.arm_size / (32.0f * std::max(s.world_scale, 0.1f));
@@ -620,6 +710,27 @@ void controls(const FrameContext& context, float dt) {
     const bool chord_grip = chord_world && boolean(g_actions.hotbar_next).down;
     if (boolean(g_actions.vr_menu).pressed && !chord_grip) g_menu_button = true;
     if (boolean(g_actions.recenter).pressed && !chord_grip) g_recenter = true;
+
+    // While SteamVR's keyboard is up, the controllers type and do nothing else.
+    {
+        bool buttons = false;
+        for (const auto action : {g_actions.primary, g_actions.secondary, g_actions.jump, g_actions.back,
+                                  g_actions.inventory, g_actions.vr_menu, g_actions.sprint, g_actions.hotbar_next})
+            buttons = buttons || boolean(action).down;
+        float x, y;
+        stick(g_actions.move, x, y);
+        const TypingMode::Out typing =
+            g_typing.step(context.menu_open || boolean(g_actions.back).pressed || boolean(g_actions.sprint).pressed,
+                          buttons, std::sqrt(x * x + y * y), dt);
+        if (typing.close) {
+            if (::vr::VROverlay()) ::vr::VROverlay()->HideKeyboard();
+            logf("Keyboard closed (from the controllers or the VR menu)");
+        }
+        if (typing.muted) {
+            drop_controller_state();
+            return;
+        }
+    }
 
     // Laser pointer: drives the mouse whenever Hytale shows a cursor or our menu is open.
     const bool pointer_mode = context.menu_open || !context.game_relative;
@@ -680,6 +791,13 @@ void controls(const FrameContext& context, float dt) {
                                                     ::vr::k_ulInvalidInputValueHandle);
     g_was_hovering = hovering;
     g_pointer_was_active = pointer_mode;
+
+    if (s.controller_input && s.vr_keyboard && pointer_mode && !context.menu_open &&
+        boolean(g_actions.sprint).pressed) {
+        open_keyboard(s, false);
+        drop_controller_state();
+        return;
+    }
 
     if (!s.controller_input) {
         input::release_all();
@@ -979,7 +1097,13 @@ void controls(const FrameContext& context, float dt) {
     if (play && chord_world && !pointer_mode) {
         const unsigned face = (jump_button.pressed ? 1u : 0u) | (back_button.pressed ? 2u : 0u) |
                               (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
-        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(g_actions.recenter).pressed, lx, dt);
+        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(g_actions.recenter).pressed, lx, dt,
+                             s.vr_keyboard && boolean(g_actions.sprint).pressed);
+        if (chord.keyboard) {
+            open_keyboard(s, true);
+            drop_controller_state();
+            return;
+        }
     } else {
         g_chord = GripChord{};
     }
