@@ -10,6 +10,14 @@ class HeldKindsTest {
     }
 
     @Test
+    void healthFlag() {
+        assertEquals("+hp85.50/100.00", HeldKinds.healthFlag(85.5f, 100f));
+        assertEquals("+hp0.00/100.00", HeldKinds.healthFlag(-3f, 100f));
+        assertEquals("", HeldKinds.healthFlag(5f, 0f));
+        assertEquals("", HeldKinds.healthFlag(Float.NaN, 100f));
+    }
+
+    @Test
     void rangedWeapons() {
         assertEquals("bow", kind("Weapon_Shortbow_Vampire", "Bow", true, false));
         assertEquals("crossbow", kind("Weapon_Crossbow_Iron", "Crossbow", true, false));

@@ -8,6 +8,13 @@
   play while it's up. "Type with SteamVR's keyboard" (Controls tab, on) turns
   it off. If you moved Hytale's Toggle Chat off Enter, set `key_chat` in
   settings.ini to that key's SDL scancode.
+- "Swap the sticks" (Controls tab): the right stick moves you and the left one
+  turns, along with their clicks, for playing left-handed.
+- "Vibration strength" (Controls tab) sets how strongly the controllers buzz,
+  or turns it off.
+- Both controllers buzz when you take damage, harder for a bigger hit ("Buzz
+  when you take damage", Controls tab, on). Install the server plugin from the
+  same build.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette, the fade inside blocks and steady view in
   one tap.

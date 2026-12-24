@@ -18,6 +18,7 @@
 #include "../core/wall_fade.h"
 #include "../core/controls.h"
 #include "../core/item_shape.h"
+#include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
@@ -256,6 +257,14 @@ void stick(::vr::VRActionHandle_t action, float& x, float& y) {
     }
 }
 
+// Every vibration goes through here, so the strength setting covers them all.
+void haptic(const Settings& s, int hand, float seconds, float frequency, float amplitude) {
+    amplitude = std::fmin(1.0f, amplitude * s.haptics);
+    if (amplitude <= 0 || !g_actions.haptic[hand]) return;
+    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, seconds, frequency, amplitude,
+                                                ::vr::k_ulInvalidInputValueHandle);
+}
+
 float g_hand_speed[2] = {};  // meters per second, this frame
 Vec3 g_hand_velocity[2];      // meters per second, standing space, this frame
 
@@ -277,6 +286,8 @@ std::string g_held_kind = "none";
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
 bool g_hytale_crouched = false, g_creative = false;
 bool g_can_reload = false, g_unloaded = false;  // a crossbow with room for arrows, and with none loaded
+DamageBuzz g_damage;
+float g_hurt = 0;  // 0..1: a hit the controllers have yet to buzz for
 FoodUse g_food;
 bool g_stand_to_eat = false;  // Hytale places food instead of eating it while crouched
 bool g_crouch_key = false;    // the crouch key is held
@@ -375,6 +386,7 @@ void poll_plugin() {
             g_creative = state.creative;
             g_can_reload = state.reload;
             g_unloaded = state.empty;
+            g_hurt = std::fmax(g_hurt, g_damage.step(state.health, state.max_health, GetTickCount64()));
             g_aim_at = GetTickCount64();
             if (!g_aim_asked_along.empty()) {
                 g_aim_answer_along = g_aim_asked_along.front();
@@ -400,6 +412,7 @@ void poll_plugin() {
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
+        g_damage = DamageBuzz{};
     }
 }
 
@@ -726,6 +739,11 @@ void controls(const FrameContext& context, float dt) {
     g_view.dot = false;
     g_motion = 0;
     if (!g_actions.ready) return;
+    if (g_hurt > 0) {
+        if (s.damage_buzz && s.controller_input)
+            for (int hand = 0; hand < 2; ++hand) haptic(s, hand, 0.06f + 0.16f * g_hurt, 70.0f, g_hurt);
+        g_hurt = 0;
+    }
 
     ::vr::VRActiveActionSet_t active{};
     active.ulActionSet = g_actions.set;
@@ -733,23 +751,30 @@ void controls(const FrameContext& context, float dt) {
 
     for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].valid = hand_pose(hand, g_view.hands[hand].pose);
 
-    // In the world the right grip held makes the face buttons and the right
+    // With the sticks swapped, each does the other's work, its click too, so
+    // the right grip's pick and rotate go with the stick that turns you.
+    const ::vr::VRActionHandle_t move_stick = s.swap_sticks ? g_actions.look : g_actions.move;
+    const ::vr::VRActionHandle_t turn_stick = s.swap_sticks ? g_actions.move : g_actions.look;
+    const ::vr::VRActionHandle_t move_click = s.swap_sticks ? g_actions.recenter : g_actions.sprint;
+    const ::vr::VRActionHandle_t turn_click = s.swap_sticks ? g_actions.sprint : g_actions.recenter;
+
+    // In the world the right grip held makes the face buttons and the turning
     // stick's click Hytale's abilities and pick block (see GripChord).
     const bool chord_world = s.controller_input && g_world_frame && context.game_relative && !context.menu_open;
     const bool chord_grip = chord_world && boolean(g_actions.hotbar_next).down;
     if (boolean(g_actions.vr_menu).pressed && !chord_grip) g_menu_button = true;
-    if (boolean(g_actions.recenter).pressed && !chord_grip) g_recenter = true;
+    if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
     // While SteamVR's keyboard is up, the controllers type and do nothing else.
     {
         bool buttons = false;
         for (const auto action : {g_actions.primary, g_actions.secondary, g_actions.jump, g_actions.back,
-                                  g_actions.inventory, g_actions.vr_menu, g_actions.sprint, g_actions.hotbar_next})
+                                  g_actions.inventory, g_actions.vr_menu, move_click, g_actions.hotbar_next})
             buttons = buttons || boolean(action).down;
         float x, y;
-        stick(g_actions.move, x, y);
+        stick(move_stick, x, y);
         const TypingMode::Out typing =
-            g_typing.step(context.menu_open || boolean(g_actions.back).pressed || boolean(g_actions.sprint).pressed,
+            g_typing.step(context.menu_open || boolean(g_actions.back).pressed || boolean(move_click).pressed,
                           buttons, std::sqrt(x * x + y * y), dt);
         if (typing.close) {
             if (::vr::VROverlay()) ::vr::VROverlay()->HideKeyboard();
@@ -815,14 +840,12 @@ void controls(const FrameContext& context, float dt) {
     }
     if (!pointer_mode || !s.controller_input) sdl::stop_pointing();
     else if (!hovering) sdl::laser_off();
-    if (hovering && !g_was_hovering && g_actions.haptic[pointer_hand])
-        ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[pointer_hand], 0, 0.015f, 150.0f, 0.25f,
-                                                    ::vr::k_ulInvalidInputValueHandle);
+    if (hovering && !g_was_hovering) haptic(s, pointer_hand, 0.015f, 150.0f, 0.25f);
     g_was_hovering = hovering;
     g_pointer_was_active = pointer_mode;
 
     if (s.controller_input && s.vr_keyboard && pointer_mode && !context.menu_open &&
-        boolean(g_actions.sprint).pressed) {
+        boolean(move_click).pressed) {
         open_keyboard(s, false);
         drop_controller_state();
         return;
@@ -878,9 +901,7 @@ void controls(const FrameContext& context, float dt) {
                 } else if (!send_swing(hand, speed, s.world_scale)) {
                     g_swing.click_frames = 3;  // long enough for Hytale to see the press
                 }
-                if (g_actions.haptic[hand])
-                    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.04f, 120.0f, 0.6f,
-                                                                ::vr::k_ulInvalidInputValueHandle);
+                haptic(s, hand, 0.04f, 120.0f, 0.6f);
             }
             if (g_swing.pending[hand]) {
                 g_swing.pending_t[hand] += dt;
@@ -922,9 +943,7 @@ void controls(const FrameContext& context, float dt) {
         if ((fired_primary || fired_use) && settle > 0 && length(g_hand_velocity[attack_hand]) > 0.5f)
             g_throw = Throw{settle, normalize(g_hand_velocity[attack_hand])};
         if (fired_primary || fired_use) {
-            if (g_actions.haptic[attack_hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[attack_hand], 0, 0.05f, 110.0f, 0.8f,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            haptic(s, attack_hand, 0.05f, 110.0f, 0.8f);
         }
     } else {
         g_charge_primary = ChargeRelease{};
@@ -944,9 +963,7 @@ void controls(const FrameContext& context, float dt) {
         const HandView& bow = g_view.hands[holder];
         const HandView& string = g_view.hands[string_hand];
         const auto buzz = [&](int hand, float seconds, float frequency, float amplitude) {
-            if (g_actions.haptic[hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, seconds, frequency, amplitude,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            haptic(s, hand, seconds, frequency, amplitude);
         };
         if (bow.valid && string.valid && grab.down) {
             const Vec3 grip = position_of(bow.pose * translation(kPalm));
@@ -1084,14 +1101,12 @@ void controls(const FrameContext& context, float dt) {
     if (g_world_frame && !pointer_mode && !context.menu_open) {
         const Pressed* triggers[2] = {&left_trigger, &right_trigger};
         for (int hand = 0; hand < 2; ++hand)
-            if (triggers[hand]->pressed && g_actions.haptic[hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.012f, 200.0f, 0.3f,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            if (triggers[hand]->pressed) haptic(s, hand, 0.012f, 200.0f, 0.3f);
     }
 
     const bool play = !context.menu_open;
     float mx, my;
-    stick(g_actions.move, mx, my);
+    stick(move_stick, mx, my);
     {
         // In the world the stick walks where you look (or your other hand
         // points), even while Hytale's camera is still turning to catch up:
@@ -1119,15 +1134,15 @@ void controls(const FrameContext& context, float dt) {
     input::key(s.key_left, move.left);
     input::key(s.key_right, move.right);
     float lx, ly;
-    stick(g_actions.look, lx, ly);
+    stick(turn_stick, lx, ly);
     const Pressed jump_button = boolean(g_actions.jump), back_button = boolean(g_actions.back),
                   inventory_button = boolean(g_actions.inventory), menu_button = boolean(g_actions.vr_menu);
     GripChord::Out chord;
     if (play && chord_world && !pointer_mode) {
         const unsigned face = (jump_button.pressed ? 1u : 0u) | (back_button.pressed ? 2u : 0u) |
                               (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
-        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(g_actions.recenter).pressed, lx, dt,
-                             s.vr_keyboard && boolean(g_actions.sprint).pressed);
+        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(turn_click).pressed, lx, dt,
+                             s.vr_keyboard && boolean(move_click).pressed);
         if (chord.keyboard) {
             open_keyboard(s, true);
             drop_controller_state();
@@ -1154,9 +1169,7 @@ void controls(const FrameContext& context, float dt) {
             if (reload_armed && down_for > 0.4f) {
                 reload_armed = false;
                 ability_frames[3] = 4;
-                if (g_actions.haptic[item_hand(s)])
-                    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[item_hand(s)], 0, 0.15f, 60.0f, 0.7f,
-                                                                ::vr::k_ulInvalidInputValueHandle);
+                haptic(s, item_hand(s), 0.15f, 60.0f, 0.7f);
             }
         } else {
             down_for = 0;
@@ -1185,14 +1198,12 @@ void controls(const FrameContext& context, float dt) {
     }
     if (chord.ability >= 0 || chord.pick_block || chord.rotate_block) {
         const int hand = s.left_handed ? 0 : 1;
-        if (g_actions.haptic[hand])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.02f, 160.0f, 0.4f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, hand, 0.02f, 160.0f, 0.4f);
     }
     input::key(s.key_jump, play && jump_button.down && !chord.modifier);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
     const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down;
-    const Pressed sprint_button = boolean(g_actions.sprint);
+    const Pressed sprint_button = boolean(move_click);
     if (s.toggle_sprint) {
         if (play && sprint_button.pressed) g_sprinting = !g_sprinting;
         if (!play || !g_stick_moving) g_sprinting = false;
@@ -1414,9 +1425,7 @@ void place_hotbar(const Settings& s) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
         g_touch.key = 30 + slot;  // SDL scancodes for 1-9
         g_touch.press_frames = 3;
-        if (g_actions.haptic[finger_hand])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[finger_hand], 0, 0.02f, 160.0f, 0.4f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
     g_touch.slot = slot;
 }
@@ -1470,9 +1479,7 @@ void crossbow_reload_spot(const Settings& s, const stereo::EyeSetup& setup, int 
     g_reload_near = apart < 0.14f;
     if (touched) {
         g_reload_touched = true;
-        if (g_actions.haptic[off])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.1f, 80.0f, 0.6f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, off, 0.1f, 80.0f, 0.6f);
     }
     const bool lowered = normalize(transform_direction(g_view.hands[main].pose, {0, 0, -1})).y < -0.5f;
     g_view.reload_area = g_reload_near             ? 1.0f
@@ -1506,16 +1513,12 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     // Your other hand near the handle lights up; holding its trigger there
     // takes hold, and letting go of the trigger lets go of the item.
     const bool in_reach = std::fabs(along) > 0.04f && std::fabs(along) < reach && away < 0.12f && !g_reload_near;
-    if (in_reach && !g_two_hand_near && !g_two_hands && g_actions.haptic[off])
-        ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.015f, 160.0f, 0.25f,
-                                                    ::vr::k_ulInvalidInputValueHandle);
+    if (in_reach && !g_two_hand_near && !g_two_hands) haptic(s, off, 0.015f, 160.0f, 0.25f);
     g_two_hand_near = in_reach;
     if (!g_two_hands && in_reach && g_off_trigger.pressed) {
         g_two_hands = true;
         g_two_hand_sign = along > 0 ? 1.0f : -1.0f;
-        if (g_actions.haptic[off])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.04f, 120.0f, 0.5f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, off, 0.04f, 120.0f, 0.5f);
     }
     if (g_two_hands && !g_off_trigger.down) g_two_hands = false;
     g_view.hands[off].glow = g_two_hands ? 1.0f : in_reach ? 0.5f : 0.0f;

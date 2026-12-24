@@ -300,7 +300,7 @@ void tab_world(Settings& s) {
     ImGui::SameLine();
     changed |= ImGui::RadioButton("your other hand points", &s.move_with, 1);
     changed |= ImGui::Checkbox("Toggle sprint", &s.toggle_sprint);
-    hint("Click the left stick to sprint; you keep sprinting until you stop moving or click again.");
+    hint("Click the stick you move with to sprint; you keep sprinting until you stop moving or click again.");
     changed |= ImGui::Checkbox("Seated", &s.seated);
     hint("For playing sitting down: you see from your character's eyes, and leaning doesn't crouch or walk.");
     if (!s.seated) {
@@ -377,7 +377,7 @@ void tab_world(Settings& s) {
     ImGui::Spacing();
     if (ImGui::Button("Recenter")) session::recenter();
     ImGui::SameLine();
-    hint("or click the right stick");
+    hint(s.swap_sticks ? "or click the left stick" : "or click the right stick");
     ImGui::Spacing();
     hint(("Renderer: " + stereo::summary()).c_str());
 }
@@ -392,26 +392,35 @@ void tab_screen(Settings& s) {
     ImGui::Spacing();
     if (ImGui::Button("Recenter screen")) session::recenter();
     ImGui::SameLine();
-    hint("or click the right stick");
+    hint(s.swap_sticks ? "or click the left stick" : "or click the right stick");
 }
 
 void tab_controls(Settings& s) {
     bool changed = false;
     changed |= ImGui::Checkbox("Play with controllers", &s.controller_input);
     changed |= ImGui::Checkbox("Left-handed (laser on the left hand)", &s.left_handed);
+    changed |= ImGui::Checkbox("Swap the sticks", &s.swap_sticks);
+    hint("The right stick moves you and the left one turns, along with their clicks.");
     changed |= ImGui::Checkbox("Type with SteamVR's keyboard", &s.vr_keyboard);
-    hint("Click the left stick in a menu, or right grip + left stick click in the world for chat. B closes it.");
+    hint("Click the stick you move with in a menu, or with the right grip in the world for chat. B closes it.");
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
+    changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
+    hint("How strongly the controllers buzz. 0 turns it off.");
+    if (s.haptics > 0) {
+        changed |= ImGui::Checkbox("Buzz when you take damage", &s.damage_buzz);
+        hint("Both controllers, harder for a bigger hit. Needs the server plugin from the same build.");
+    }
     if (changed) app::settings_changed();
     ImGui::Spacing();
+    const bool swap = s.swap_sticks;
     const char* rows[][2] = {
         {"Laser + trigger", "Click what you point at"},
         {"Right trigger", "Attack / break (left click)"},
         {"Left trigger", "Use / place (right click)"},
-        {"Left stick", "Move, click to sprint"},
-        {"Left stick click in menus", "Keyboard, for the text box you clicked"},
-        {"Right stick", "Turn (in the world), look, or scroll in menus"},
+        {swap ? "Right stick" : "Left stick", "Move, click to sprint"},
+        {swap ? "Right stick click in menus" : "Left stick click in menus", "Keyboard, for the text box you clicked"},
+        {swap ? "Left stick" : "Right stick", "Turn (in the world), look, or scroll in menus"},
         {"A", "Jump"},
         {"B", "Back (Esc)"},
         {"X", "Inventory"},
@@ -419,10 +428,10 @@ void tab_controls(Settings& s) {
         {"Left grip", "Crouch"},
         {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
-        {"Right grip + right stick", "Click to pick a block, left or right to rotate it"},
-        {"Right grip + left stick click", "Chat, with the keyboard"},
-        {"Right stick up / down", "Previous or next hotbar slot"},
-        {"Right stick click", "Recenter"},
+        {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},
+        {swap ? "Right grip + right stick click" : "Right grip + left stick click", "Chat, with the keyboard"},
+        {swap ? "Left stick up / down" : "Right stick up / down", "Previous or next hotbar slot"},
+        {swap ? "Left stick click" : "Right stick click", "Recenter"},
     };
     if (ImGui::BeginTable("controls", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
         ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthFixed, 170 * g_scale);

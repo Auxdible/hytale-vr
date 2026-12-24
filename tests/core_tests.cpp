@@ -2,6 +2,7 @@
 #include "../src/core/comfort.h"
 #include "../src/core/wall_fade.h"
 #include "../src/core/controls.h"
+#include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/item_shape.h"
@@ -172,6 +173,9 @@ void test_settings_round_trip() {
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
 
+    check(!parse_settings("").swap_sticks && parse_settings("swap_sticks = true\n").swap_sticks, "sticks swap when asked");
+    check(near(parse_settings("haptics = 9\n").haptics, 1.5f) && parse_settings("haptics = 0\n").haptics == 0,
+          "vibration strength is clamped and can be off");
     check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
     const Settings old_hands = parse_settings("hand_size = 0.8\n");
     check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");
@@ -486,6 +490,11 @@ void test_held_moves() {
         const HeldState crossbow = parse_held("crossbow+reload+empty");
         check(crossbow.reload && crossbow.empty && !plain.reload && !plain.empty, "reload flags");
         check(parse_held("").kind == "item", "an empty kind is an item");
+        const HeldState hurt = parse_held("crossbow+reload+hp42.50/120.00");
+        check(hurt.kind == "crossbow" && hurt.reload && near(hurt.health, 42.5f) && near(hurt.max_health, 120),
+              "health along with other flags");
+        check(plain.health < 0 && plain.max_health == 0, "an older plugin says nothing about health");
+        check(parse_held("item+hp").health < 0 && parse_held("item+hp5").health < 0, "half a health flag is none");
     }
     check(charges("spear") && charges("staff") && charges("throw") && charges("weapon"), "held moves charge");
     check(!charges("tool") && !charges("bow") && !charges("none"), "tools and bows don't charge");
@@ -699,9 +708,35 @@ void test_text_entry() {
           "chat key can be turned off");
 }
 
+void test_damage_buzz() {
+    using namespace hvr;
+    DamageBuzz d;
+    uint64_t t = 1000;
+    const auto next = [&](float health, float max) { return d.step(health, max, t += 80); };
+    check(next(40, 100) == 0, "the first reading doesn't buzz");
+    const float light = next(35, 100);
+    check(light > 0.2f && light < 0.5f, "a small hit buzzes lightly");
+    t += 300;
+    check(next(5, 100) == 1, "a big hit buzzes fully");
+    check(next(100, 100) == 0, "healing or respawning doesn't buzz");
+    t += 300;
+    check(next(99.5f, 100) == 0 && next(99, 100) == 0 && next(98.5f, 100) == 0, "slow ticks don't buzz");
+    check(next(98.5f, 150) == 0 && next(98.5f, 150) == 0, "a higher max doesn't buzz");
+    check(next(150, 150) == 0 && next(150, 100) == 0 && next(100, 100) == 0, "nor health held down by a lower one");
+    check(next(80, 100) > 0, "hits after that do");
+    check(next(60, 100) == 0 && next(60, 100) == 0 && next(60, 100) == 0 && next(60, 100) > 0,
+          "a hit right after another waits its turn");
+    t += 300;
+    check(next(-1, 0) == 0 && next(20, 100) == 0, "health coming back after answers without it doesn't buzz");
+    t += 5000;
+    check(next(5, 100) == 0, "nor the first reading after a long gap");
+    check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
+}
+
 int main() {
     test_wall_fade();
     test_text_entry();
+    test_damage_buzz();
     test_comfort();
     test_window_fit();
     test_food_use();
