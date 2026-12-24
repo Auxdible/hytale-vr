@@ -387,7 +387,7 @@ void Scene::draw(int first, int count, const Mat4& view_projection, const Mat4& 
     glr.glDrawArrays(gl::TRIANGLES, first, count);
 }
 
-void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
+void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     const Screen& s = scene.screen;
     const Mat4 screen_frame = translation(s.center) * rotation_y(s.yaw);
     glr.glEnable(gl::DEPTH_TEST);
@@ -432,8 +432,17 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
         const float length = hand.laser_length;
         const float beam[4] = {hand.hovering ? 1.0f : 0.75f, hand.hovering ? 0.78f : 0.82f, hand.hovering ? 0.3f : 0.95f,
                                hand.hovering ? 0.85f : 0.45f};
-        draw(kCubeFirst, kCubeCount, vp,
-             aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.003f, 0.003f, length}), 1, beam);
+        const Mat4 line = aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.003f, 0.003f, length});
+        if (in_world) {
+            // Faint through blocks, so you can always see where you point.
+            const float through[4] = {beam[0], beam[1], beam[2], beam[3] * 0.5f};
+            glr.glDepthMask(0);
+            glr.glDisable(gl::DEPTH_TEST);
+            draw(kCubeFirst, kCubeCount, vp, line, 1, through);
+            glr.glEnable(gl::DEPTH_TEST);
+            glr.glDepthMask(1);
+        }
+        draw(kCubeFirst, kCubeCount, vp, line, 1, beam);
     }
     const std::pair<float, const Mat4*> areas[] = {{scene.grip_area, &scene.grip_area_model},
                                                    {scene.reload_area, &scene.reload_area_model}};
@@ -464,8 +473,11 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
             draw(kCubeFirst, kCubeCount, vp,
                  aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.002f, 0.002f, length}), 1, beam);
             const float size = std::clamp(length * 0.012f, 0.006f, 0.04f);
+            // The mark sits on what it marks, so it isn't tested against it.
+            glr.glDisable(gl::DEPTH_TEST);
             draw(kCubeFirst, kCubeCount, vp, aim(scene.target_point - forward * 0.01f, forward) * hvr::scale({size, size, size}),
                  1, mark);
+            glr.glEnable(gl::DEPTH_TEST);
             glr.glDepthMask(1);
         }
     }
@@ -476,6 +488,56 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
         draw(kQuadFirst, kQuadCount, vp, screen_frame * translation(local) * hvr::scale({0.03f, 0.03f, 1}), 5, dot_color);
     }
 }
+
+namespace {
+
+// The format of the depth image attached to the framebuffer bound at target.
+GLenum depth_format(GLenum target) {
+    GLint type = 0, name = 0, format = 0;
+    glr.glGetFramebufferAttachmentParameteriv(target, gl::DEPTH_ATTACHMENT, gl::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    if (!type) return 0;
+    glr.glGetFramebufferAttachmentParameteriv(target, gl::DEPTH_ATTACHMENT, gl::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &name);
+    if (type == static_cast<GLint>(gl::TEXTURE)) {
+        GLint bound = 0;
+        glr.glGetIntegerv(gl::TEXTURE_BINDING_2D, &bound);
+        glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(name));
+        glr.glGetTexLevelParameteriv(gl::TEXTURE_2D, 0, gl::TEXTURE_INTERNAL_FORMAT, &format);
+        glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(bound));
+    } else if (glr.glGetNamedRenderbufferParameteriv) {
+        glr.glGetNamedRenderbufferParameteriv(static_cast<GLuint>(name), gl::RENDERBUFFER_INTERNAL_FORMAT, &format);
+    }
+    return static_cast<GLenum>(format);
+}
+
+// Depth only copies between images of the same format, and which one Hytale
+// uses is up to Hytale. Gives the framebuffer being drawn to a depth image like
+// the one being read, in place of its own. Returns whether that changed it.
+bool match_depth(int width, int height) {
+    const GLenum theirs = depth_format(gl::READ_FRAMEBUFFER), ours = depth_format(gl::DRAW_FRAMEBUFFER);
+    GLint type = 0, name = 0;
+    glr.glGetFramebufferAttachmentParameteriv(gl::DRAW_FRAMEBUFFER, gl::DEPTH_ATTACHMENT,
+                                              gl::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    if (!theirs || theirs == ours || type != static_cast<GLint>(gl::RENDERBUFFER)) {
+        logf("Hands: Hytale's depth is 0x%x, ours 0x%x", theirs, ours);
+        return false;
+    }
+    glr.glGetFramebufferAttachmentParameteriv(gl::DRAW_FRAMEBUFFER, gl::DEPTH_ATTACHMENT,
+                                              gl::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &name);
+    const GLuint buffer = static_cast<GLuint>(name);
+    const bool stencil = theirs == gl::DEPTH24_STENCIL8 || theirs == 0x8CAD /* DEPTH32F_STENCIL8 */;
+    glr.glFramebufferRenderbuffer(gl::DRAW_FRAMEBUFFER, gl::DEPTH_STENCIL_ATTACHMENT, gl::RENDERBUFFER, 0);
+    glr.glBindRenderbuffer(gl::RENDERBUFFER, buffer);
+    glr.glRenderbufferStorage(gl::RENDERBUFFER, theirs, width, height);
+    glr.glFramebufferRenderbuffer(gl::DRAW_FRAMEBUFFER, stencil ? gl::DEPTH_STENCIL_ATTACHMENT : gl::DEPTH_ATTACHMENT,
+                                  gl::RENDERBUFFER, buffer);
+    const bool complete = glr.glCheckFramebufferStatus(gl::DRAW_FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
+    static int logged = 0;
+    if (logged++ < 2) logf("Hands: using Hytale's depth format 0x%x in place of 0x%x%s", theirs, ours, complete ? "" : ", but it doesn't fit");
+    glr.glGetError();
+    return complete;
+}
+
+}  // namespace
 
 void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projection, const Mat4& view,
                            const SceneView& scene, GLuint hud_texture, const HandDepth* depth) {
@@ -513,15 +575,19 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
             glr.glUniform4f(u_uv_, 0, 0, 1, 1);
         }
     }
-    // In Hytale's depth where it drew the held item, so the item and your
-    // hand cover each other properly; else on top of everything.
+    // In Hytale's own depth, so blocks, the held item and your hands cover each
+    // other properly; else on top of everything.
     bool shared = false;
     if (depth && depth->fbo && depth_ok_) {
         for (int i = 0; i < 8 && glr.glGetError() != 0; ++i) {
         }
         glr.glBindFramebuffer(gl::READ_FRAMEBUFFER, depth->fbo);
         glr.glBlitFramebuffer(0, 0, depth->width, depth->height, 0, 0, width, height, gl::DEPTH_BUFFER_BIT, gl::NEAREST);
-        const GLenum error = glr.glGetError();
+        GLenum error = glr.glGetError();
+        if (error && match_depth(width, height)) {
+            glr.glBlitFramebuffer(0, 0, depth->width, depth->height, 0, 0, width, height, gl::DEPTH_BUFFER_BIT, gl::NEAREST);
+            error = glr.glGetError();
+        }
         glr.glBindFramebuffer(gl::READ_FRAMEBUFFER, fbo);
         if (error) {
             depth_ok_ = false;
@@ -538,7 +604,7 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         glr.glGetIntegerv(gl::DEPTH_FUNC, &old_func);
         glr.glDepthFunc(static_cast<GLenum>(depth->depth_func));
     }
-    if (scene.scope < 0.5f) draw_hands(shared ? depth->view_projection : vp, scene);
+    if (scene.scope < 0.5f) draw_hands(shared ? depth->view_projection : vp, scene, shared);
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));
     if (scene.vignette > 0.01f || scene.scope > 0.01f) {
         // Centered on straight ahead, which isn't the middle of an off-center eye image.

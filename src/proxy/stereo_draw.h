@@ -32,6 +32,7 @@ inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::D
     } else {
         stereo::settle();
         draw();
+        stereo::restore_culling();
     }
     if (moved) stereo::restore_first_person();
     QueryPerformanceCounter(&end);

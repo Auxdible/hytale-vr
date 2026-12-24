@@ -112,6 +112,19 @@ void test_stick() {
         std::string icon = "#define USE_SCENE_DATA_OVERRIDE 1\nmat4 InvViewMatrix;\n"
                            "vec3 cameraToFragment = normalize(fragPositionWS);\n";
         check(!add_water_fix(icon), "icon shaders have no scene matrices to use");
+        std::string faces = "mat4 InvViewMatrix;\nprocessBackfaceCulling(positionWS.xyz, fragNormalWS)";
+        check(add_face_fix(faces) && faces.find("(positionWS.xyz - InvViewMatrix[3].xyz, fragNormalWS)") != std::string::npos,
+              "faces dropped by where the eye is");
+        check(!add_face_fix(faces) && !add_face_fix(icon), "face fix only once, and not for icons");
+        std::string culling = "uniform sampler2D uHiZBuffer;\nboundingRect[0].x = clamp(boundingRect[0].x, 0, 1);\n"
+                              "maxDepth = max(depth, maxDepth);\n";
+        check(add_culling_fix(culling) &&
+                  culling == "uniform vec3 hvrCull;\nuniform sampler2D uHiZBuffer;\n"
+                             "boundingRect[0] -= hvrCull.xy;\n    boundingRect[1] += hvrCull.xy;\n    "
+                             "boundingRect[0].x = clamp(boundingRect[0].x, 0, 1);\n"
+                             "maxDepth = max(depth < hvrCull.z ? 1.0 : depth, maxDepth);\n",
+              "hidden things tested for both eyes");
+        check(!add_culling_fix(culling), "culling fix only once");
         std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
                              "sin(texCoords.y * uDistortionFrequency)\n";
         check(add_ripple_fix(ripple) && ripple.find("(texCoords.x + hvrViewCenter.x)") != std::string::npos,
