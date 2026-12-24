@@ -293,7 +293,7 @@ void tab_world(Settings& s) {
     ImGui::Spacing();
     ImGui::TextUnformatted("Hands");
     changed |= ImGui::Checkbox("Your character's arms", &s.character_arms);
-    if (s.character_arms) changed |= slider("Hand size", &s.arm_size, 0.4f, 2.0f, "%.2fx");
+    if (s.character_arms) changed |= slider("Hand size", &s.arm_size, 0.2f, 2.0f, "%.2fx");
     changed |= ImGui::Checkbox("Line to what you'll interact with", &s.target_line);
     changed |= ImGui::Checkbox("Use and place where your hand points", &s.aim_actions_by_hand);
     hint("Hytale's camera turns to your hand's target for the moment you click.");

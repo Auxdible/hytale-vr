@@ -61,7 +61,7 @@ struct Settings {
     bool character_arms = true;     // your character's forearms and hands from Hytale's files, not blocky hands
     bool aim_actions_by_hand = true;  // placing, using and shooting go where your hand points (needs the plugin for its target)
     bool target_line = true;        // a line from your hand to what you'll interact with (needs the plugin)
-    float arm_size = 0.8f;          // of your character's size in the world
+    float arm_size = 0.4f;          // of your character's size in the world
     bool hotbar_on_hand = true;     // the hotbar floats over the left controller
     float hotbar_width = 0.22f;     // meters
     float hotbar_left = 0.31f;      // where the hotbar is in Hytale's HUD, as fractions of the window

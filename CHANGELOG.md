@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Your hands are half the size they were. A Hand size you had set is halved
+  too, and the slider (World tab) now goes down to 0.2x. Held items keep
+  their size and stay in your fist.
 - Sharper picture: Hytale now draws as many pixels as each eye's image in the
   headset has, instead of the window's 1920x1080. "Sharpness to match the
   headset" (World tab, on by default) sets it; untick it to use the slider.

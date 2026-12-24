@@ -124,6 +124,12 @@ void test_settings_round_trip() {
     Settings clamped = parse_settings("screen_distance = 99\nmenu_key = -4\n# comment\nnonsense\nunknown = 3\n");
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
+
+    check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
+    const Settings old_hands = parse_settings("hand_size = 0.8\n");
+    check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");
+    check(near(parse_settings(format_settings(old_hands)).arm_size, 0.4f), "but only once");
+    check(near(parse_settings("hand_scale = 0.6\nhand_size = 0.8\n").arm_size, 0.6f), "the new size wins over the old");
 }
 
 void test_stereo_math() {
