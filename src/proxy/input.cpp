@@ -126,6 +126,15 @@ void key(int sdl_scancode, bool down) {
     }
 }
 
+void key_past_windows(int sdl_scancode, bool down) {
+    if (!down) {
+        key(sdl_scancode, false);
+        return;
+    }
+    if (sdl_scancode <= 0 || sdl_scancode >= 512 || g_sdl_keys[sdl_scancode]) return;
+    g_sdl_keys[sdl_scancode] = sdl::inject_key(sdl_scancode, true);
+}
+
 void mouse_button(int button, bool down) {
     if (button < 1 || button > 3) return;
     if (!down) {

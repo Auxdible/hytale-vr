@@ -8,9 +8,9 @@ namespace hvr {
 // Key values are SDL3 scancodes, which name physical keys on any layout.
 namespace scancode {
 constexpr int A = 4, D = 7, E = 8, F = 9, Q = 20, R = 21, S = 22, W = 26;
-constexpr int Escape = 41, Tab = 43, Space = 44;
+constexpr int Return = 40, Escape = 41, Tab = 43, Space = 44;
 constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104;
-constexpr int LCtrl = 224, LShift = 225;
+constexpr int LCtrl = 224, LShift = 225, LAlt = 226;
 }  // namespace scancode
 
 struct Settings {
@@ -36,11 +36,16 @@ struct Settings {
     bool tune_hytale = true;        // turn off view bobbing and camera shake in Hytale's own settings
     bool steady_view = true;        // smooths Hytale's camera sway out of the view while you walk
     bool toggle_sprint = true;      // a stick click starts sprinting until you stop moving
+    bool walk_softly = true;        // a light push of the stick walks slowly
+    int move_mode = 0;              // the stick moves you by 0 walking or 1 teleporting (needs the plugin)
     int move_with = 0;              // the stick walks where 0 your head or 1 your other hand points
     bool seated = false;            // playing sitting down: no crouching or walking by moving your head
     bool real_crouch = true;        // crouching in your room crouches your character
     float crouch_depth = 0.35f;     // meters your head drops before that counts as crouching
     float vignette = 0.5f;          // comfort: how much the edges darken while the stick moves or turns you (0 = off)
+
+    bool vignette_carried = true;   // and while you fall, glide or get knocked back, without the stick
+    bool wall_fade = true;          // black while your head is in a block (needs the server plugin)
 
     // Hands
     // Hytale's own first-person arms and held item. They are glued to your
@@ -82,11 +87,16 @@ struct Settings {
     // Controllers
     bool controller_input = true;
     bool left_handed = false;       // laser and click on the left hand
+    // The right stick moves you and the left one turns, clicks and all.
+    bool swap_sticks = false;
+    float haptics = 1.0f;           // how strongly the controllers vibrate (0 = off)
+    bool damage_buzz = true;        // both controllers buzz when you lose health (needs the plugin)
     float look_speed = 900.0f;      // mouse pixels per second at full stick
     float deadzone = 0.18f;
     int key_jump = scancode::Space;
     int key_sprint = scancode::LShift;
     int key_crouch = scancode::LCtrl;
+    int key_walk = scancode::LAlt;  // Hytale's Walk key, for walk_softly (0 = none)
     int key_inventory = scancode::Tab;
     int key_interact = scancode::F;
     int key_forward = scancode::W;
@@ -102,6 +112,8 @@ struct Settings {
     int key_ability3 = scancode::R;
     int key_ability4 = scancode::F13;
     int key_rotate_block = scancode::R;
+    int key_chat = scancode::Return;  // Hytale's Toggle Chat (0 = none)
+    bool vr_keyboard = true;        // the left stick's click opens SteamVR's keyboard in menus, and with the right grip, chat
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.
     bool swing_releases_charge = true;

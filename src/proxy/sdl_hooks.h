@@ -64,6 +64,8 @@ void inject_mouse_motion(int dx, int dy);
 // Keys, buttons and scrolling delivered straight into Hytale's SDL events
 // (and its key and button state), for when another window has focus.
 bool inject_key(int scancode, bool down);
+// Text as if typed, UTF-8, at most 31 bytes at a time. Call from one thread.
+bool inject_text(const std::string& text);
 bool inject_button(int button, bool down);  // 1 left, 2 middle, 3 right
 bool inject_wheel(int clicks);              // positive scrolls up
 // While on, Hytale isn't told when its window loses focus, so it keeps
