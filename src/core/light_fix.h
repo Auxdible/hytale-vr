@@ -19,6 +19,23 @@ inline bool insert_after_brace(std::string& source, const char* signature, const
     return true;
 }
 
+// Hytale's shadow and lighting passes find a pixel's place in the world by
+// following a ray from its camera out to the pixel's depth. An eye's rays start
+// at the eye, which sits beside the camera and moves around it with your head,
+// so shadows would slide over the ground as you move. This adds where the eye
+// is. Returns true when the shader had that code and was changed.
+inline bool add_position_fix(std::string& source) {
+    const char* input = "in vec3 fragFrustumRay;";
+    const char* position = "vec3 positionFromCameraWS = fragFrustumRay * depth";
+    if (source.find("hvrEyePosition") != std::string::npos) return false;
+    const size_t input_at = source.find(input), position_at = source.find(position);
+    if (input_at == std::string::npos || position_at == std::string::npos || position_at < input_at) return false;
+    source.insert(position_at + std::string(position).size(), " + hvrEyePosition");
+    // Zero by default, so the shader is unchanged until we set it per eye.
+    source.insert(input_at, "uniform vec3 hvrEyePosition;\n");
+    return true;
+}
+
 // Returns true when the shader had Hytale's light cluster code and was changed.
 inline bool add_light_fix(std::string& source) {
     const char* fetch = "void fetchClusterData(vec2 screenUV, float depthVS, isampler3D lightGridTexture";

@@ -87,6 +87,9 @@ HVR_REAL(glDeleteFramebuffers, void, (GLsizei, const GLuint*))
 HVR_REAL(glGenerateMipmap, void, (GLenum))
 HVR_REAL(glClearBufferiv, void, (GLenum, GLint, const GLint*))
 HVR_REAL(glClearBufferuiv, void, (GLenum, GLint, const GLuint*))
+HVR_REAL(glClearTexImage, void, (GLuint, GLint, GLenum, GLenum, const void*))
+HVR_REAL(glClearTexSubImage, void,
+         (GLuint, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, const void*))
 HVR_REAL(glBlendFuncSeparate, void, (GLenum, GLenum, GLenum, GLenum))
 HVR_REAL(glBlendFuncSeparatei, void, (GLuint, GLenum, GLenum, GLenum, GLenum))
 HVR_REAL(glBlendFunci, void, (GLuint, GLenum, GLenum))
@@ -121,7 +124,7 @@ std::atomic<bool> g_force_vsync_off{false};
 void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* strings, const GLint* lengths) {
     if (WATCHING) census::on_shader_source(shader, count, strings, lengths);
     if (WATCHING && strings && count > 0) {
-        // Lit shaders get their light lookups fixed for the eyes (off until stereo turns it on).
+        // Shaders that light the world get their lookups fixed for the eyes (off until stereo turns it on).
         std::string source;
         for (GLsizei i = 0; i < count; ++i) {
             if (!strings[i]) continue;
@@ -131,9 +134,11 @@ void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* co
                 source.append(strings[i]);
         }
         stereo::on_shader_source(shader, source);
-        if (add_light_fix(source)) {
-            static std::atomic<int> logged{0};
-            if (logged++ == 0) logf("Stereo: fixing clustered lights in Hytale's lit shaders");
+        const bool lights = add_light_fix(source), position = add_position_fix(source);
+        if (lights || position) {
+            static std::atomic<int> logged_lights{0}, logged_position{0};
+            if (lights && logged_lights++ == 0) logf("Stereo: fixing clustered lights in Hytale's lit shaders");
+            if (position && logged_position++ == 0) logf("Stereo: fixing where Hytale's shadows and fog are looked up");
             const GLchar* text = source.c_str();
             real_glShaderSource(shader, 1, &text, nullptr);
             return;
@@ -520,6 +525,15 @@ void APIENTRY hook_glClearBufferuiv(GLenum buffer, GLint drawbuffer, const GLuin
     real_glClearBufferuiv(buffer, drawbuffer, value);
     if (WATCHING) stereo::after_clear_buffer(buffer, drawbuffer, value, 2);
 }
+void APIENTRY hook_glClearTexImage(GLuint texture, GLint level, GLenum format, GLenum type, const void* data) {
+    real_glClearTexImage(texture, level, format, type, data);
+    if (WATCHING) stereo::after_clear_texture(texture, level, format, type, data);
+}
+void APIENTRY hook_glClearTexSubImage(GLuint texture, GLint level, GLint x, GLint y, GLint z, GLsizei width,
+                                      GLsizei height, GLsizei depth, GLenum format, GLenum type, const void* data) {
+    real_glClearTexSubImage(texture, level, x, y, z, width, height, depth, format, type, data);
+    if (WATCHING) stereo::after_clear_texture_part(texture, level, x, y, z, width, height, depth, format, type, data);
+}
 
 BOOL WINAPI hook_wglSwapIntervalEXT(int interval) {
     g_game_interval = interval;
@@ -614,6 +628,8 @@ const Hook kHooks[] = {
     HVR_HOOK(glNamedRenderbufferStorage),
     HVR_HOOK(glClearBufferiv),
     HVR_HOOK(glClearBufferuiv),
+    HVR_HOOK(glClearTexImage),
+    HVR_HOOK(glClearTexSubImage),
     HVR_HOOK(wglSwapIntervalEXT),
 };
 

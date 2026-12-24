@@ -91,6 +91,7 @@ struct TextureInfo {
     bool twin_failed = false;
     int frame_checked = -1;
     int epoch_checked = -1;
+    int image_frame = -1;  // the frame the twin last got what shaders start from (see sync_images)
 };
 std::vector<TextureInfo> g_textures;
 extern int g_frame;
@@ -149,7 +150,7 @@ std::unordered_map<GLuint, FboInfo> g_fbos;
 enum class PatchKind {
     Projection, InvProjection, View, Reproject, ViewProjection, Corners,
     // Our own light-fix uniforms (see core/light_fix.h).
-    LightFix, EyeToCamera, EyeProjection, CameraProjection,
+    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition,
 };
 
 struct UniformPatch {
@@ -169,6 +170,7 @@ struct ProgramInfo {
     GLint scene_block = -1;
     GLint scene_binding = -1;
     GLint scene_size = 0;
+    bool images = false;  // reads or writes textures as images
     std::vector<UniformPatch> patches;
 };
 std::unordered_map<GLuint, ProgramInfo> g_programs;
@@ -649,6 +651,8 @@ ProgramInfo& program_info(GLuint program) {
         GLint size = 0;
         GLenum type = 0;
         glr.glGetActiveUniform(program, static_cast<GLuint>(i), sizeof(name), nullptr, &size, &type, name);
+        if (type >= 0x904C /* IMAGE_1D */ && type <= 0x906C /* UNSIGNED_INT_IMAGE_2D_MULTISAMPLE_ARRAY */)
+            info.images = true;
         if (char* bracket = std::strchr(name, '[')) {
             if (std::strcmp(bracket, "[0]") != 0) continue;
             *bracket = 0;
@@ -672,6 +676,7 @@ ProgramInfo& program_info(GLuint program) {
             {"hvrEyeToCamera", PatchKind::EyeToCamera, gl::FLOAT_MAT4, 1},
             {"hvrEyeProjection", PatchKind::EyeProjection, gl::FLOAT_MAT4, 1},
             {"hvrCameraProjection", PatchKind::CameraProjection, gl::FLOAT_MAT4, 1},
+            {"hvrEyePosition", PatchKind::EyePosition, gl::FLOAT_VEC3, 1},
         };
         for (const Known& k : known) {
             if (std::strcmp(name, k.name) != 0 || type != k.type || size != k.size) continue;
@@ -984,6 +989,12 @@ void set_patches(ProgramInfo& info, int eye) {
             glr.glUniform1f(patch.location, 1.0f);
             continue;
         }
+        if (patch.kind == PatchKind::EyePosition) {
+            const Mat4 at = inverse_rigid(e.view);
+            const float position[3] = {at.at(0, 3), at.at(1, 3), at.at(2, 3)};
+            glr.glUniform3fv(patch.location, 1, position);
+            continue;
+        }
         const Mat4 x = mat_at(patch.mono);
         Mat4 value = x;
         switch (patch.kind) {
@@ -1031,6 +1042,47 @@ void restore_patches(ProgramInfo& info) {
     }
 }
 
+// Shaders can write textures directly, as images. Hytale sorts water, glass and
+// particles that way: each pixel keeps a short list of the see-through things
+// drawn there, emptied every frame. The right eye's lists have to be emptied
+// too, or it goes on showing water that has long been behind something else.
+// after_clear_texture repeats Hytale's clears. Lists emptied some way we don't
+// see are copied from Hytale's before the frame's first draw into them.
+void sync_images() {
+    if (!glr.glBindImageTexture) return;
+    for (const ImageBinding& image : t.images) {
+        if (!image.texture) continue;
+        const bool had_twin = twin_of(image.texture) != 0;
+        const GLuint twin = ensure_twin(image.texture);
+        TextureInfo* info = texture_info(image.texture, false);
+        if (!twin || !info || info->image_frame == g_frame) continue;
+        info->image_frame = g_frame;
+        static bool logged = false;
+        if (!glr.glCopyImageSubData) {
+            if (!logged) logf("Stereo: can't copy Hytale's see-through lists for the right eye");
+            logged = true;
+            continue;
+        }
+        const GLenum target = info->target;
+        if (!had_twin) {
+            // Copying needs complete textures, which whole-number ones aren't
+            // with the default filter.
+            for (GLuint texture : {image.texture, twin}) {
+                glr.glBindTexture(target, texture);
+                glr.glTexParameteri(target, gl::TEXTURE_MIN_FILTER, gl::NEAREST);
+                glr.glTexParameteri(target, gl::TEXTURE_MAG_FILTER, gl::NEAREST);
+            }
+            restore_texture_binding(t.active_unit);
+        }
+        if (glr.glMemoryBarrier) glr.glMemoryBarrier(0xFFFFFFFFu);
+        if (!logged) clear_errors();
+        glr.glCopyImageSubData(image.texture, target, image.level, 0, 0, 0, twin, target, image.level, 0, 0, 0,
+                               info->width >> image.level, info->height >> image.level, info->depth);
+        if (!logged) logf("Stereo: copied Hytale's see-through lists for the right eye (error 0x%X)", glr.glGetError());
+        logged = true;
+    }
+}
+
 void remap_textures(Pending& p) {
     p.restore_unit_count = 0;
     for (int unit = 0; unit < kUnits; ++unit) {
@@ -1043,7 +1095,7 @@ void remap_textures(Pending& p) {
     }
     if (p.restore_unit_count) glr.glActiveTexture(gl::TEXTURE0 + t.active_unit);
     p.restore_image_count = 0;
-    if (!glr.glBindImageTexture) return;
+    if (!glr.glBindImageTexture || !p.program || !p.program->images) return;
     for (int unit = 0; unit < kImageUnits; ++unit) {
         const ImageBinding& image = t.images[unit];
         if (!image.texture) continue;
@@ -1764,6 +1816,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
             }
         }
         if (p.ubo_index < 0) settle_ubo();
+        if (info.images && p.kind == Kind::Target) sync_images();
         if (!g_eye_valid) {
             // No camera block seen yet this session: nothing to place the eyes with.
             g_pending = Pending{};
@@ -2252,6 +2305,30 @@ void after_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0
     glr.glBindFramebuffer(gl::READ_FRAMEBUFFER, real_fb(t.read_fb));
     glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, real_fb(t.draw_fb));
     if (composite) copy_left_eye();
+}
+
+// The right eye's copy of a texture Hytale just cleared, if it needs clearing too.
+GLuint twin_to_clear(GLuint texture) {
+    if (!active() || !on_render_thread()) return 0;
+    const GLuint twin = twin_of(texture);
+    if (!twin || ensure_twin(texture) != twin) return 0;  // resized: sync_images fills the new one
+    g_textures[texture].image_frame = g_frame;
+    static bool logged = false;
+    if (!logged) logf("Stereo: clearing the right eye's see-through lists along with Hytale's");
+    logged = true;
+    return twin;
+}
+
+void after_clear_texture(GLuint texture, GLint level, GLenum format, GLenum type, const void* data) {
+    if (!glr.glClearTexImage) return;
+    if (const GLuint twin = twin_to_clear(texture)) glr.glClearTexImage(twin, level, format, type, data);
+}
+
+void after_clear_texture_part(GLuint texture, GLint level, GLint x, GLint y, GLint z, GLsizei width, GLsizei height,
+                              GLsizei depth, GLenum format, GLenum type, const void* data) {
+    if (!glr.glClearTexSubImage) return;
+    if (const GLuint twin = twin_to_clear(texture))
+        glr.glClearTexSubImage(twin, level, x, y, z, width, height, depth, format, type, data);
 }
 
 void after_generate_mipmap(GLenum target) {

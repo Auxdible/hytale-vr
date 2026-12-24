@@ -93,6 +93,15 @@ void test_stick() {
               "light fix goes into both functions");
         check(!add_light_fix(shader), "light fix only once");
         std::string plain = "#version 410 core\nvoid main() {}\n";
+        std::string deferred =
+            "in vec3 fragFrustumRay;\nvoid main()\n{\n    vec3 positionFromCameraWS = fragFrustumRay * depth;\n}\n";
+        check(add_position_fix(deferred) &&
+                  deferred == "uniform vec3 hvrEyePosition;\nin vec3 fragFrustumRay;\nvoid main()\n{\n"
+                              "    vec3 positionFromCameraWS = fragFrustumRay * depth + hvrEyePosition;\n}\n",
+              "world position starts at the eye");
+        check(!add_position_fix(deferred), "position fix only once");
+        std::string view_space = "in vec3 fragFrustumRay;\nvec3 positionFromCameraVS = fragFrustumRay * depth;\n";
+        check(!add_position_fix(view_space), "view-space positions left alone");
         check(!add_light_fix(plain) && plain == "#version 410 core\nvoid main() {}\n", "other shaders untouched");
     }
     MoveKeys idle = stick_to_keys(0.05f, 0.1f, 0.18f);

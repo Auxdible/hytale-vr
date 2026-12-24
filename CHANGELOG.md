@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Water no longer shows through blocks in the right eye. Hytale keeps a list,
+  per pixel, of the water, glass and particles drawn there and empties it every
+  frame; the right eye's list was never emptied, so old water stayed in view.
+- Shadows no longer slide over the ground as you move your head or walk. They
+  were looked up from Hytale's camera instead of from your eye.
 - Menu buttons can be clicked when Hytale isn't full screen. In VR, Hytale is
   now told its window is 16:9 whatever its real shape, so its menus are laid
   out as they are full screen and the laser lands on what you see.

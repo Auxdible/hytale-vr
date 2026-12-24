@@ -173,6 +173,9 @@ void after_clear_buffer_fi(GLenum buffer, GLint drawbuffer, GLfloat depth, GLint
 void after_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield mask,
                 GLenum filter);
 void after_generate_mipmap(GLenum target);
+void after_clear_texture(GLuint texture, GLint level, GLenum format, GLenum type, const void* data);
+void after_clear_texture_part(GLuint texture, GLint level, GLint x, GLint y, GLint z, GLsizei width, GLsizei height,
+                              GLsizei depth, GLenum format, GLenum type, const void* data);
 
 std::string summary();
 // Why recent frames were or weren't drawn per eye; resets the counts.
