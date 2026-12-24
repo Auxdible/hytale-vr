@@ -258,6 +258,7 @@ std::string g_held_kind = "none";
 // What your character is doing, from the plugin along with the held kind.
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
 bool g_hytale_crouched = false, g_creative = false;
+bool g_can_reload = false, g_unloaded = false;  // a crossbow with room for arrows, and with none loaded
 FoodUse g_food;
 bool g_stand_to_eat = false;  // Hytale places food instead of eating it while crouched
 bool g_crouch_key = false;    // the crouch key is held
@@ -352,6 +353,8 @@ void poll_plugin() {
             g_shield_ready = state.shield;
             g_hytale_crouched = state.crouching;
             g_creative = state.creative;
+            g_can_reload = state.reload;
+            g_unloaded = state.empty;
             g_aim_at = GetTickCount64();
             if (!g_aim_asked_along.empty()) {
                 g_aim_answer_along = g_aim_asked_along.front();
@@ -367,6 +370,7 @@ void poll_plugin() {
     if (!now) {
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
+        g_can_reload = g_unloaded = false;
     }
 }
 
@@ -503,6 +507,8 @@ bool hand_pose(int hand, Mat4& pose) {
 
 // Both hands on a weapon or tool (see two_hand_grip).
 bool g_two_hands = false;
+bool g_reload_near = false;     // your other hand is at a crossbow's reload spot
+bool g_reload_touched = false;  // and just got there: reload
 bool g_two_hand_near = false;  // your other hand is close enough to the handle to take hold
 Pressed g_off_trigger;          // the other hand's trigger, this frame
 float g_two_hand_sign = 1;  // +1 when the other hand took hold above your grip, -1 below
@@ -1000,6 +1006,9 @@ void controls(const FrameContext& context, float dt) {
             down_for = 0;
         }
     }
+    // So does your other hand on the marked spot (see crossbow_reload_spot).
+    if (g_reload_touched && play && !pointer_mode && g_world_frame) ability_frames[3] = 4;
+    g_reload_touched = false;
     if (chord.rotate_block) rotate_frames = 4;
     if (chord.pick_block) pick_frames = 4;
     {
@@ -1285,6 +1294,39 @@ bool aimed_kind() { return g_held_kind == "crossbow" || g_held_kind == "gun"; }
 // Hytale's first-person shaders scale clip-space z by this.
 constexpr float kFirstPersonDepth = 0.55f;
 
+// A yellow mark over a crossbow's stock where your other hand goes to reload
+// it; touching it presses Hytale's own reload. It shows while the crossbow is
+// empty, and with arrows still in it once you point it down or bring that
+// hand near.
+void crossbow_reload_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
+    static ReloadTouch touch;
+    const int off = 1 - main;
+    g_view.reload_area = 0;
+    g_reload_near = false;
+    const float tip = stereo::held_item_reach() / std::max(s.world_scale, 0.1f);
+    if (!s.crossbow_touch_reload || !s.hytale_hand || !g_world_frame || g_held_kind != "crossbow" || g_two_hands ||
+        g_shield_ready || tip <= 0 || !setup.grip_valid[main] || !setup.grip_valid[off]) {
+        touch = ReloadTouch{};
+        return;
+    }
+    const Vec3 spot = reload_spot(tip);
+    const float apart = length(position_of(setup.grip[off]) - transform_point(setup.grip[main], spot));
+    const bool touched = touch.step(apart);
+    if (!g_can_reload) return;
+    g_reload_near = apart < 0.14f;
+    if (touched) {
+        g_reload_touched = true;
+        if (g_actions.haptic[off])
+            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.1f, 80.0f, 0.6f,
+                                                        ::vr::k_ulInvalidInputValueHandle);
+    }
+    const bool lowered = normalize(transform_direction(g_view.hands[main].pose, {0, 0, -1})).y < -0.5f;
+    g_view.reload_area = g_reload_near             ? 1.0f
+                         : g_unloaded || lowered ? 0.6f
+                                                 : 0.6f * std::clamp((0.35f - apart) / 0.15f, 0.0f, 1.0f);
+    g_view.reload_area_model = g_hmd * setup.grip[main] * translation(spot) * scale({0.07f, 0.05f, 0.1f});
+}
+
 // Both hands on a weapon or tool: hold your other hand's trigger on its handle
 // (above or below your grip) and the item points along the line between your hands.
 
@@ -1309,7 +1351,7 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     const float reach = 0.6f * s.item_size;
     // Your other hand near the handle lights up; holding its trigger there
     // takes hold, and letting go of the trigger lets go of the item.
-    const bool in_reach = std::fabs(along) > 0.04f && std::fabs(along) < reach && away < 0.12f;
+    const bool in_reach = std::fabs(along) > 0.04f && std::fabs(along) < reach && away < 0.12f && !g_reload_near;
     if (in_reach && !g_two_hand_near && !g_two_hands && g_actions.haptic[off])
         ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.015f, 160.0f, 0.25f,
                                                     ::vr::k_ulInvalidInputValueHandle);
@@ -1328,7 +1370,7 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     const float ws = std::max(s.world_scale, 0.1f);
     const float tip = stereo::held_item_reach() / ws, tail = stereo::held_item_tail() / ws;
     float spot = 0;
-    if (!g_two_hands && tip > 0 && off_hand_spot(along, reach, tip, tail, spot)) {
+    if (!g_two_hands && !g_reload_near && tip > 0 && off_hand_spot(along, reach, tip, tail, spot)) {
         const float apart = length(to_other - axis * spot);
         const float thick = 0.06f * s.item_size;
         g_view.grip_area = in_reach ? 1.0f : 0.6f * std::clamp((0.3f - apart) / 0.15f, 0.0f, 1.0f);
@@ -1535,8 +1577,10 @@ void prepare_world(const Settings& s, bool showed_world) {
                  : g_held_kind == "food"  ? stereo::EyeSetup::Held::Food
                  : g_held_kind == "block" ? stereo::EyeSetup::Held::Block
                  : g_held_kind == "crossbow" ? stereo::EyeSetup::Held::Crossbow
+                 : g_held_kind == "shield" ? stereo::EyeSetup::Held::Shield
                  : aimed_kind()           ? stereo::EyeSetup::Held::Aimed
                                           : stereo::EyeSetup::Held::Other;
+    setup.offhand_shield = g_shield_ready;
     const float degrees = 3.14159265f / 180.0f;
     for (int hand = 0; hand < 2; ++hand) {
         setup.grip_valid[hand] = g_view.hands[hand].valid && g_hmd_valid;
@@ -1565,6 +1609,8 @@ void prepare_world(const Settings& s, bool showed_world) {
                                                    : Vec3{};
             setup.grip[hand] = setup.palm[hand] * translation(point) *
                                rotation_x((-120.0f - s.grip_tilt) * degrees) * rotation_z((90.0f + s.grip_turn) * degrees);
+            // A shield in your other hand stays upright whatever this one holds.
+            if (hand != grip_hand && g_shield_ready) continue;
             // A bow is held by its middle, not its end.
             if (g_held_kind == "bow") setup.grip[hand] = setup.grip[hand] * translation({0, 0, s.bow_grip * s.item_size});  // the middle comes from the bow's shape
             // Pointed ahead along your hand, held by its grip like a pistol: barrel
@@ -1588,6 +1634,7 @@ void prepare_world(const Settings& s, bool showed_world) {
         }
     }
     stereo::set_item_fixes(s.item_fixes);
+    crossbow_reload_spot(s, setup, grip_hand);
     two_hand_grip(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {
@@ -1788,7 +1835,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_world_frame = false;
         g_view.light = 1;
         g_view.target = false;
-        g_view.grip_area = 0;
+        g_view.grip_area = g_view.reload_area = 0;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {
             g_cinema_screen = place_screen(g_anchor_head, g_anchor_forward, settings.screen_distance, settings.screen_width,

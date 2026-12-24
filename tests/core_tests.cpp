@@ -300,15 +300,57 @@ void test_item_shape() {
         check(near(m.handle_center.y, m.center.y), "the handle's line keeps the height");
     }
     {
-        // A bow standing up y with its string at -x: most pivots (the limbs'
-        // tips and the string) sit near the string, one at the grip.
-        const std::vector<Vec3> pivots{{6, 0.5f, 0}, {0, 20, 0}, {0, -19, 0}, {-1, 10, 0}, {-1, -10, 0}};
-        Vec3 up, out;
-        check(bow_facing(pivots, up, out) && out.x > 0.5f && up.y > 0.5f, "a bow faces away from its string");
-        std::vector<Vec3> turned;
-        for (const Vec3& p : pivots) turned.push_back({-p.x, p.y, p.z});
-        check(bow_facing(turned, up, out) && out.x < -0.5f, "also when its model faces the other way");
-        check(!bow_facing({{0, 0, 0}, {0, 1, 0}}, up, out), "a bow in one piece can't be told");
+        // Hytale's bows stand up y with the grip at +z and the string at -z.
+        std::vector<Vec3> bow;
+        add_box(bow, {-2, 45, 4}, {2, 57, 8});
+        add_box(bow, {-1, 57, -8}, {1, 102, 6});
+        add_box(bow, {-1, 0, -8}, {1, 45, 6});
+        const ItemMeasure m = measure_item(bow, ItemFacing::Bow);
+        check(m.ok && m.up.y > 0.5f && m.out.z > 0.5f, "a bow faces away from its string");
+    }
+    {
+        // Hytale's crossbow: limbs wider than the stock is long, the grip
+        // hanging down at the back. Its sides are alike, so only the model's
+        // own up tells which way up it goes.
+        std::vector<Vec3> crossbow;
+        add_box(crossbow, {-2, 0, -18}, {2, 12, -4});
+        add_box(crossbow, {-3, 6, -23}, {3, 14, 26});
+        add_box(crossbow, {-33, 10, 24}, {33, 16, 32});
+        const ItemMeasure m = measure_item(crossbow, ItemFacing::Crossbow);
+        check(m.ok && m.long_axis == 2 && m.up.z > 0.5f, "a crossbow points along its stock");
+        // Its grip's frame has y down when it's pointed ahead.
+        check(cross(m.up, m.out).y < -0.5f, "a crossbow is the right way up");
+        const ItemMeasure gun = measure_item(crossbow, ItemFacing::Gun);
+        check(gun.up.z > 0.5f && gun.out.y < -0.5f, "a gun's grip hangs down");
+    }
+    {
+        // A mod's crossbow lying along x is measured from its points.
+        std::vector<Vec3> odd;
+        add_box(odd, {-20, -1, -2}, {20, 1, 2});
+        add_box(odd, {16, -1, -3}, {20, 1, 3});
+        const ItemMeasure m = measure_item(odd, ItemFacing::Crossbow);
+        check(m.ok && m.long_axis == 0 && m.up.x > 0.5f, "an oddly modeled crossbow still points ahead");
+    }
+    {
+        // A shield: front at +x, its bar behind the middle.
+        std::vector<Vec3> shield;
+        add_box(shield, {2, 0, -20}, {10, 66, 20});
+        add_box(shield, {-4, 24, -2}, {2, 42, 2});
+        const ItemMeasure left = measure_item(shield, ItemFacing::ShieldLeft);
+        const ItemMeasure right = measure_item(shield, ItemFacing::ShieldRight);
+        check(left.up.y > 0.5f && near(left.grip, 0) && left.handle_center.x < left.center.x,
+              "a shield is held upright by the bar behind its middle");
+        // Its grip's frame has y to the left.
+        check(cross(left.up, left.out).x > 0.5f && cross(right.up, right.out).x < -0.5f,
+              "a shield's front faces out from either hand");
+    }
+    {
+        ReloadTouch touch;
+        check(!touch.step(0.05f), "a hand already at the reload spot doesn't reload");
+        check(!touch.step(0.3f) && !touch.step(0.1f) && touch.step(0.07f), "reaching the spot reloads");
+        check(!touch.step(0.05f) && !touch.step(0.12f) && !touch.step(0.05f), "once, until the hand leaves");
+        check(!touch.step(0.2f) && touch.step(0.05f), "and again after it left");
+        check(reload_spot(0.4f).y < 0 && reload_spot(0.4f).z > 0.1f, "the spot is over the stock, ahead of the grip");
     }
     {
         float spot = 0;
@@ -425,6 +467,8 @@ void test_held_moves() {
         const HeldState flags = parse_held("item+mounted+shield");
         check(flags.kind == "item" && flags.mounted && flags.shield && !flags.gliding, "held kind with flags");
         check(parse_held("glider+gliding").gliding, "gliding flag");
+        const HeldState crossbow = parse_held("crossbow+reload+empty");
+        check(crossbow.reload && crossbow.empty && !plain.reload && !plain.empty, "reload flags");
         check(parse_held("").kind == "item", "an empty kind is an item");
     }
     check(charges("spear") && charges("staff") && charges("throw") && charges("weapon"), "held moves charge");

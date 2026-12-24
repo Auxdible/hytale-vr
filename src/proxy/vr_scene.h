@@ -41,6 +41,9 @@ struct SceneView {
     // its handle (standing space, a unit cube scaled to size). 0 hides it.
     float grip_area = 0;  // 0..1: how strongly it shows
     Mat4 grip_area_model;
+    // Where your other hand goes to reload a crossbow, marked the same way.
+    float reload_area = 0;
+    Mat4 reload_area_model;
     // A line from the item hand to what Hytale will interact with.
     bool target = false;
     int target_hand = 1;
