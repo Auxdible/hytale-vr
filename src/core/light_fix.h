@@ -97,6 +97,38 @@ inline bool add_occlusion_fix(std::string& source) {
     return x || y;
 }
 
+// Hytale's block shaders drop faces that point away from its camera. Lean past
+// the edge of a block and your eye is in front of a face its camera is behind:
+// the face was dropped, and you looked into the block through the hole. This
+// asks from the eye instead (see add_water_fix about InvViewMatrix).
+inline bool add_face_fix(std::string& source) {
+    if (source.find("mat4 InvViewMatrix;") == std::string::npos) return false;
+    if (source.find("#define USE_SCENE_DATA_OVERRIDE 1") != std::string::npos) return false;
+    return replace_all(source, "processBackfaceCulling(positionWS.xyz, fragNormalWS)",
+                       "processBackfaceCulling(positionWS.xyz - InvViewMatrix[3].xyz, fragNormalWS)");
+}
+
+// Hytale skips chunks and models hidden behind nearer blocks, going by a small
+// depth map drawn from its camera. An eye beside the camera sees a little past
+// the edges of whatever is near, so things it could see were skipped. hvrCull.xy
+// widens what each box is compared with, and depths nearer than hvrCull.z, where
+// the eye sees past the edges by more than that, hide nothing.
+inline bool add_culling_fix(std::string& source) {
+    const char* map = "uniform sampler2D uHiZBuffer;";
+    const char* clamp = "boundingRect[0].x = clamp(";
+    const char* farthest = "maxDepth = max(depth, maxDepth);";
+    if (source.find("hvrCull") != std::string::npos) return false;
+    const size_t map_at = source.find(map), clamp_at = source.find(clamp), farthest_at = source.find(farthest);
+    if (map_at == std::string::npos || clamp_at == std::string::npos || farthest_at == std::string::npos ||
+        clamp_at < map_at || farthest_at < clamp_at)
+        return false;
+    replace_all(source, farthest, "maxDepth = max(depth < hvrCull.z ? 1.0 : depth, maxDepth);");
+    source.insert(clamp_at, "boundingRect[0] -= hvrCull.xy;\n    boundingRect[1] += hvrCull.xy;\n    ");
+    // Zero by default, so the shader is unchanged until we set it.
+    source.insert(map_at, "uniform vec3 hvrCull;\n");
+    return true;
+}
+
 // Returns true when the shader had Hytale's light cluster code and was changed.
 inline bool add_light_fix(std::string& source) {
     const char* fetch = "void fetchClusterData(vec2 screenUV, float depthVS, isampler3D lightGridTexture";

@@ -70,9 +70,10 @@ struct FrameResult {
     GLuint hud_texture = 0;
     GLuint hud_fbo = 0;
     int width = 0, height = 0;
-    // Where Hytale drew the held item this frame, per eye, so your hands can
-    // be drawn in the same depth: its framebuffer and size, the depth test it
-    // used, and the projection (from the head, world units) it was drawn with.
+    // The depth Hytale drew the world (and the held item) into this frame, per
+    // eye, so your hands can be drawn in it and hide behind blocks: its
+    // framebuffer and size, the depth test to use, and the projection (from the
+    // head, world units) whose depths match it.
     bool item_depth = false;
     GLuint item_fbo[2] = {};
     int item_width = 0, item_height = 0;
@@ -168,6 +169,8 @@ bool move_first_person(GLsizei count, const DrawElements& elements);
 void restore_first_person();
 // True for draws that should not run at all in VR (Hytale's occluders).
 bool skip_draw(GLenum mode);
+// After a draw that ran once: undoes what draw_begin changed for Hytale's culling pass.
+void restore_culling();
 void draw_second();
 void draw_finish();
 

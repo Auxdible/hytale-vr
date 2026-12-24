@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- You no longer see into a block when you lean past its edge. Hytale drops the
+  faces that point away from its own camera; the faces are now picked by where
+  each eye is.
+- Things no longer vanish when you look past or through something close, like a
+  drawer that doesn't fill its block. Hytale's check for what's hidden now
+  allows for where your eyes are, which also means it stays on when you lean.
+- Blocks right at your face aren't cut open by Hytale's near distance.
+- Your hands and the item in them go behind blocks instead of showing through.
+  Copying Hytale's depth failed when its format wasn't ours, and only worked
+  with an item in hand. The laser shows faintly through blocks.
 - Bows, crossbows, guns and shields are held the right way around: a bow's
   string toward you, crossbows and guns the right way up, and a shield upright
   by its bar with its front facing out. They now go by how Hytale models them

@@ -300,8 +300,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Held item in your hand", &s.hytale_hand);
     if (s.hytale_hand) {
         changed |= slider("Item size", &s.item_size, 0.2f, 2.0f, "%.2fx");
-        changed |= ImGui::Checkbox("Items in front of your hands", &s.hands_share_depth);
-        hint("Your hand and the item cover each other as they really would. Turn off if hands go missing.");
+        changed |= ImGui::Checkbox("Blocks and items hide your hands", &s.hands_share_depth);
+        hint("Hands go behind blocks, and your hand and the item cover each other as they really would. Turn off if hands go missing.");
         changed |= ImGui::Checkbox("Hold weapons and tools with both hands", &s.two_hand_grip);
         hint("Put your other hand on the handle and the item points along both hands.");
         if (s.character_arms) {
