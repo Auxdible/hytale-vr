@@ -38,7 +38,8 @@ struct EyeSetup {
     bool grip_valid[2] = {};
     Mat4 grip[2];  // [0] left hand
     int item_hand = 1;
-    enum class Held { Other, Bow, Food, Block, Aimed, Crossbow } held = Held::Other;  // what the plugin says is held
+    enum class Held { Other, Bow, Food, Block, Aimed, Crossbow, Shield } held = Held::Other;  // what the plugin says is held
+    bool offhand_shield = false;  // and whether the item in the other hand is a shield
     float item_size = 1;
     // Your character's hands: each palm from the head (meters), how many
     // meters a model unit is, and where the hand and its item point sit in the

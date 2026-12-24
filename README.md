@@ -81,7 +81,7 @@ puts it back.
 | Right grip + right stick left or right | Rotate the block you're placing |
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
-| Point a crossbow at the floor for a moment | Reload it (Ability 4) |
+| Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |

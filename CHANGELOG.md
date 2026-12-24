@@ -2,8 +2,16 @@
 
 ## Unreleased
 
-- Bows face the right way again, with the string toward you. Measuring items
-  by their model had made some of them turn around.
+- Bows, crossbows, guns and shields are held the right way around: a bow's
+  string toward you, crossbows and guns the right way up, and a shield upright
+  by its bar with its front facing out. They now go by how Hytale models them
+  instead of a guess from their shape. A turn you saved in the menu for one of
+  these is dropped, since it's no longer needed.
+- Reload a crossbow by hand: a yellow spot over its stock shows where to put
+  your other hand, and touching it loads the crossbow. It shows while the
+  crossbow is empty, or partly loaded once you point it down or bring your
+  hand near. Pointing it at the floor and firing it empty still reload too.
+  Install the server plugin from the same build.
 - Water no longer shows through blocks in the right eye. Hytale keeps a list,
   per pixel, of the water, glass and particles drawn there and empties it every
   frame; the right eye's list was never emptied, so old water stayed in view.

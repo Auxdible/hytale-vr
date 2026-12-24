@@ -347,6 +347,7 @@ void tab_world(Settings& s) {
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
     changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);
+    changed |= ImGui::Checkbox("Touch a crossbow's yellow spot to reload", &s.crossbow_touch_reload);
     changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.0f, 8.0f, "%.1fx");
     hint("Raise a spyglass to your eye to look through it.");
     if (changed) app::settings_changed();

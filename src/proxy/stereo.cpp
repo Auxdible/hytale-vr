@@ -1945,10 +1945,10 @@ struct ItemShape {
     float tail = 0;        // and to the handle's end
     Mat4 hold;  // item units in, grip frame out: length along +Z, head toward +X, grip point at 0
 };
-// By vertex array, where its indices start, and how many; forgotten when
+// By vertex array, where its indices start, how many, and the hand it's in; forgotten when
 // what's held changes kind. Items share index counts (144 is common), and
 // can share one vertex array, so the start tells them apart.
-std::map<std::tuple<GLint, uintptr_t, GLsizei>, ItemShape> g_item_shapes;
+std::map<std::tuple<GLint, uintptr_t, GLsizei, int>, ItemShape> g_item_shapes;
 EyeSetup::Held g_item_shapes_held = EyeSetup::Held::Other;
 float g_held_reach = 0;  // world units from the grip to the held item's far end
 float g_held_tail = 0;   // and to its handle's end
@@ -2089,7 +2089,7 @@ std::vector<Vec3> read_item_mesh(GLsizei count, const DrawElements& elements, co
     return points;
 }
 
-ItemShape learn_item_shape(GLsizei count, const DrawElements& elements) {
+ItemShape learn_item_shape(GLsizei count, const DrawElements& elements, int side) {
     ItemShape shape;
     shape.first_frame = g_frame;
     const ProgramInfo& info = program_info(t.program);
@@ -2117,16 +2117,23 @@ ItemShape learn_item_shape(GLsizei count, const DrawElements& elements) {
     const bool from_mesh = mesh.size() >= 4;
     const std::vector<Vec3>& points = from_mesh ? mesh : parts;
     using Held = EyeSetup::Held;
-    const Held held = g_setup.held;
-    const ItemMeasure measure = measure_item(points, held == Held::Crossbow);
+    // What the plugin says is held is in your item hand; the other may have a shield.
+    const Held held = side == g_setup.item_hand ? g_setup.held : g_setup.offhand_shield ? Held::Shield : Held::Other;
+    const ItemFacing facing = held == Held::Bow        ? ItemFacing::Bow
+                              : held == Held::Crossbow ? ItemFacing::Crossbow
+                              : held == Held::Aimed    ? ItemFacing::Gun
+                              : held == Held::Shield   ? (side == 0 ? ItemFacing::ShieldLeft : ItemFacing::ShieldRight)
+                                                       : ItemFacing::Guess;
+    const ItemMeasure measure = measure_item(points, facing);
     if (!measure.ok) return shape;
     const float length = measure.length;
     // By its size, the same for each of the meshes an item is drawn in.
     shape.id = static_cast<int>(points.size() % 100000) * 1000 + static_cast<int>(std::lround(length)) % 1000;
     if (shape.id == 0) shape.id = 1;
+    // Under numbers of their own, so a turn saved in the menu while these
+    // were guessed (and came out wrong) isn't applied to them now.
+    if (facing != ItemFacing::Guess) shape.id += 100000000;
     Vec3 u = measure.up, v = measure.out;
-    // A bow's string comes to you, whichever hand it's in.
-    if (held == Held::Bow && !bow_facing(parts, u, v)) v = Vec3{} - v;
     // Turned around from the menu, for the odd item the guesses above get wrong.
     const auto fix = g_item_fixes.find(shape.id);
     const int how = fix != g_item_fixes.end() ? fix->second : 0;
@@ -2143,7 +2150,7 @@ ItemShape learn_item_shape(GLsizei count, const DrawElements& elements) {
     if (held == Held::Food && shape.slender) along = -0.35f * length;
     // On the handle's own line, not the middle of the whole item, which an
     // axe's head pulls to one side.
-    const bool by_handle = held == Held::Other && from_mesh && !(how & 2);
+    const bool by_handle = (held == Held::Other || held == Held::Shield) && from_mesh && !(how & 2);
     const Vec3 grip = (by_handle ? measure.handle_center : measure.center) + u * along;
     shape.tip = length * 0.5f - along;
     shape.tail = length * 0.5f + along;
@@ -2207,14 +2214,14 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
             g_item_shapes.clear();
             g_item_shapes_held = g_setup.held;
         }
-        const auto key = std::make_tuple(vao, reinterpret_cast<uintptr_t>(elements.indices) + static_cast<uintptr_t>(elements.base_vertex), count);
+        const auto key = std::make_tuple(vao, reinterpret_cast<uintptr_t>(elements.indices) + static_cast<uintptr_t>(elements.base_vertex), count, side);
         auto it = g_item_shapes.find(key);
-        if (it == g_item_shapes.end()) it = g_item_shapes.emplace(key, learn_item_shape(count, elements)).first;
+        if (it == g_item_shapes.end()) it = g_item_shapes.emplace(key, learn_item_shape(count, elements, side)).first;
         // Read again once the equip animation is over: its first frame can
         // catch the item mid swing into the hand.
         if (!it->second.settled && g_frame - it->second.first_frame >= 20) {
             const int first = it->second.first_frame;
-            it->second = learn_item_shape(count, elements);
+            it->second = learn_item_shape(count, elements, side);
             it->second.first_frame = first;
             it->second.settled = true;
         }

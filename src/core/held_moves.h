@@ -16,6 +16,8 @@ struct HeldState {
     bool shield = false;   // a shield is ready to raise (in your off hand)
     bool crouching = false;  // Hytale has your character crouched
     bool creative = false;   // playing in Creative mode
+    bool reload = false;     // a crossbow with room for more arrows
+    bool empty = false;      // and none loaded
 };
 
 inline HeldState parse_held(const std::string& text) {
@@ -31,6 +33,8 @@ inline HeldState parse_held(const std::string& text) {
         else if (flag == "shield") state.shield = true;
         else if (flag == "crouching") state.crouching = true;
         else if (flag == "creative") state.creative = true;
+        else if (flag == "reload") state.reload = true;
+        else if (flag == "empty") state.empty = true;
         at = next;
     }
     return state;

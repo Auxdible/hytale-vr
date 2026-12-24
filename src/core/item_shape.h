@@ -11,6 +11,18 @@
 
 namespace hvr {
 
+// What's known about how an item is modeled. Hytale's items stand +y up and
+// face +z, and those with alike ends or sides (a bow, a crossbow's limbs, a
+// shield) can't be told from their points, so these go by the model's axes.
+enum class ItemFacing {
+    Guess,        // from its points
+    Bow,          // stands up y, string at -z
+    Crossbow,     // stock along z, limbs along x
+    Gun,          // barrel along z, grip down
+    ShieldLeft,   // stands up y, its front (+x) out to the left
+    ShieldRight,  // the same turned around, its front out to the right
+};
+
 struct ItemMeasure {
     bool ok = false;
     int long_axis = 0, side_axis = 1;  // 0 x, 1 y, 2 z of the item's own axes
@@ -77,9 +89,9 @@ inline bool mean_between(const std::vector<Vec3>& points, int a, int b, float fr
 }  // namespace item_shape_detail
 
 // points: the item's vertices (or, lacking those, its parts' pivots) in its
-// own units, with the item's origin at 0. crossbow: wider than long is fine,
-// its stock runs the way its parts sit lopsided.
-inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow = false) {
+// own units, with the item's origin at 0. An item that doesn't lie the way its
+// facing says (a mod's own) is measured from its points instead.
+inline ItemMeasure measure_item(const std::vector<Vec3>& points, ItemFacing facing = ItemFacing::Guess) {
     using namespace item_shape_detail;
     ItemMeasure m;
     if (points.size() < 2) return m;
@@ -96,8 +108,14 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
         if (e[i] > e[a]) a = i;
     int b = (a + 1) % 3;
     if (e[(a + 2) % 3] > e[b]) b = (a + 2) % 3;
+    const bool crossbow = facing == ItemFacing::Crossbow, ahead = crossbow || facing == ItemFacing::Gun;
+    const int modeled = ahead ? 2 : 1;  // the axis it's modeled along
+    // A crossbow is wider than long, and a round shield about as wide.
+    const bool known = facing != ItemFacing::Guess && e[modeled] >= 0.5f * e[a];
+    if (known) a = modeled, b = crossbow ? 0 : ahead ? 1 : 2;
     const float c[3] = {center.x, center.y, center.z}, avg[3] = {mean.x, mean.y, mean.z};
-    if (crossbow && e[b] > 0 && e[a] > 0 && std::fabs(avg[b] - c[b]) / e[b] > std::fabs(avg[a] - c[a]) / e[a])
+    // Else a crossbow's stock runs the way its parts sit lopsided.
+    if (!known && crossbow && e[b] > 0 && e[a] > 0 && std::fabs(avg[b] - c[b]) / e[b] > std::fabs(avg[a] - c[a]) / e[a])
         std::swap(a, b);
     const float length = e[a];
     if (length < 2.0f) return m;  // too small to tell
@@ -111,7 +129,9 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
     // against its head).
     float sign = 0;  // +1: the head is toward +a
     const float origin = -c[a];  // the origin, along a, from the middle
-    if (crossbow) {
+    if (known) {
+        sign = 1;
+    } else if (crossbow) {
         sign = avg[a] >= c[a] ? 1.0f : -1.0f;
     } else if (std::fabs(origin) > 0.15f * length) {
         sign = origin < 0 ? 1.0f : -1.0f;
@@ -141,6 +161,7 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
         mean_between(points, a, b, handle_from, handle_to, handle_b) &&
         std::fabs(head_b - handle_b) > 0.02f * std::max(e[b], 1.0f))
         side = head_b >= handle_b ? 1.0f : -1.0f;
+    if (known) side = facing == ItemFacing::Bow || facing == ItemFacing::ShieldLeft ? 1.0f : -1.0f;
     m.out = unit(b, side);
 
     // The handle's line: through the middle of its end.
@@ -160,6 +181,14 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
         (a == 0 ? m.handle_center.x : a == 1 ? m.handle_center.y : m.handle_center.z) = c[a];
     }
 
+    if (known && (facing == ItemFacing::ShieldLeft || facing == ItemFacing::ShieldRight)) {
+        // A shield is held by the bar behind its middle.
+        m.handle_center = center - Vec3{0.2f * e[0], 0, 0};
+        m.tip = half;
+        m.ok = true;
+        return m;
+    }
+
     // Where the handle is held, along up from the middle.
     const float origin_up = origin * sign;  // the origin, along up, from the middle
     const float handle_end = -half;
@@ -174,31 +203,22 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, bool crossbow =
     return m;
 }
 
-// Which way a bow faces, from its parts' pivots rather than its mesh. A bow's
-// ends look alike and its string and limbs even out the mesh, so which side
-// has more vertices says nothing; its parts' pivots do crowd toward the
-// string. up runs along the bow, out away from the string.
-// False when the pivots are too close together to tell.
-inline bool bow_facing(const std::vector<Vec3>& pivots, Vec3& up, Vec3& out) {
-    using namespace item_shape_detail;
-    if (pivots.size() < 2) return false;
-    Vec3 lo = pivots[0], hi = pivots[0], mean{};
-    for (const Vec3& p : pivots) {
-        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-        mean = mean + p * (1.0f / static_cast<float>(pivots.size()));
+// Where your other hand reloads a crossbow, in its grip's frame (meters: +z
+// ahead along the stock, -y up out of it): over the stock, just behind the
+// string. tip is how far its front is from the grip.
+inline Vec3 reload_spot(float tip) { return {0, -(0.14f * tip + 0.04f), std::max(0.55f * tip, 0.14f)}; }
+
+// Your other hand touching that spot: true once each time it comes in, after
+// having been away.
+struct ReloadTouch {
+    bool armed = false;
+    bool step(float apart) {
+        if (apart > 0.14f) armed = true;
+        if (!armed || apart > 0.08f) return false;
+        armed = false;
+        return true;
     }
-    const Vec3 center = (lo + hi) * 0.5f, extent = hi - lo;
-    int a = 0;
-    for (int i = 1; i < 3; ++i)
-        if (axis(extent, i) > axis(extent, a)) a = i;
-    int b = (a + 1) % 3;
-    if (axis(extent, (a + 2) % 3) > axis(extent, b)) b = (a + 2) % 3;
-    if (axis(extent, a) < 2.0f) return false;
-    up = unit(a, axis(center, a) >= 0 ? 1.0f : -1.0f);
-    out = unit(b, axis(mean, b) >= axis(center, b) ? -1.0f : 1.0f);
-    return true;
-}
+};
 
 // How long the marked place for your other hand is, meters.
 constexpr float kOffHandSpot = 0.1f;
