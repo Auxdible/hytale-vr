@@ -70,7 +70,7 @@ puts it back.
 | Laser + right trigger | Click what you point at |
 | Right trigger | Attack / break (left click) |
 | Left trigger | Use / place (right click) |
-| Left stick | Move, click to sprint |
+| Left stick | Move (a light push walks slowly), click to sprint |
 | Left stick click in menus | SteamVR's keyboard, to type in the text box you clicked (B or another click closes it) |
 | Right stick | Turn (in the world; flick up/down for the hotbar), look, or scroll in menus |
 | A | Jump |
@@ -100,7 +100,10 @@ Bindings can be changed in SteamVR's controller settings. The ability keys
 follow Hytale's defaults (Q, E, R; Rotate Block is R too). Hytale has no
 keyboard key for Ability 4 (the crossbow's manual reload), so Hytale VR binds
 it to F13 in Hytale's settings (from the next time Hytale starts). If you've
-bound Ability 4 to a key yourself, that key is used instead. While you ride a boat or mount, the left stick steers it as it is
+bound Ability 4 to a key yourself, that key is used instead. Walking slowly
+holds Hytale's Walk key, Left Alt: if you bound Walk to another key, set
+`key_walk` in `settings.ini` to its SDL scancode (0 for none), and keep Walk
+Behavior on Hold in Hytale's controls. While you ride a boat or mount, the left stick steers it as it is
 (A and D turn) instead of walking where you look.
 
 ## How it works

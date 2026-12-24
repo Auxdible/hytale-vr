@@ -10,7 +10,7 @@ namespace scancode {
 constexpr int A = 4, D = 7, E = 8, F = 9, Q = 20, R = 21, S = 22, W = 26;
 constexpr int Return = 40, Escape = 41, Tab = 43, Space = 44;
 constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104;
-constexpr int LCtrl = 224, LShift = 225;
+constexpr int LCtrl = 224, LShift = 225, LAlt = 226;
 }  // namespace scancode
 
 struct Settings {
@@ -35,6 +35,7 @@ struct Settings {
     bool tune_hytale = true;        // turn off view bobbing and camera shake in Hytale's own settings
     bool steady_view = true;        // smooths Hytale's camera sway out of the view while you walk
     bool toggle_sprint = true;      // a stick click starts sprinting until you stop moving
+    bool walk_softly = true;        // a light push of the stick walks slowly
     int move_with = 0;              // the stick walks where 0 your head or 1 your other hand points
     bool seated = false;            // playing sitting down: no crouching or walking by moving your head
     bool real_crouch = true;        // crouching in your room crouches your character
@@ -93,6 +94,7 @@ struct Settings {
     int key_jump = scancode::Space;
     int key_sprint = scancode::LShift;
     int key_crouch = scancode::LCtrl;
+    int key_walk = scancode::LAlt;  // Hytale's Walk key, for walk_softly (0 = none)
     int key_inventory = scancode::Tab;
     int key_interact = scancode::F;
     int key_forward = scancode::W;

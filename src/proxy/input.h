@@ -13,6 +13,10 @@ bool target_focused();
 bool cursor_reaches(float u, float v);
 
 void key(int sdl_scancode, bool down);
+// Always straight into Hytale's SDL, so Windows never sees the key. For Alt:
+// Windows would turn it and the jump key (Space) into the window's own menu,
+// and it and the inventory key (Tab) into switching windows.
+void key_past_windows(int sdl_scancode, bool down);
 void mouse_button(int button, bool down);  // 1 left, 2 middle, 3 right
 void mouse_move(int dx, int dy);
 void wheel(int clicks);  // positive scrolls up

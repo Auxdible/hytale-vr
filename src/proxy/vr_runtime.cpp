@@ -330,6 +330,7 @@ struct BowDraw {
     float buzz = 0;       // seconds to the next creak in the string hand
 } g_bow;
 bool g_sprinting = false;
+SoftWalk g_soft_walk;
 // A quick tap of a trigger still clicks: it's held until Hytale has seen it,
 // after the camera has turned to your hand's target.
 struct Taps {
@@ -1217,6 +1218,13 @@ void controls(const FrameContext& context, float dt) {
     }
     g_crouch_key = play && (boolean(g_actions.crouch).down || g_crouch.down) && !g_stand_to_eat;
     input::key(s.key_crouch, g_crouch_key);
+    // A light push walks slowly. Only the stick's own push: steps you take in
+    // your room need full speed to keep up with you.
+    if (s.key_walk > 0) {
+        const bool allowed = s.walk_softly && play && !pointer_mode && g_stick_moving && !sprint && !g_crouch_key &&
+                             !g_mounted && !g_gliding;
+        input::key_past_windows(s.key_walk, g_soft_walk.step(std::sqrt(mx * mx + my * my), s.deadzone, allowed));
+    }
     input::key(s.key_inventory, play && inventory_button.down && !chord.modifier);
     input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,

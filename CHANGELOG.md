@@ -15,6 +15,10 @@
 - Both controllers buzz when you take damage, harder for a bigger hit ("Buzz
   when you take damage", Controls tab, on). Install the server plugin from the
   same build.
+- A light push of the left stick walks slowly; push it further to run. It holds
+  Hytale's Walk key (Left Alt; `key_walk` in settings.ini if you moved it) and
+  needs Walk Behavior on Hold in Hytale's controls, the default. "Light push
+  walks slowly" (World tab, on) turns it off.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette, the fade inside blocks and steady view in
   one tap.
