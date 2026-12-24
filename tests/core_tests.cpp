@@ -10,6 +10,7 @@
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
 #include "../src/core/text_entry.h"
+#include "../src/core/teleport.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
 
@@ -184,16 +185,13 @@ void test_settings_round_trip() {
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
 
-<<<<<<< HEAD
     check(!parse_settings("").swap_sticks && parse_settings("swap_sticks = true\n").swap_sticks, "sticks swap when asked");
     check(near(parse_settings("haptics = 9\n").haptics, 1.5f) && parse_settings("haptics = 0\n").haptics == 0,
           "vibration strength is clamped and can be off");
-=======
     check(parse_settings("").key_walk == scancode::LAlt && parse_settings("key_walk = 0\n").key_walk == 0,
           "the walk key can be none");
     check(parse_settings("key_walk = 999\n").key_walk == scancode::LAlt, "a bad walk key falls back");
 
->>>>>>> local/walk
     check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
     const Settings old_hands = parse_settings("hand_size = 0.8\n");
     check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");
@@ -751,10 +749,107 @@ void test_damage_buzz() {
     check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
 }
 
+void test_teleport() {
+    using namespace hvr;
+    using Kind = ArcAnswer::Kind;
+    ArcAnswer a;
+    check(parse_arc("ARC 7 ok 0.500 1.5 -1.6 -2", a) && a.id == 7 && a.kind == Kind::Land && near(a.time, 0.5f) &&
+              near(a.landing.y, -1.6f) && near(a.landing.z, -2),
+          "a landing is read");
+    check(parse_arc("ARC 8 no 0.3", a) && a.kind == Kind::Blocked && near(a.time, 0.3f), "a blocked arc is read");
+    check(parse_arc("ARC 9 walk", a) && a.kind == Kind::Walk, "walk is read");
+    check(!parse_arc("ARC 9 ok 0.5 1", a) && !parse_arc("ARC", a) && !parse_arc("AIM none none", a) &&
+              !parse_arc("ARC 1 ok 0.5 nan 0 0", a),
+          "anything else isn't an arc");
+    // The same numbers as ArcMathTest.landsOnTheFloor: both ends draw one arc.
+    const Vec3 p = arc_offset({1, 0, 0}, 0.5f);
+    check(near(p.x, 4) && near(p.y, -1.25f) && near(p.z, 0), "the arc has the plugin's shape");
+
+    const float dz = 0.18f;
+    const auto answer = [](int id, Kind kind) {
+        ArcAnswer r;
+        r.id = id;
+        r.kind = kind;
+        return r;
+    };
+    {
+        TeleportStick t;
+        check(t.step(false, 0, 0.25f, dz, 0).walk && t.step(false, -1, 0, dz, 10).walk, "without the plugin it walks");
+        check(t.step(true, 0, 1, dz, 20).walk, "a push that began walking keeps walking");
+        t.step(true, 0, 0, dz, 30);
+        const auto go = t.step(true, 0, 1, dz, 40);
+        check(go.ask && !go.walk, "a new push aims");
+    }
+    {
+        TeleportStick t;
+        const auto go = t.step(true, 0, 1, dz, 1000);
+        int asks = 1;
+        check(t.take(answer(go.id, Kind::Land), 1030) && t.showing(1040), "an answer shows the arc");
+        for (uint64_t now = 1010; now < 2000; now += 10) {
+            const auto o = t.step(true, 0.9f, 0.1f, dz, now);  // rolled to the side: still aiming
+            check(!o.walk && !o.jump, "aiming moves nothing");
+            if (o.ask) ++asks, t.take(answer(o.id, Kind::Land), now);
+        }
+        check(asks >= 10 && asks <= 15, "asks 10 to 15 times a second");
+        check(t.step(true, 0, 0.1f, dz, 2000).jump, "letting go jumps");
+        check(!t.step(true, 0, 0, dz, 2010).jump, "once");
+        const auto again = t.step(true, 0, 1, dz, 2020);
+        check(!t.take(answer(again.id - 1, Kind::Land), 2030) && !t.showing(2030), "an old push's answer is ignored");
+        t.take(answer(again.id, Kind::Blocked), 2040);
+        check(!t.step(true, 0, 0, dz, 2050).jump, "no jump where you can't land");
+        const auto third = t.step(true, 0, 1, dz, 3000);
+        t.take(answer(third.id, Kind::Land), 3010);
+        check(!t.step(true, 0, -0.9f, dz, 3020).jump && !t.step(true, 0, 0, dz, 3030).jump, "pulling back cancels");
+        const auto fourth = t.step(true, 0, 1, dz, 4000);
+        t.take(answer(fourth.id, Kind::Land), 4010);
+        const auto late = t.step(true, 0, 1, dz, 4600);
+        check(!late.walk && !t.showing(4600) && !t.step(true, 0, 0, dz, 4610).jump, "a stale answer isn't jumped to");
+        const auto fifth = t.step(true, 0, 1, dz, 5000);
+        t.take(answer(fifth.id, Kind::Land), 5010);
+        const auto menu = t.step(false, 0, 1, dz, 5020);
+        check(!menu.jump && !menu.walk && !t.step(false, 0, 0, dz, 5030).jump, "a menu opening cancels");
+    }
+    {
+        TeleportStick t;
+        check(!t.step(true, 1, 0, dz, 0).ask && !t.step(true, 0, -1, dz, 10).walk, "sideways and back do nothing");
+        const auto go = t.step(true, 0, 1, dz, 20);
+        t.take(answer(go.id, Kind::Walk), 50);
+        check(t.step(true, 0, 1, dz, 60).walk, "swimming, it walks");
+        t.step(true, 0, 0, dz, 70);
+        check(t.step(true, 0, 1, dz, 80).ask, "and the next push asks again");
+        t.jump_failed();
+        t.step(true, 0, 0, dz, 90);
+        check(t.step(true, 0, 1, dz, 100).walk, "it walks once jumping has failed");
+    }
+    {
+        // An older plugin never answers.
+        TeleportStick t;
+        uint64_t now = 0;
+        for (int push = 0; push < 2; ++push) {
+            check(!t.step(true, 0, 1, dz, now).walk, "the first pushes wait");
+            check(t.step(true, 0, 1, dz, now + 600).walk, "then walk");
+            t.step(true, 0, 0, dz, now + 700);
+            now += 1000;
+        }
+        check(t.step(true, 0, 0.3f, dz, now).walk, "after two, it walks at once");
+        t.step(true, 0, 0, dz, now + 10);
+        t.forget_plugin();
+        check(t.step(true, 0, 1, dz, now + 20).ask, "a new connection gets another try");
+    }
+    Settings s;
+    check(s.move_mode == 0, "teleporting is off by default");
+    s.move_mode = 1;
+    check(parse_settings(format_settings(s)).move_mode == 1, "and is saved");
+    s.move_mode = 9;
+    clamp(s);
+    check(s.move_mode == 1, "and clamped");
+}
+
 int main() {
     test_wall_fade();
     test_text_entry();
     test_damage_buzz();
+    test_teleport();
     test_comfort();
     test_window_fit();
     test_food_use();

@@ -49,6 +49,13 @@ struct SceneView {
     bool target = false;
     int target_hand = 1;
     Vec3 target_point;
+    // The teleport arc (standing space), and the ring where you'd land.
+    static constexpr int kArcDots = 18;
+    bool arc = false;
+    bool arc_lands = false;  // else it's drawn red, without the ring
+    Vec3 arc_dots[kArcDots];
+    Vec3 arc_landing;
+    float arc_ring = 0.35f;  // meters across, halved
 };
 
 class EyeTarget {

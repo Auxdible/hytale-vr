@@ -19,6 +19,12 @@
   Hytale's Walk key (Left Alt; `key_walk` in settings.ini if you moved it) and
   needs Walk Behavior on Hold in Hytale's controls, the default. "Light push
   walks slowly" (World tab, on) turns it off.
+- Move by teleporting (World tab, off): push the left stick forward to aim an
+  arc from that hand, let go to land on the ring. Pull back to cancel. The
+  server plugin decides where you can land: up to 8 blocks away, one block up
+  or four down, with room to stand and not in water. Without the plugin, and
+  while you swim, climb, ride or glide, the stick walks. Install the server
+  plugin from the same build.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette, the fade inside blocks and steady view in
   one tap.
