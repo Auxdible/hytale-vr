@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Type in the headset with SteamVR's keyboard. In a menu, click a text box and
+  then the left stick; in the world, right grip + left stick click opens chat
+  with the keyboard. B or another click closes it, and the controllers don't
+  play while it's up. "Type with SteamVR's keyboard" (Controls tab, on) turns
+  it off. If you moved Hytale's Toggle Chat off Enter, set `key_chat` in
+  settings.ini to that key's SDL scancode.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette, the fade inside blocks and steady view in
   one tap.

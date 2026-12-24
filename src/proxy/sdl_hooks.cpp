@@ -588,6 +588,24 @@ bool inject_key(int scancode, bool down) {
     return fn_PushEvent(&e);
 }
 
+bool inject_text(const std::string& text) {
+    // The event only points at its text, so that has to stay put until Hytale
+    // has read it: a ring long enough that an unread one isn't written over.
+    static char ring[256][32];
+    static unsigned next = 0;
+    if (!g_installed || !fn_PushEvent || text.empty() || text.size() >= sizeof(ring[0])) return false;
+    char* kept = ring[next++ % 256];
+    std::memcpy(kept, text.c_str(), text.size() + 1);
+    Event e{};
+    e.text.type = sdl3::TEXT_INPUT;
+    e.text.reserved = sdl3::kOurEvent;
+    e.text.timestamp = fn_GetTicksNS ? fn_GetTicksNS() : 0;
+    Window* w = window();
+    e.text.windowID = (w && fn_GetWindowID) ? fn_GetWindowID(w) : 0;
+    e.text.text = kept;
+    return fn_PushEvent(&e);
+}
+
 bool inject_button(int button, bool down) {
     if (!g_installed || !fn_PushEvent || button < 1 || button > 5) return false;
     const uint32_t mask = 1u << (button - 1);

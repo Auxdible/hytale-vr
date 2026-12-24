@@ -399,6 +399,8 @@ void tab_controls(Settings& s) {
     bool changed = false;
     changed |= ImGui::Checkbox("Play with controllers", &s.controller_input);
     changed |= ImGui::Checkbox("Left-handed (laser on the left hand)", &s.left_handed);
+    changed |= ImGui::Checkbox("Type with SteamVR's keyboard", &s.vr_keyboard);
+    hint("Click the left stick in a menu, or right grip + left stick click in the world for chat. B closes it.");
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
     if (changed) app::settings_changed();
@@ -408,6 +410,7 @@ void tab_controls(Settings& s) {
         {"Right trigger", "Attack / break (left click)"},
         {"Left trigger", "Use / place (right click)"},
         {"Left stick", "Move, click to sprint"},
+        {"Left stick click in menus", "Keyboard, for the text box you clicked"},
         {"Right stick", "Turn (in the world), look, or scroll in menus"},
         {"A", "Jump"},
         {"B", "Back (Esc)"},
@@ -417,6 +420,7 @@ void tab_controls(Settings& s) {
         {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
         {"Right grip + right stick", "Click to pick a block, left or right to rotate it"},
+        {"Right grip + left stick click", "Chat, with the keyboard"},
         {"Right stick up / down", "Previous or next hotbar slot"},
         {"Right stick click", "Recenter"},
     };

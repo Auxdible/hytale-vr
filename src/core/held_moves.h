@@ -140,7 +140,7 @@ struct FoodUse {
 // face buttons are Hytale's ability buttons (as its controller layout holds a
 // shoulder button for them), the right stick's click picks the block you
 // point at and a sideways push of the right stick rotates the block you're
-// placing. Interact goes on a tap of the grip, or once it's held a moment
+// placing. The left stick's click opens chat and the keyboard. Interact goes on a tap of the grip, or once it's held a moment
 // without another button.
 struct GripChord {
     bool down = false;
@@ -154,12 +154,14 @@ struct GripChord {
         int ability = -1;       // 0..3: an ability button was pressed this frame
         bool pick_block = false;
         bool rotate_block = false;
+        bool keyboard = false;
         bool modifier = false;  // the grip is a modifier now: face buttons and stick are taken
     };
 
     // face: which of A, B, X, Y was pressed this frame (bits 0..3);
-    // stick_click pressed this frame; stick_x the right stick's sideways push.
-    Out step(bool grip, unsigned face, bool stick_click, float stick_x, float dt) {
+    // stick_click pressed this frame; stick_x the right stick's sideways push;
+    // left_click the left stick's click pressed this frame.
+    Out step(bool grip, unsigned face, bool stick_click, float stick_x, float dt, bool left_click = false) {
         Out out;
         if (grip && !down) {
             down = true;
@@ -175,6 +177,7 @@ struct GripChord {
                     chorded = true;
                 }
             if (stick_click) out.pick_block = chorded = true;
+            if (left_click) out.keyboard = chorded = true;
             if (stick_x > -0.35f && stick_x < 0.35f) stick_armed = true;
             if ((stick_x > 0.7f || stick_x < -0.7f) && stick_armed) {
                 out.rotate_block = chorded = true;
