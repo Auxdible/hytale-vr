@@ -502,7 +502,10 @@ void flatten(const json& nodes, int parent, const Frame& parent_world, std::vect
         if (auto it = item.find("shape"); it != item.end() && it->is_object()) node.shape = &*it;
         out.push_back(node);
         const int index = static_cast<int>(out.size()) - 1;
-        if (auto it = item.find("children"); it != item.end()) flatten(*it, index, node.world, out);
+        // Children sit relative to the middle of their parent's shape, not to its pivot.
+        Frame middle = node.world;
+        if (node.shape) middle.p = middle.apply(vec(*node.shape, "offset"));
+        if (auto it = item.find("children"); it != item.end()) flatten(*it, index, middle, out);
     }
 }
 

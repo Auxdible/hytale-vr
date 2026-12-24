@@ -326,7 +326,7 @@ final class SwingHandler {
         return state.toString();
     }
 
-    private static ItemStack heldItem(Ref<EntityStore> player, Store<EntityStore> store) {
+    static ItemStack heldItem(Ref<EntityStore> player, Store<EntityStore> store) {
         final InventoryComponent.Hotbar hotbar = store.getComponent(player, InventoryComponent.Hotbar.getComponentType());
         if (hotbar == null) return null;
         final ItemStack stack = hotbar.getActiveItem();

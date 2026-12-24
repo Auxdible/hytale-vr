@@ -8,6 +8,9 @@ import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import java.util.Collection;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.logging.Level;
 
 /**
@@ -17,6 +20,13 @@ import java.util.logging.Level;
  */
 public final class HytaleVrPlugin extends JavaPlugin {
     private BridgeServer bridge;
+    /** Reads files for FILE, so a big one holds up neither the world nor the client's next AIM. */
+    private final ExecutorService files = Executors.newSingleThreadExecutor(task -> {
+        final Thread thread = new Thread(task, "HytaleVR files");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private volatile boolean itemsFailed;
 
     public HytaleVrPlugin(JavaPluginInit init) {
         super(init);
@@ -31,6 +41,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     @Override
     protected void shutdown() {
         if (bridge != null) bridge.close();
+        files.shutdownNow();
     }
 
     private void info(String message) {
@@ -66,7 +77,23 @@ public final class HytaleVrPlugin extends JavaPlugin {
                     result = "none item";
                 }
                 client.send("AIM " + result);
+                try {
+                    HeldItems.send(client, player, world);
+                } catch (RuntimeException | LinkageError e) {
+                    // The mod keeps drawing what it has; aiming goes on. Once is enough in the log.
+                    if (!itemsFailed) getLogger().at(Level.WARNING).withCause(e).log("VR held item failed");
+                    itemsFailed = true;
+                }
             });
+            return;
+        }
+        if (line.startsWith("FILE ")) {
+            final String path = line.substring(5);
+            try {
+                files.execute(() -> HeldItems.sendFile(client, path));
+            } catch (RejectedExecutionException e) {
+                client.send(ItemRules.noFile(path));  // shutting down
+            }
             return;
         }
         if (line.startsWith("SWING ")) {
