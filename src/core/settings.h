@@ -52,6 +52,7 @@ struct Settings {
     bool show_arms = false;
     // Hytale's own hand and held item, carried by your controller instead.
     bool hytale_hand = true;
+    bool real_items = true;         // held items are drawn from their own models (needs the plugin), not by Hytale
     float item_size = 1.0f;         // of the size Hytale gives it in your hand
     float item_turn = 180.0f;       // degrees it turns about the controller's up axis
     float item_tilt = 30.0f;        // degrees the item tips forward from the controller

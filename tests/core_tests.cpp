@@ -4,7 +4,9 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
+#include "../src/core/item_fixes.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
@@ -845,7 +847,126 @@ void test_teleport() {
     check(s.move_mode == 1, "and clamped");
 }
 
+bool read_model(hvr::blocky::Model& model, const std::string& text) { return model.parse(text.data(), text.size()); }
+
+// A box part of a model, with its children.
+std::string box_part(const char* name, hvr::Vec3 at, hvr::Vec3 offset, hvr::Vec3 size, const std::string& children = "") {
+    char text[600];
+    const char* faces = R"("front":{"offset":{"x":0,"y":0},"angle":0},"back":{"offset":{"x":0,"y":0},"angle":0},"left":{"offset":{"x":0,"y":0},"angle":0},"right":{"offset":{"x":0,"y":0},"angle":0},"top":{"offset":{"x":0,"y":0},"angle":0},"bottom":{"offset":{"x":0,"y":0},"angle":0})";
+    std::snprintf(text, sizeof(text),
+                  R"("name":"%s","position":{"x":%g,"y":%g,"z":%g},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"type":"box","offset":{"x":%g,"y":%g,"z":%g},"stretch":{"x":1,"y":1,"z":1},"settings":{"size":{"x":%g,"y":%g,"z":%g}},"textureLayout":{)",
+                  name, at.x, at.y, at.z, offset.x, offset.y, offset.z, size.x, size.y, size.z);
+    return "{" + std::string(text) + faces + "}},\"children\":[" + children + "]}";
+}
+
+std::string attachment(const char* name, hvr::Vec3 at, const std::string& children) {
+    char text[200];
+    std::snprintf(text, sizeof(text),
+                  R"({"name":"%s","position":{"x":%g,"y":%g,"z":%g},"shape":{"type":"none"},"children":[)", name, at.x,
+                  at.y, at.z);
+    return text + children + "]}";
+}
+
+hvr::held::HeldItem make_item(const char* kind, const std::string& nodes) {
+    hvr::held::HeldItem item;
+    item.info.kind = kind;
+    check(read_model(item.model, R"({"nodes":[)" + nodes + "]}"), "a model reads");
+    item.width = item.height = 64;
+    item.settle(8.0f / 7.0f);
+    return item;
+}
+
+hvr::blocky::Bounds posed(const hvr::held::HeldItem& item, const hvr::held::ItemState& state = {}) {
+    std::vector<hvr::blocky::Vertex> mesh;
+    hvr::held::pose_item(item, state, mesh);
+    return hvr::blocky::bounds_of(mesh);
+}
+
+void test_item_models() {
+    using namespace hvr;
+    // A child sits from the middle of its parent's shape, wherever that is.
+    {
+        blocky::Model model;
+        check(read_model(model, R"({"nodes":[)" + box_part("A", {0, 0, 0}, {0, 10, 0}, {2, 2, 2},
+                                                     box_part("B", {0, 5, 0}, {0, 0, 0}, {2, 2, 2})) + "]}"),
+              "a nested model reads");
+        const auto frames = blocky::part_frames(model, {});
+        check(frames.size() == 2 && near(position_of(frames[1]).y, 15), "a child is placed from its parent's shape");
+        blocky::Model bad;
+        check(!read_model(bad, "not a model") && !read_model(bad, "[]"), "a broken model is refused");
+    }
+    // A sword is held where its model says, blade up out of the fist.
+    {
+        const held::HeldItem sword =
+            make_item("weapon", attachment("R-Attachment", {3, 20, 1}, box_part("Blade", {0, 0, 0}, {0, 20, 0}, {4, 60, 4})));
+        const blocky::Bounds b = posed(sword);
+        check(!sword.rests && !sword.aimed, "a sword goes through the fist");
+        check(near(b.low.y, -10) && near(b.high.y, 50) && near(b.center().x, 0) && near(b.center().z, 0),
+              "by the grip in its model");
+        check(near(sword.reach, 50) && near(sword.tail, 10), "with its reach and tail measured");
+        check(near(sword.fist, 1) && held::parts_through_hand(sword, 8.0f / 7.0f) == 0, "inside closed fingers");
+        const held::HeldItem thick =
+            make_item("tool", attachment("R-Attachment", {0, 0, 0}, box_part("Handle", {0, 0, 0}, {0, 0, 0}, {15, 60, 15})));
+        check(thick.fist > 1.2f && held::parts_through_hand(thick, 8.0f / 7.0f) == 0, "the hand opens around a thick handle");
+    }
+    // With no grip of its own a thing stands on the hand; a mod can say where instead.
+    {
+        const std::string rock = box_part("Rock", {0, 8, 0}, {0, 0, 0}, {16, 16, 16});
+        const held::HeldItem item = make_item("item", rock);
+        check(item.rests && near(posed(item).low.y, item.fist_top), "a rock rests on top of the hand");
+        held::HeldItem modded;
+        check(modded.info.parse(R"({"id":"M","kind":"item","model":"m","scale":2,"vr":{"Grip":{"Position":[0,8,0]},"RestsOnHand":false}})") &&
+                  modded.info.vr.has_grip && modded.info.vr.rest == 0,
+              "a mod's own grip reads");
+        check(read_model(modded.model, R"({"nodes":[)" + rock + "]}"), "and its model");
+        modded.settle(8.0f / 7.0f);
+        check(!modded.rests && near(posed(modded).center().y, 0) && near(posed(modded).high.y, 16), "and is used");
+    }
+    // A plain block, from its faces.
+    {
+        held::HeldItem block;
+        check(block.info.parse(R"({"id":"Rock_Stone","kind":"block","cube":["a","a","a","a","b","b"]})") && block.info.has_cube,
+              "a block's faces read");
+        block.settle(8.0f / 7.0f);
+        const blocky::Bounds b = posed(block);
+        check(block.rests && near(b.low.y, block.fist_top) && b.extent().y <= 24.01f, "a block sits on the hand");
+        held::ItemInfo none;
+        check(none.parse("{}") && !none.drawable() && !none.parse("nonsense"), "an empty hand has nothing to draw");
+    }
+    // An open glider: each bar goes to its hand.
+    {
+        const held::HeldItem glider = make_item(
+            "glider", attachment("R-Attachment", {0, 0, 0},
+                                 box_part("L-Glider-Handle", {20, 0, 0}, {0, 0, 0}, {2, 2, 12}) + "," +
+                                     box_part("R-Glider-Handle", {-20, 0, 0}, {0, 0, 0}, {2, 2, 12})));
+        Vec3 left, right, ahead;
+        check(glider.glider && held::glider_bars(glider, left, right, &ahead) && left.x > 0 && right.x < 0 && ahead.z > 0.9f,
+              "a glider has a bar for each hand");
+        // Standing space: right is +x and ahead -z.
+        const float unit = 0.01f;
+        const Mat4 placed = held::glider_pose({-0.2f, 1.6f, -0.3f}, {0.2f, 1.6f, -0.3f}, {0, 1, 0}, left, right, unit);
+        check(length(transform_point(placed, left) - Vec3{-0.2f, 1.6f, -0.3f}) < 1e-3f &&
+                  length(transform_point(placed, right) - Vec3{0.2f, 1.6f, -0.3f}) < 1e-3f,
+              "which land in the hands");
+        check(transform_direction(placed, ahead).z < 0 && transform_direction(placed, {0, 1, 0}).y > 0, "facing ahead, right way up");
+        const Mat4 fist = held::fist_on_bar({1, 2, 3}, {0, 0, -1}, {0, 1, 0});
+        check(length(position_of(fist) - Vec3{1, 2, 3}) < 1e-4f && near(fist.at(2, 1), -1) &&
+                  near(dot(cross({fist.at(0, 0), fist.at(1, 0), fist.at(2, 0)}, {fist.at(0, 1), fist.at(1, 1), fist.at(2, 1)}),
+                           {fist.at(0, 2), fist.at(1, 2), fist.at(2, 2)}), 1),
+              "a fist closes around a bar without mirroring");
+    }
+    // Items turned around from the menu are kept apart from Hytale's own drawings.
+    std::string fixes;
+    const int key = item_fix_key("Weapon_Sword_Iron");
+    set_item_fix(fixes, 1234, 1);
+    set_item_fix(fixes, key, 2);
+    check(key >= 1000000000 && item_fix(fixes, 1234) == 1 && item_fix(fixes, key) == 2, "each item keeps its own turn");
+    set_item_fix(fixes, key, 0);
+    check(item_fix(fixes, key) == 0 && item_fix(fixes, 1234) == 1, "and can go back");
+}
+
 int main() {
+    test_item_models();
     test_wall_fade();
     test_text_entry();
     test_damage_buzz();

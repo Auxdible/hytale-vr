@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "../core/item_fixes.h"
 #include "../core/comfort.h"
 #include "app.h"
 #include "census.h"
@@ -21,35 +22,6 @@
 
 namespace hvr::menu {
 namespace {
-
-// Settings::item_fixes: "model:how" pairs separated by commas.
-int item_fix(const std::string& fixes, int model) {
-    const std::string key = std::to_string(model) + ":";
-    size_t at = 0;
-    while (at < fixes.size()) {
-        size_t end = fixes.find(',', at);
-        if (end == std::string::npos) end = fixes.size();
-        if (fixes.compare(at, key.size(), key) == 0) return std::atoi(fixes.c_str() + at + key.size());
-        at = end + 1;
-    }
-    return 0;
-}
-
-bool set_item_fix(std::string& fixes, int model, int how) {
-    std::string kept;
-    const std::string key = std::to_string(model) + ":";
-    size_t at = 0;
-    while (at < fixes.size()) {
-        size_t end = fixes.find(',', at);
-        if (end == std::string::npos) end = fixes.size();
-        const std::string pair = fixes.substr(at, end - at);
-        if (!pair.empty() && pair.compare(0, key.size(), key) != 0) kept += (kept.empty() ? "" : ",") + pair;
-        at = end + 1;
-    }
-    if (how) kept += (kept.empty() ? "" : ",") + key + std::to_string(how);
-    fixes = kept;
-    return true;
-}
 
 bool g_ready = false;
 ImFont* g_body = nullptr;
@@ -333,6 +305,8 @@ void tab_world(Settings& s) {
     hint("Hytale's camera turns to your hand's target for the moment you click.");
     changed |= ImGui::Checkbox("Held item in your hand", &s.hytale_hand);
     if (s.hytale_hand) {
+        changed |= ImGui::Checkbox("Draw items from their own models", &s.real_items);
+        hint("With the server plugin, what you hold sits in your hand as a real object. Turn off to have Hytale draw it.");
         changed |= slider("Item size", &s.item_size, 0.2f, 2.0f, "%.2fx");
         changed |= ImGui::Checkbox("Blocks and items hide your hands", &s.hands_share_depth);
         hint("Hands go behind blocks, and your hand and the item cover each other as they really would. Turn off if hands go missing.");

@@ -22,6 +22,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("sharpness_auto", s.sharpness_auto);
     visit("show_arms", s.show_arms);
     visit("hytale_hand", s.hytale_hand);
+    visit("real_items", s.real_items);
     visit("held_item_size", s.item_size);  // "item_scale" was for the item without a hand to hold it
     visit("item_turn", s.item_turn);
     visit("item_tilt", s.item_tilt);

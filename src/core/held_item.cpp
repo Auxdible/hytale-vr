@@ -271,6 +271,16 @@ void HeldItem::settle(float fist_unit) {
     const bool handled = kind == "weapon" || kind == "tool" || kind == "spear" || kind == "staff" || kind == "farm" ||
                          kind == "drill" || kind == "shield" || kind == "glider" || kind == "bow" || aimed;
     rests = info.vr.rest >= 0 ? info.vr.rest == 1 : !handled;
+    if (handled && authored && info.vr.rest < 0 && !aimed && !bow && kind != "shield" && kind != "glider") {
+        // A sack counts as a tool, but no hand closes around one: carry it.
+        each_part(*this, frames, [&](const Bounds& b) {
+            const Vec3 e = b.extent();
+            const float widest = 2 * 1.6f * kFistHalf.x * fist_unit;
+            if (b.low.x < 0 && b.high.x > 0 && b.low.y < 0 && b.high.y > 0 && b.low.z < 0 && b.high.z > 0 &&
+                e.x > widest && e.z > widest)
+                rests = true;
+        });
+    }
     if (rests || !authored) {
         // Nothing carried on a hand is much bigger than a block in it.
         const Vec3 e = measure().extent();

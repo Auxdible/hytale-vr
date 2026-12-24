@@ -2284,8 +2284,15 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
     // it's holding one in each.
     const bool hytale_right = model.at(0, 3) >= 0;
     const bool arm = is_arm_piece(model, size);
+    if (g_setup.own_model && g_setup.own_item[g_setup.item_hand]) {
+        g_held_model = g_setup.own_model, g_held_model_frame = g_frame, g_held_slender = false;
+        g_held_reach = g_setup.own_reach, g_held_tail = g_setup.own_tail, g_held_reach_frame = g_frame;
+    }
     if (!arm && size > 0) {
         g_item_sides[hytale_right] = true;
+        // Only your off hand's item is out: it stays in that hand.
+        const bool off_only = g_setup.own_item[1 - side] && !g_setup.own_item[side];
+        if (off_only && !(g_item_sides_last[0] && g_item_sides_last[1])) side = 1 - side;
         if (g_item_sides_last[0] && g_item_sides_last[1]) {
             if (!hytale_right) side = 1 - side;
             if (!g_both_logged) {
@@ -2301,6 +2308,33 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         Mat4 grip = g_setup.grip[side];
         for (int r = 0; r < 3; ++r) grip.at(r, 3) *= g_setup.world_scale;
         const float k = size * g_setup.item_size * 0.7f;
+        const bool main = side == g_setup.item_hand;
+        // Particles follow the item in your main hand, or else the other one.
+        const auto carry_particles = [&](const Mat4& placed) {
+            if (g_fp_particle_frame != g_frame) g_fp_particle_main = false;
+            if (!main && g_fp_particle_main) return;
+            const Mat4 view = placed * inverse(model);
+            if (std::memcmp(view.m, g_fp_particle_view.m, sizeof(view.m)) != 0) {
+                g_fp_particle_view = view;
+                ++g_fp_particle_serial;
+            }
+            g_fp_particle_frame = g_frame;
+            g_fp_particle_main = main;
+        };
+        if (g_setup.own_item[side]) {
+            // We draw this one: Hytale's stays hidden. A model's own axes in
+            // the grip's: up is z, ahead x (or for a crossbow -y and z).
+            Mat4 axes;
+            for (int i = 0; i < 3; ++i) axes.at(i, i) = 0;
+            if (g_setup.held == EyeSetup::Held::Crossbow || g_setup.held == EyeSetup::Held::Aimed)
+                axes.at(0, 0) = -1, axes.at(1, 1) = -1, axes.at(2, 2) = 1;
+            else
+                axes.at(1, 0) = 1, axes.at(2, 1) = 1, axes.at(0, 2) = 1;
+            carry_particles(grip * axes * scale({k, k, k}));
+            glr.glUniformMatrix4fv(info.model_matrix, 1, gl::FALSE_, moved.m);
+            g_fp_moved_location = info.model_matrix;
+            return true;
+        }
         if (t.vao < 0) glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &t.vao);
         const GLint vao = t.vao;
         if (g_setup.held != g_item_shapes_held || g_item_shapes.size() > 64 || g_item_fixes_changed) {
@@ -2328,18 +2362,7 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         }
         moved = grip * scale({k, k, k});
         if (it->second.known) moved = moved * it->second.hold;
-        // Particles follow the item in your main hand, or else the other one.
-        const bool main = side == g_setup.item_hand;
-        if (g_fp_particle_frame != g_frame) g_fp_particle_main = false;
-        if (main || !g_fp_particle_main) {
-            const Mat4 view = moved * inverse(model);
-            if (std::memcmp(view.m, g_fp_particle_view.m, sizeof(view.m)) != 0) {
-                g_fp_particle_view = view;
-                ++g_fp_particle_serial;
-            }
-            g_fp_particle_frame = g_frame;
-            g_fp_particle_main = main;
-        }
+        carry_particles(moved);
     }
     glr.glUniformMatrix4fv(info.model_matrix, 1, gl::FALSE_, moved.m);
     g_fp_moved_location = info.model_matrix;

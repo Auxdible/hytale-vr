@@ -11,12 +11,16 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "../core/comfort.h"
 #include "../core/wall_fade.h"
 #include "../core/controls.h"
+#include "../core/item_fixes.h"
 #include "../core/item_shape.h"
 #include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
@@ -27,6 +31,7 @@
 #include "gl_api.h"
 #include "gl_hooks.h"
 #include "input.h"
+#include "item_models.h"
 #include "log.h"
 #include "plugin_bridge.h"
 #include "sdl_hooks.h"
@@ -272,7 +277,7 @@ Vec3 g_hand_velocity[2];      // meters per second, standing space, this frame
 // The Hytale VR server plugin, when it's installed on the world you're in. It
 // lands swings where your hand is, without Hytale's click and swing animation.
 PluginBridge& plugin() {
-    static PluginBridge* bridge = new PluginBridge("hytale-vr");  // never torn down inside DllMain
+    static PluginBridge* bridge = new PluginBridge("hytale-vr", 4 * 1024 * 1024);  // never torn down inside DllMain
     return *bridge;
 }
 std::atomic<bool> g_plugin_connected{false};
@@ -329,7 +334,14 @@ struct BowDraw {
     bool nocked = false;  // the string hand has the string
     bool drawn = false;   // pulled far enough that Hytale is drawing
     float buzz = 0;       // seconds to the next creak in the string hand
+    float held = 0;       // seconds Hytale has been drawing
+    int step = 0;         // how many of its charge steps have passed
 } g_bow;
+// Hytale's bows shoot harder the longer they're drawn, in these steps (seconds).
+constexpr float kBowSteps[] = {0.1f, 0.3f, 0.6f, 0.9f, 1.2f};
+constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
+// What the triggers do with the held item, for its own animations.
+bool g_item_charging = false, g_item_eating = false;
 bool g_sprinting = false;
 SoftWalk g_soft_walk;
 // A quick tap of a trigger still clicks: it's held until Hytale has seen it,
@@ -422,6 +434,15 @@ void poll_plugin() {
             if (g_wall_fade.blocked && !was_blocked) logf("Your head is in a block: fading to black");
             continue;
         }
+        // "ITEM <0 main|1 off hand> <json>", and pieces of a mod's model files.
+        if (line.rfind("ITEM ", 0) == 0) {
+            if (line.size() > 7) items::set_held(line[5] == '1' ? 1 : 0, line.substr(7));
+            continue;
+        }
+        if (line.rfind("FILE ", 0) == 0) {
+            items::take_file(line);
+            continue;
+        }
         ArcAnswer arc;
         if (parse_arc(line, arc)) {
             while (!g_arcs_asked.empty() && g_arcs_asked.front().id < arc.id) g_arcs_asked.pop_front();
@@ -443,7 +464,10 @@ void poll_plugin() {
     const bool now = plugin().connected();
     if (now != was) logf(now ? "Connected to the Hytale VR server plugin" : "Lost the Hytale VR server plugin");
     g_plugin_connected = now;
+    if (now)
+        for (const std::string& ask : items::take_requests()) plugin().send_line(ask);
     if (!now) {
+        if (was) items::forget();
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
@@ -1066,9 +1090,17 @@ void controls(const FrameContext& context, float dt) {
             // Hytale draws while its attack is held, so it starts once you pull.
             if (g_bow.nocked && !g_bow.drawn && pull > 0.12f) g_bow.drawn = true;
             if (g_bow.drawn && (g_bow.buzz -= dt) <= 0) {
-                const float tension = std::clamp(pull / 0.6f, 0.0f, 1.0f);
+                const float tension = std::clamp(pull / kFullDraw, 0.0f, 1.0f);
                 buzz(string_hand, 0.01f, 90.0f + 80.0f * tension, 0.08f + 0.35f * tension);
                 g_bow.buzz = 0.06f;
+            }
+            // A click in both hands as each charge step is reached, the last the strongest.
+            if (g_bow.drawn && g_act.pressing) g_bow.held += dt;
+            constexpr int steps = static_cast<int>(std::size(kBowSteps));
+            if (g_bow.step < steps && g_bow.held >= kBowSteps[g_bow.step]) {
+                const float strength = static_cast<float>(++g_bow.step) / steps;
+                buzz(string_hand, 0.025f, 200.0f, 0.35f + 0.5f * strength);
+                buzz(holder, 0.02f, 160.0f, 0.2f + 0.4f * strength);
             }
         } else {
             if (g_bow.drawn) {
@@ -1181,6 +1213,8 @@ void controls(const FrameContext& context, float dt) {
         if (g_taps.primary > 0) --g_taps.primary;
         if (g_taps.use > 0) --g_taps.use;
     }
+    g_item_charging = in_world && primary && through && g_held_kind != "bow";
+    g_item_eating = in_world && g_held_kind == "food" && (food.eat || (use && through));
     input::mouse_button(1, primary && through);
     input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
@@ -1655,8 +1689,257 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     setup.grip[main] = steered;
 }
 
+// --- Held items drawn from their own models ---
+
+// The item in each hand as it's drawn now.
+struct ItemInHand {
+    std::shared_ptr<const items::Loaded> loaded;  // null: Hytale draws it, or there's none
+    held::ItemState state;
+    std::vector<blocky::Vertex> mesh, next;
+    uint64_t serial = 0;
+    bool main = false;  // the hotbar's item, not the off hand's
+} g_items[2];
+uint64_t g_item_mesh_serial = 1;
+
+// Meters per unit of an item's model, and of the hand in those units.
+float item_unit(const Settings& s) { return 0.7f * s.item_size / 64.0f / std::max(s.world_scale, 0.1f); }
+float fist_unit(const Settings& s) { return g_view.arm_scale / item_unit(s); }
+
+// Where a hand holds things, in its palm's frame (meters).
+Vec3 hold_point(const Settings& s, int hand) {
+    const avatar::Model* character = s.character_arms ? avatar::ready() : nullptr;
+    if (!character || !character->arms[hand].has_attachment) return {};
+    const float* at = character->arms[hand].attachment;
+    return Vec3{at[12], at[13], at[14]} * g_view.arm_scale;
+}
+
+// The hand's item axes with the item straight up out of it, in the palm's frame.
+Mat4 upright_hold(const Settings& s, int hand) { return translation(hold_point(s, hand)) * rotation_y(3.14159265f); }
+
+// An item's axes in the frames the grips use (see EyeSetup::grip): +z up out
+// of the fist, or for something pointed, +z ahead with its top at -y.
+Mat4 item_to_grip(const held::HeldItem& item) {
+    Mat4 m;
+    for (int i = 0; i < 3; ++i) m.at(i, i) = 0;
+    if (item.aimed) {
+        m.at(0, 0) = -1, m.at(1, 1) = -1, m.at(2, 2) = 1;
+    } else {
+        m.at(1, 0) = 1, m.at(2, 1) = 1, m.at(0, 2) = 1;
+    }
+    return m;
+}
+
+// Finds which hands hold an item we can draw, and puts their grips where its
+// own model says. Hytale's drawing of them is hidden; it stays for the rest.
+void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
+    const float unit = fist_unit(s), degrees = 3.14159265f / 180.0f;
+    std::shared_ptr<const items::Loaded> now[2];
+    if (s.real_items && setup.hytale_hand) {
+        const int off = 1 - main;
+        now[main] = items::held(0, unit);
+        const bool both = stereo::offhand_item(), nothing = items::state(0) == items::Ready::Nothing;
+        // Two daggers are one item in both hands; a shield or torch is its own.
+        if (items::state(1) == items::Ready::Nothing)
+            now[off] = both ? now[main] : nullptr;
+        else if (both || nothing)
+            now[off] = items::held(1, unit);
+    }
+    for (int hand = 0; hand < 2; ++hand) {
+        ItemInHand& in = g_items[hand];
+        if (!setup.grip_valid[hand]) now[hand] = nullptr;
+        if (in.loaded != now[hand]) in.state = {}, in.loaded = now[hand];
+        in.main = hand == main || (in.loaded && in.loaded == now[main]);
+        setup.own_item[hand] = in.loaded != nullptr;
+        if (!in.loaded) continue;
+        const held::HeldItem& item = in.loaded->item;
+        // Out of a closed fist things lean ahead a little; what's pointed or
+        // rests on the hand goes straight.
+        const float lean = (item.aimed || item.rests ? 0.0f : 30.0f) + s.grip_tilt;
+        const Mat4 axes = setup.palm[hand] * translation(hold_point(s, hand)) * rotation_x(-lean * degrees) *
+                          rotation_y(s.grip_turn * degrees + 3.14159265f);
+        setup.grip[hand] = axes * inverse_rigid(item_to_grip(item));
+    }
+    if (const auto& held = g_items[main].loaded) {
+        const float k = item_unit(s) * std::max(s.world_scale, 0.1f);
+        setup.own_reach = held->item.reach * k;
+        setup.own_tail = held->item.tail * k;
+        setup.own_model = item_fix_key(held->item.info.id);
+    }
+}
+
+// How the item is right now: charging, being eaten, a crossbow's string back.
+void step_item(ItemInHand& in, float dt) {
+    held::ItemState& state = in.state;
+    state.time += dt;
+    if (!in.main) return;
+    if (g_item_charging) {
+        state.charging = std::fmax(state.charging, 0.0f) + dt;
+        state.released = -1;
+    } else if (state.charging >= 0) {
+        state.charging = -1;
+        state.released = 0;
+    } else if (state.released >= 0) {
+        state.released += dt;
+    }
+    state.eating = g_item_eating ? std::fmax(state.eating, 0.0f) + dt : -1;
+    const float cocked = g_unloaded ? 0.0f : 1.0f;
+    state.cocked += (cocked - state.cocked) * std::fmin(1.0f, 12.0f * dt);
+}
+
+// Puts an item's mesh in the view, placed by its item axes (standing space).
+void show_item(const Settings& s, int hand, const Mat4& axes) {
+    ItemInHand& in = g_items[hand];
+    const held::HeldItem& item = in.loaded->item;
+    held::pose_item(item, in.state, in.next);
+    // Most items never move: only what changed goes to the graphics card.
+    if (!in.serial || in.next.size() != in.mesh.size() ||
+        std::memcmp(in.next.data(), in.mesh.data(), in.next.size() * sizeof(blocky::Vertex)) != 0) {
+        in.mesh.swap(in.next);
+        in.serial = g_item_mesh_serial++;
+    }
+    const float unit = item_unit(s);
+    ItemView& view = g_view.items[hand];
+    view.shown = true;
+    view.model = axes * scale({unit, unit, unit});
+    view.mesh = &in.mesh;
+    view.mesh_serial = in.serial;
+    view.rgba = item.rgba.data();
+    view.width = item.width, view.height = item.height;
+    view.texture_serial = in.loaded->serial;
+}
+
+// Turns a hand's fist (and grows it) to close around something whose item
+// axes are these, standing space.
+void close_fist(const Settings& s, int hand, const Mat4& palm, const Mat4& axes, float size) {
+    HandView& view = g_view.hands[hand];
+    view.placed = true;
+    view.palm = palm;
+    view.fist = inverse_rigid(palm) * axes * scale({size, size, size}) * inverse_rigid(upright_hold(s, hand));
+}
+
+// How far down the item goes a way ahead of the grip, near its middle (item units).
+float underside(const std::vector<blocky::Vertex>& mesh, float ahead, float around) {
+    float low = 0;
+    for (size_t i = 0; i + 2 < mesh.size(); i += 3) {
+        const blocky::Vertex *a = &mesh[i], *b = a + 1, *c = a + 2;
+        if (std::max({a->z, b->z, c->z}) < ahead - around || std::min({a->z, b->z, c->z}) > ahead + around ||
+            std::max({a->x, b->x, c->x}) < -around || std::min({a->x, b->x, c->x}) > around)
+            continue;
+        low = std::min({low, a->y, b->y, c->y});
+    }
+    return low;
+}
+
+// Draws the items in your hands, once the grips are final, with the fingers
+// around them.
+void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
+    const float unit = item_unit(s);
+    for (int hand = 0; hand < 2; ++hand) {
+        ItemInHand& in = g_items[hand];
+        if (!in.loaded) continue;
+        const held::HeldItem& item = in.loaded->item;
+        step_item(in, g_frame_dt);
+        Mat4 axes = g_hmd * setup.grip[hand] * item_to_grip(item);
+        const Mat4 palm = g_view.hands[hand].pose * translation(kPalm);
+        Mat4 mesh = axes;
+        if (item.bow && hand == main) {
+            const HandView& string = g_view.hands[1 - hand];
+            const Vec3 grip = position_of(axes);
+            in.state.nocked = g_bow.nocked && string.valid;
+            if (in.state.nocked) {
+                // The arrow points from your fingers past the bow hand. A
+                // string barely pulled doesn't turn the bow much yet.
+                const Vec3 fingers = transform_point(string.pose * translation(kPalm), hold_point(s, 1 - hand));
+                const Vec3 pull = grip - fingers;
+                const float turned = std::clamp((length(pull) - 0.05f) / 0.12f, 0.0f, 1.0f);
+                if (turned > 0) {
+                    const Vec3 z = normalize(transform_direction(axes, {0, 0, 1}) * (1 - turned) + normalize(pull) * turned);
+                    Vec3 y = transform_direction(axes, {0, 1, 0});
+                    y = y - z * dot(y, z);
+                    if (length(y) > 0.05f) {
+                        y = normalize(y);
+                        const Vec3 x = cross(y, z);
+                        const Vec3 columns[3] = {x, y, z};
+                        for (int c = 0; c < 3; ++c)
+                            axes.at(0, c) = columns[c].x, axes.at(1, c) = columns[c].y, axes.at(2, c) = columns[c].z;
+                    }
+                }
+                setup.grip[hand] = inverse_rigid(g_hmd) * axes * inverse_rigid(item_to_grip(item));
+            }
+            mesh = axes * translation({0, s.bow_grip * s.item_size, 0});
+            if (in.state.nocked) {
+                const Vec3 fingers = transform_point(string.pose * translation(kPalm), hold_point(s, 1 - hand));
+                in.state.nock = transform_point(inverse_rigid(mesh), fingers) * (1 / unit);
+                in.state.draw = std::clamp(length(grip - fingers) / kFullDraw, 0.0f, 1.0f);
+            }
+        }
+        // Turned around from the menu.
+        const int fix = item_fix(s.item_fixes, item_fix_key(item.info.id));
+        if (fix & 1) mesh = mesh * (item.aimed ? rotation_z(3.14159265f) : rotation_y(3.14159265f));
+        if (fix & 2) mesh = mesh * rotation_x(3.14159265f);
+        show_item(s, hand, mesh);
+        close_fist(s, hand, palm, axes, item.fist);
+    }
+    // Your other hand on a two-handed item slides onto it.
+    const int off = 1 - main;
+    if (!g_two_hands || !g_items[main].loaded || g_items[off].loaded || !g_view.hands[off].valid) return;
+    const ItemInHand& in = g_items[main];
+    const held::HeldItem& item = in.loaded->item;
+    const Mat4 axes = g_hmd * setup.grip[main] * item_to_grip(item);
+    Mat4 palm = g_view.hands[off].pose * translation(kPalm);
+    const Vec3 point = transform_point(palm, hold_point(s, off));
+    const Vec3 at = transform_point(inverse_rigid(axes), point) * (1 / unit);
+    Mat4 around;
+    if (item.aimed) {
+        // Under a crossbow's stock or a barrel.
+        const float below = underside(in.mesh, at.z, 6.0f) - held::kFistHalf.y * fist_unit(s);
+        around = axes * translation(Vec3{0, below, at.z} * unit);
+    } else {
+        around = held::fist_on_bar(transform_point(axes, Vec3{0, at.y, 0} * unit), transform_direction(axes, {0, 1, 0}),
+                                   transform_direction(palm, {0, 0, -1}));
+    }
+    palm = translation(position_of(around) - point) * palm;
+    close_fist(s, off, palm, around, item.fist);
+}
+
+// An open glider overhead, a bar in each hand. False when there's none to
+// draw, and Hytale's own drawing shows it.
+bool draw_glider(const Settings& s) {
+    if (!s.real_items || !g_gliding || !g_hmd_valid || !g_view.hands[0].valid || !g_view.hands[1].valid) return false;
+    for (int slot = 0; slot < 2; ++slot) {
+        const auto loaded = items::held(slot, fist_unit(s));
+        if (!loaded || !loaded->item.glider) continue;
+        Vec3 bars[2], ahead;
+        if (!held::glider_bars(loaded->item, bars[0], bars[1], &ahead)) continue;
+        Mat4 palms[2];
+        Vec3 points[2];
+        for (int hand = 0; hand < 2; ++hand) {
+            palms[hand] = g_view.hands[hand].pose * translation(kPalm);
+            points[hand] = transform_point(palms[hand], hold_point(s, hand));
+        }
+        if (length(points[1] - points[0]) < 0.05f) return false;
+        const float unit = item_unit(s);
+        const Mat4 placed = held::glider_pose(points[0], points[1], {0, 1, 0}, bars[0], bars[1], unit);
+        ItemInHand& in = g_items[0];
+        if (in.loaded != loaded) in.state = {}, in.loaded = loaded;
+        g_items[1].loaded = nullptr;
+        in.main = false;
+        step_item(in, g_frame_dt);
+        show_item(s, 0, placed * scale(Vec3{1, 1, 1} * (1 / unit)));
+        // Each hand goes to its bar, arm and all.
+        for (int hand = 0; hand < 2; ++hand) {
+            const Mat4 around = held::fist_on_bar(transform_point(placed, bars[hand]), transform_direction(placed, ahead),
+                                                  transform_direction(palms[hand], {0, 0, -1}));
+            close_fist(s, hand, around * inverse_rigid(upright_hold(s, hand)), around, 1);
+        }
+        return true;
+    }
+    return false;
+}
+
 // After the poses for the next frame arrive: where each eye goes in Hytale.
 void prepare_world(const Settings& s, bool showed_world) {
+    for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
     // 3D only once you're playing in a world: Hytale's main menu draws a 3D
     // scene too, from a fixed camera, and that belongs on the big screen.
     const bool was_latched = g_world_latched;
@@ -1849,7 +2132,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.lift = g_crouch.lift;
     // An open glider is held above your head by both arms, as Hytale draws
     // it in first person, not in one controller's hand.
-    setup.show_arms = (s.show_arms || g_gliding) && g_scope < 0.5f;
+    setup.show_arms = (s.show_arms || g_gliding) && g_scope < 0.5f && !draw_glider(s);
     // Hytale's hand and item go on the attack hand: from the controller's tip
     // back to the palm, tipped forward by item_tilt.
     const int grip_hand = item_hand(s);
@@ -1918,8 +2201,10 @@ void prepare_world(const Settings& s, bool showed_world) {
         }
     }
     stereo::set_item_fixes(s.item_fixes);
+    if (!g_gliding) take_items(s, setup, grip_hand);
     crossbow_reload_spot(s, setup, grip_hand);
     two_hand_grip(s, setup, grip_hand);
+    if (!g_gliding) draw_items(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {
         g_grip_pose_valid[hand] = s.hytale_hand && setup.grip_valid[hand] && g_hmd_valid;
@@ -2120,6 +2405,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.light = 1;
         g_view.target = g_view.arc = false;
         g_view.grip_area = g_view.reload_area = 0;
+        for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {
             g_cinema_screen = place_screen(g_anchor_head, g_anchor_forward, settings.screen_distance, settings.screen_width,

@@ -41,6 +41,12 @@ struct EyeSetup {
     enum class Held { Other, Bow, Food, Block, Aimed, Crossbow, Shield } held = Held::Other;  // what the plugin says is held
     bool offhand_shield = false;  // and whether the item in the other hand is a shield
     float item_size = 1;
+    // Items we draw from their own models, by hand: Hytale's drawing of them
+    // is hidden, and its particles go to the grip. For the item hand's, how far
+    // it goes past the grip and behind it (world units), and its item_fixes key.
+    bool own_item[2] = {};
+    float own_reach = 0, own_tail = 0;
+    int own_model = 0;
     // Your character's hands: each palm from the head (meters), how many
     // meters a model unit is, and where the hand and its item point sit in the
     // palm's frame (model units). Held items go where Hytale's hand holds them.

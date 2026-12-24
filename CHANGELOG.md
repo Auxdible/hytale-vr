@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- What you hold is a real object in your hand now. The server plugin says which
+  item it is, and it's drawn from its own model, by the grip Hytale's artists
+  gave it, instead of moving Hytale's first-person drawing around. Your fingers
+  close around handles, opening wider for a thick one, and blocks and big things
+  rest on your hand instead of going through it. Install the server plugin from
+  the same build. Anything that can't be loaded, and servers without the
+  plugin, still show Hytale's drawing. "Draw items from their own models"
+  (World tab, on) turns it off.
+- Bows: the string and arrow follow your pulling hand all the way back, the
+  limbs bend, the bow turns to point along the arrow, and both hands click as
+  each charge step is reached. How hard it shoots still goes by how long you
+  draw, as in Hytale.
+- An open glider is held by its two bars, one in each hand.
+- Other items move as they're used: food is bitten, guns, drills and staffs
+  charge and fire, and a crossbow's string is back while it's loaded.
+- Your other hand sits on the handle of a weapon you hold with both hands, or
+  under a crossbow or gun.
+- Items from mods work too, and a mod can set how its item is held in VR (see
+  "For mod authors" in the README).
+- Your character's hands sit at the end of the forearm instead of partly inside it.
 - Type in the headset with SteamVR's keyboard. In a menu, click a text box and
   then the left stick; in the world, right grip + left stick click opens chat
   with the keyboard. B or another click closes it, and the controllers don't

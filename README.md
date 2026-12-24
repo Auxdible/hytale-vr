@@ -29,6 +29,10 @@ shader mods do, and adds an in-game VR menu.
   tab to set it with the slider instead.
 - **Hytale on a big screen in VR** for everything else (main menu, loading), in
   a dark room with a floor.
+- **Real items in your hands.** With the server plugin, what you hold is drawn
+  from its own model, a mod's items included: your fingers close around
+  handles, a bow's string follows your pulling hand, and a glider is held by
+  both bars. Without it, Hytale's own drawing is moved into your hand.
 - **Vibration.** The controllers buzz as you swing, draw a bow, and take damage
   (harder for a bigger hit; needs the server plugin). The Controls tab sets how
   strongly, or turns it off.
@@ -39,9 +43,9 @@ shader mods do, and adds an in-game VR menu.
 
 ## What's next
 
-- Drawing the held item's own model in your hand (needs the item's identity
-  from the server plugin and its model from Hytale's assets), and tuning where
-  the hotbar is cut from the HUD.
+- Tuning where the hotbar is cut from the HUD.
+- Held items drawn from their own models on servers other people host; the
+  plugin only talks to a game on the same PC, so there Hytale draws them.
 - Polish from testing: performance, transparency (water, glass) in the right
   eye, and the HUD layout.
 
@@ -143,6 +147,31 @@ Files at runtime:
     bobbing and camera shake were turned off
   - `logs\hytalevr.log`, the session log
   - `logs\renderer_*.txt` and `logs\shaders\`, from the renderer log
+
+## For mod authors
+
+Items from mods are held in VR by the grip in their model: the first part named
+`R-Attachment` or `L-Attachment` is where the hand goes, as in Hytale's own
+items. To change it for VR only, put a file beside the model with the same name
+and `.hytalevr.json` at the end (`Sword.hytalevr.json` for
+`Sword.blockymodel`). Every key is optional:
+
+```json
+{
+  "Grip": { "Position": [0, 8, 0], "Rotation": [0, 0, 0] },
+  "RestsOnHand": false,
+  "Scale": 1.0,
+  "Kind": "weapon"
+}
+```
+
+- `Grip`: the middle of the fist in the model's own units, and how the model is
+  turned about it in degrees. In the hand, +Y goes up out of the fist and +Z
+  points ahead.
+- `RestsOnHand`: true sits it on the hand, false puts it through the fist.
+- `Scale`: its size in VR.
+- `Kind`: how the model is held. `crossbow` and `gun` point ahead; `weapon`,
+  `tool`, `staff` and the like go through the fist.
 
 ## Building
 
