@@ -62,6 +62,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("show_floor", s.show_floor);
     visit("controller_input", s.controller_input);
     visit("left_handed", s.left_handed);
+    visit("haptics", s.haptics);
     visit("look_speed", s.look_speed);
     visit("deadzone", s.deadzone);
     visit("key_jump", s.key_jump);
@@ -151,6 +152,7 @@ void clamp(Settings& s) {
     s.screen_width = std::clamp(s.screen_width, 0.8f, 12.0f);
     s.screen_height = std::clamp(s.screen_height, -1.5f, 2.0f);
     s.look_speed = std::clamp(s.look_speed, 100.0f, 4000.0f);
+    s.haptics = std::clamp(s.haptics, 0.0f, 1.5f);
     s.deadzone = std::clamp(s.deadzone, 0.0f, 0.6f);
     s.menu_scale = std::clamp(s.menu_scale, 0.6f, 2.0f);
     s.spyglass_zoom = std::clamp(s.spyglass_zoom, 1.0f, 8.0f);

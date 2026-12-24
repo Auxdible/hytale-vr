@@ -157,6 +157,8 @@ void test_settings_round_trip() {
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
 
+    check(near(parse_settings("haptics = 9\n").haptics, 1.5f) && parse_settings("haptics = 0\n").haptics == 0,
+          "vibration strength is clamped and can be off");
     check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
     const Settings old_hands = parse_settings("hand_size = 0.8\n");
     check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");

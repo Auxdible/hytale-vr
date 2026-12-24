@@ -399,6 +399,8 @@ void tab_controls(Settings& s) {
     changed |= ImGui::Checkbox("Left-handed (laser on the left hand)", &s.left_handed);
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
+    changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
+    hint("How strongly the controllers buzz. 0 turns it off.");
     if (changed) app::settings_changed();
     ImGui::Spacing();
     const char* rows[][2] = {

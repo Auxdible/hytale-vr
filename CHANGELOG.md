@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- "Vibration strength" (Controls tab) sets how strongly the controllers buzz,
+  or turns it off.
 - Comfort presets (World tab): Comfortable, Balanced (what a new install has)
   and Off set turning, the vignette and steady view in one tap.
 - The comfort vignette also darkens the edges when you fall, glide or get

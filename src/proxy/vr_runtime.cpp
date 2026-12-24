@@ -239,6 +239,14 @@ void stick(::vr::VRActionHandle_t action, float& x, float& y) {
     }
 }
 
+// Every vibration goes through here, so the strength setting covers them all.
+void haptic(const Settings& s, int hand, float seconds, float frequency, float amplitude) {
+    amplitude = std::fmin(1.0f, amplitude * s.haptics);
+    if (amplitude <= 0 || !g_actions.haptic[hand]) return;
+    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, seconds, frequency, amplitude,
+                                                ::vr::k_ulInvalidInputValueHandle);
+}
+
 float g_hand_speed[2] = {};  // meters per second, this frame
 Vec3 g_hand_velocity[2];      // meters per second, standing space, this frame
 
@@ -675,9 +683,7 @@ void controls(const FrameContext& context, float dt) {
     }
     if (!pointer_mode || !s.controller_input) sdl::stop_pointing();
     else if (!hovering) sdl::laser_off();
-    if (hovering && !g_was_hovering && g_actions.haptic[pointer_hand])
-        ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[pointer_hand], 0, 0.015f, 150.0f, 0.25f,
-                                                    ::vr::k_ulInvalidInputValueHandle);
+    if (hovering && !g_was_hovering) haptic(s, pointer_hand, 0.015f, 150.0f, 0.25f);
     g_was_hovering = hovering;
     g_pointer_was_active = pointer_mode;
 
@@ -731,9 +737,7 @@ void controls(const FrameContext& context, float dt) {
                 } else if (!send_swing(hand, speed, s.world_scale)) {
                     g_swing.click_frames = 3;  // long enough for Hytale to see the press
                 }
-                if (g_actions.haptic[hand])
-                    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.04f, 120.0f, 0.6f,
-                                                                ::vr::k_ulInvalidInputValueHandle);
+                haptic(s, hand, 0.04f, 120.0f, 0.6f);
             }
             if (g_swing.pending[hand]) {
                 g_swing.pending_t[hand] += dt;
@@ -775,9 +779,7 @@ void controls(const FrameContext& context, float dt) {
         if ((fired_primary || fired_use) && settle > 0 && length(g_hand_velocity[attack_hand]) > 0.5f)
             g_throw = Throw{settle, normalize(g_hand_velocity[attack_hand])};
         if (fired_primary || fired_use) {
-            if (g_actions.haptic[attack_hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[attack_hand], 0, 0.05f, 110.0f, 0.8f,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            haptic(s, attack_hand, 0.05f, 110.0f, 0.8f);
         }
     } else {
         g_charge_primary = ChargeRelease{};
@@ -797,9 +799,7 @@ void controls(const FrameContext& context, float dt) {
         const HandView& bow = g_view.hands[holder];
         const HandView& string = g_view.hands[string_hand];
         const auto buzz = [&](int hand, float seconds, float frequency, float amplitude) {
-            if (g_actions.haptic[hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, seconds, frequency, amplitude,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            haptic(s, hand, seconds, frequency, amplitude);
         };
         if (bow.valid && string.valid && grab.down) {
             const Vec3 grip = position_of(bow.pose * translation(kPalm));
@@ -937,9 +937,7 @@ void controls(const FrameContext& context, float dt) {
     if (g_world_frame && !pointer_mode && !context.menu_open) {
         const Pressed* triggers[2] = {&left_trigger, &right_trigger};
         for (int hand = 0; hand < 2; ++hand)
-            if (triggers[hand]->pressed && g_actions.haptic[hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.012f, 200.0f, 0.3f,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            if (triggers[hand]->pressed) haptic(s, hand, 0.012f, 200.0f, 0.3f);
     }
 
     const bool play = !context.menu_open;
@@ -1001,9 +999,7 @@ void controls(const FrameContext& context, float dt) {
             if (reload_armed && down_for > 0.4f) {
                 reload_armed = false;
                 ability_frames[3] = 4;
-                if (g_actions.haptic[item_hand(s)])
-                    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[item_hand(s)], 0, 0.15f, 60.0f, 0.7f,
-                                                                ::vr::k_ulInvalidInputValueHandle);
+                haptic(s, item_hand(s), 0.15f, 60.0f, 0.7f);
             }
         } else {
             down_for = 0;
@@ -1032,9 +1028,7 @@ void controls(const FrameContext& context, float dt) {
     }
     if (chord.ability >= 0 || chord.pick_block || chord.rotate_block) {
         const int hand = s.left_handed ? 0 : 1;
-        if (g_actions.haptic[hand])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.02f, 160.0f, 0.4f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, hand, 0.02f, 160.0f, 0.4f);
     }
     input::key(s.key_jump, play && jump_button.down && !chord.modifier);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
@@ -1261,9 +1255,7 @@ void place_hotbar(const Settings& s) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
         g_touch.key = 30 + slot;  // SDL scancodes for 1-9
         g_touch.press_frames = 3;
-        if (g_actions.haptic[finger_hand])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[finger_hand], 0, 0.02f, 160.0f, 0.4f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
     g_touch.slot = slot;
 }
@@ -1319,9 +1311,7 @@ void crossbow_reload_spot(const Settings& s, const stereo::EyeSetup& setup, int 
     g_reload_near = apart < 0.14f;
     if (touched) {
         g_reload_touched = true;
-        if (g_actions.haptic[off])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.1f, 80.0f, 0.6f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, off, 0.1f, 80.0f, 0.6f);
     }
     const bool lowered = normalize(transform_direction(g_view.hands[main].pose, {0, 0, -1})).y < -0.5f;
     g_view.reload_area = g_reload_near             ? 1.0f
@@ -1355,16 +1345,12 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     // Your other hand near the handle lights up; holding its trigger there
     // takes hold, and letting go of the trigger lets go of the item.
     const bool in_reach = std::fabs(along) > 0.04f && std::fabs(along) < reach && away < 0.12f && !g_reload_near;
-    if (in_reach && !g_two_hand_near && !g_two_hands && g_actions.haptic[off])
-        ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.015f, 160.0f, 0.25f,
-                                                    ::vr::k_ulInvalidInputValueHandle);
+    if (in_reach && !g_two_hand_near && !g_two_hands) haptic(s, off, 0.015f, 160.0f, 0.25f);
     g_two_hand_near = in_reach;
     if (!g_two_hands && in_reach && g_off_trigger.pressed) {
         g_two_hands = true;
         g_two_hand_sign = along > 0 ? 1.0f : -1.0f;
-        if (g_actions.haptic[off])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.04f, 120.0f, 0.5f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, off, 0.04f, 120.0f, 0.5f);
     }
     if (g_two_hands && !g_off_trigger.down) g_two_hands = false;
     g_view.hands[off].glow = g_two_hands ? 1.0f : in_reach ? 0.5f : 0.0f;
