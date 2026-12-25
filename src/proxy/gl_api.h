@@ -154,6 +154,9 @@ constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02, SHADING_L
                                           GLchar * name))                                                    \
     X(void, glGetUniformfv, (GLuint program, GLint location, GLfloat * params))                              \
     X(void, glUniform1i, (GLint location, GLint v0))                                                         \
+    X(void, glUniform2i, (GLint location, GLint v0, GLint v1))                                               \
+    X(void, glUniform3i, (GLint location, GLint v0, GLint v1, GLint v2))                                     \
+    X(void, glUniform4i, (GLint location, GLint v0, GLint v1, GLint v2, GLint v3))                           \
     X(void, glUniform1f, (GLint location, GLfloat v0))                                                       \
     X(void, glUniform2f, (GLint location, GLfloat v0, GLfloat v1))                                           \
     X(void, glUniform3f, (GLint location, GLfloat v0, GLfloat v1, GLfloat v2))                               \

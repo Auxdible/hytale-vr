@@ -2128,6 +2128,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.anchor = g_room_locked ? g_room_anchor : g_body_offset;
     setup.world_locked = g_room_locked;
     setup.no_occlusion = s.no_occlusion;
+    setup.batch_draws = s.batch_draws;
     setup.steady = s.steady_view && !jump_settling();  // or it would trail behind a jump
     setup.lift = g_crouch.lift;
     // An open glider is held above your head by both arms, as Hytale draws

@@ -20,10 +20,14 @@
 #include "../core/item_shape.h"
 #include "../core/stereo_math.h"
 #include "census.h"
+#include "gl_hooks.h"
 #include "log.h"
 #include "vr_scene.h"
 
 namespace hvr::stereo {
+
+volatile int32_t run_open = 0;
+
 namespace {
 
 // Hytale's SceneData block (uboSceneDataBlock), in floats.
@@ -330,7 +334,7 @@ struct Pending {
 
 struct Stats {
     int frames = 0, wanted = 0, stale_setup = 0, failed = 0, no_targets = 0, composited = 0, stereo = 0, no_draws = 0;
-    long long draw_ticks = 0, draws = 0, doubled = 0;
+    long long draw_ticks = 0, draws = 0, doubled = 0, runs = 0, in_runs = 0;
     float smoothed_max = 0;  // the most the steady view sat off Hytale's camera
 } g_stats;
 
@@ -1304,6 +1308,50 @@ void copy_left_eye() {
     if (scissor) glr.glEnable(gl::SCISSOR_TEST);
 }
 
+// --- Runs of draws ---
+
+DrawBatch g_batch;
+Pending g_run;  // what the run's draws share
+GLenum g_run_mode = 0;
+bool g_follow_uniforms = false;             // writing down what Hytale sets, for runs
+std::atomic<bool> g_forget_uniforms{false};  // another thread may have set some
+
+void follow_uniforms(bool on) {
+    if (on == g_follow_uniforms) return;
+    g_follow_uniforms = on;
+    g_batch.forget_uniforms();
+}
+
+// Makes the calls a run wrote down.
+struct RunCalls {
+    bool ranges = false;
+    void vertex_array(GLuint name) { glr.glBindVertexArray(name); }
+    void range(int index, const UniformRange& r) {
+        ranges = true;
+        if (r.size < 0)
+            glr.glBindBufferBase(gl::UNIFORM_BUFFER, static_cast<GLuint>(index), r.buffer);
+        else
+            glr.glBindBufferRange(gl::UNIFORM_BUFFER, static_cast<GLuint>(index), r.buffer,
+                                  static_cast<GLintptr>(r.offset), static_cast<GLsizeiptr>(r.size));
+    }
+    void uniform(GLint location, UniformKind kind, const uint32_t* value) {
+        const auto* f = reinterpret_cast<const GLfloat*>(value);
+        const auto* i = reinterpret_cast<const GLint*>(value);
+        switch (kind) {
+            case UniformKind::Matrix4: glr.glUniformMatrix4fv(location, 1, gl::FALSE_, f); break;
+            case UniformKind::F1: glr.glUniform1f(location, f[0]); break;
+            case UniformKind::F2: glr.glUniform2f(location, f[0], f[1]); break;
+            case UniformKind::F3: glr.glUniform3fv(location, 1, f); break;
+            case UniformKind::F4: glr.glUniform4f(location, f[0], f[1], f[2], f[3]); break;
+            case UniformKind::I1: glr.glUniform1i(location, i[0]); break;
+            case UniformKind::I2: glr.glUniform2i(location, i[0], i[1]); break;
+            case UniformKind::I3: glr.glUniform3i(location, i[0], i[1], i[2]); break;
+            case UniformKind::I4: glr.glUniform4i(location, i[0], i[1], i[2], i[3]); break;
+            default: break;
+        }
+    }
+};
+
 }  // namespace
 
 // --- Session side ---
@@ -1313,11 +1361,15 @@ void set_eyes(const EyeSetup& setup) {
     g_setup = setup;
     g_setup_frame = g_frame;
     g_wanted = true;
+    follow_uniforms(setup.batch_draws && guards_ready());
     // Fresh poses for loose uniforms even before this frame's camera block shows up.
     if (g_mono.valid) compute_eyes(g_mono);
 }
 
-void disable() { g_wanted = false; }
+void disable() {
+    g_wanted = false;
+    follow_uniforms(false);
+}
 bool wanted() { return g_wanted; }
 
 bool active() {
@@ -1325,6 +1377,7 @@ bool active() {
 }
 
 void settle() {
+    end_run();
     settle_fb();
     settle_ubo();
 }
@@ -2515,6 +2568,105 @@ void after_generate_mipmap(GLenum target) {
     glr.glBindTexture(gl::TEXTURE_2D, t.tex2d[t.active_unit]);
 }
 
+bool start_run(GLenum mode, const BatchedDraw& draw) {
+    const Pending& p = g_pending;
+    // First-person models are moved one by one, and shaders that write images
+    // could read back what an earlier draw wrote.
+    if (!g_follow_uniforms || !draw.draw || p.kind != Kind::Target || !p.program || p.program->first_person ||
+        p.program->images || t.vao < 0 || census::capturing())
+        return false;
+    g_run = p;
+    g_run_mode = mode;
+    g_batch.begin();
+    g_batch.add(draw);
+    run_open = 1;
+    ++g_stats.runs;
+    ++g_stats.in_runs;
+    return true;
+}
+
+bool run_draw(GLenum mode, const BatchedDraw& draw) {
+    if (!draw.draw || mode != g_run_mode || !on_render_thread() || g_batch.full()) return false;
+    g_batch.add(draw);
+    ++g_stereo_draws;
+    ++g_stats.doubled;
+    ++g_stats.in_runs;
+    return true;
+}
+
+void close_run() {
+    if (!on_render_thread()) return;
+    LARGE_INTEGER start, end;
+    QueryPerformanceCounter(&start);
+    run_open = 0;
+    g_pending = g_run;
+    draw_second();
+    RunCalls calls;
+    g_batch.replay(calls);
+    // Binding a range also moves the plain binding.
+    if (calls.ranges) glr.glBindBuffer(gl::UNIFORM_BUFFER, t.buffers[buffer_slot(gl::UNIFORM_BUFFER)]);
+    draw_finish();
+    QueryPerformanceCounter(&end);
+    g_stats.draw_ticks += end.QuadPart - start.QuadPart;
+    g_cost.draw_ticks += end.QuadPart - start.QuadPart;
+}
+
+void before_uniform(GLint location, GLsizei count, UniformKind kind, const void* value) {
+    if (!g_follow_uniforms) return;
+    if (!on_render_thread()) {
+        g_forget_uniforms = true;
+        return;
+    }
+    if (g_forget_uniforms.exchange(false)) {
+        end_run();
+        g_batch.forget_uniforms();
+    }
+    if (count != 1 || !value || !t.program) {
+        end_run();
+        g_batch.forget_uniforms(t.program);
+        return;
+    }
+    if (run_open) {
+        // Ones we set ourselves for each eye.
+        for (const UniformPatch& patch : g_run.program->patches) {
+            if (location < patch.location || location >= patch.location + patch.count) continue;
+            end_run();
+            break;
+        }
+    }
+    if (g_batch.uniform(t.program, location, kind, value)) return;
+    end_run();
+    g_batch.uniform(t.program, location, kind, value);
+}
+
+void before_bind_vertex_array(GLuint array) {
+    if (run_open && on_render_thread()) g_batch.vertex_array(static_cast<GLuint>(t.vao), array);
+}
+
+void before_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size) {
+    if (!run_open || !on_render_thread()) return;
+    if (target != gl::UNIFORM_BUFFER || index >= DrawBatch::kRanges || static_cast<int>(index) == g_run.ubo_index ||
+        static_cast<int>(index) == t.held_ubo) {
+        end_run();
+        return;
+    }
+    const UboBinding& before = t.ubo[index];
+    g_batch.range(static_cast<int>(index), {before.buffer, before.offset, before.size}, {buffer, offset, size});
+}
+
+void forget_uniforms(bool any_program) {
+    if (!g_follow_uniforms) return;
+    if (!on_render_thread()) {
+        g_forget_uniforms = true;
+        return;
+    }
+    end_run();
+    if (any_program)
+        g_batch.forget_uniforms();
+    else
+        g_batch.forget_uniforms(t.program);
+}
+
 void add_draw_time(long long ticks) {
     g_stats.draw_ticks += ticks;
     ++g_stats.draws;
@@ -2541,12 +2693,15 @@ std::string take_frame_stats() {
     char text[512];
     std::snprintf(text, sizeof(text),
                   "%d frames: %d wanted 3D, %d per eye, %d composited, %d no doubled draws, %d late setup, %d camera "
-                  "failed, %d no targets; %.1f ms and %lld draws (%lld doubled) per 3D frame in our draw hooks; steady view up to "
+                  "failed, %d no targets; %.1f ms and %lld draws (%lld doubled, %lld of them in %lld runs) per 3D frame in our "
+                  "draw hooks; steady view up to "
                   "%.3f off the camera",
                   g_stats.frames, g_stats.wanted, g_stats.stereo, g_stats.composited, g_stats.no_draws,
                   g_stats.stale_setup, g_stats.failed, g_stats.no_targets, ms,
                   g_stats.stereo > 0 ? g_stats.draws / g_stats.stereo : 0LL,
-                  g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL, g_stats.smoothed_max);
+                  g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL,
+                  g_stats.stereo > 0 ? g_stats.in_runs / g_stats.stereo : 0LL,
+                  g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max);
     g_stats = Stats{};
     return text;
 }
