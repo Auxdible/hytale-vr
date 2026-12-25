@@ -38,6 +38,7 @@ constexpr GLenum TEXTURE_MIN_FILTER = 0x2801, TEXTURE_MAG_FILTER = 0x2800, TEXTU
                  CLAMP_TO_EDGE = 0x812F, TEXTURE_MAX_ANISOTROPY = 0x84FE, TEXTURE_MAX_LEVEL = 0x813D;
 constexpr GLenum TEXTURE_WIDTH = 0x1000, TEXTURE_HEIGHT = 0x1001, TEXTURE_INTERNAL_FORMAT = 0x1003,
                  TEXTURE_SAMPLES = 0x9106;
+constexpr GLenum UNPACK_ROW_LENGTH = 0x0CF2, PIXEL_UNPACK_BUFFER = 0x88EC, PIXEL_UNPACK_BUFFER_BINDING = 0x88EF;
 constexpr GLenum PIXEL_PACK_BUFFER = 0x88EB, PIXEL_PACK_BUFFER_BINDING = 0x88ED, STREAM_READ = 0x88E1;
 constexpr GLenum FRAMEBUFFER = 0x8D40, READ_FRAMEBUFFER = 0x8CA8, DRAW_FRAMEBUFFER = 0x8CA9,
                  RENDERBUFFER = 0x8D41, FRAMEBUFFER_COMPLETE = 0x8CD5, COLOR_ATTACHMENT0 = 0x8CE0,
@@ -153,6 +154,9 @@ constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02, SHADING_L
                                           GLchar * name))                                                    \
     X(void, glGetUniformfv, (GLuint program, GLint location, GLfloat * params))                              \
     X(void, glUniform1i, (GLint location, GLint v0))                                                         \
+    X(void, glUniform2i, (GLint location, GLint v0, GLint v1))                                               \
+    X(void, glUniform3i, (GLint location, GLint v0, GLint v1, GLint v2))                                     \
+    X(void, glUniform4i, (GLint location, GLint v0, GLint v1, GLint v2, GLint v3))                           \
     X(void, glUniform1f, (GLint location, GLfloat v0))                                                       \
     X(void, glUniform2f, (GLint location, GLfloat v0, GLfloat v1))                                           \
     X(void, glUniform3f, (GLint location, GLfloat v0, GLfloat v1, GLfloat v2))                               \

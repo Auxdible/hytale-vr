@@ -48,6 +48,16 @@ final class HeldKinds {
         return "item";
     }
 
+    /**
+     * "+hp&lt;health&gt;/&lt;max&gt;", which the mod buzzes the controllers by when it
+     * drops. With the max, so putting on armor doesn't look like a hit.
+     * Empty when there's no health to tell.
+     */
+    static String healthFlag(float health, float max) {
+        if (!Float.isFinite(health) || !Float.isFinite(max) || max <= 0) return "";
+        return String.format(Locale.ROOT, "+hp%.2f/%.2f", Math.max(health, 0f), max);
+    }
+
     private static String lower(String text) {
         return text == null ? "" : text.toLowerCase(Locale.ROOT);
     }

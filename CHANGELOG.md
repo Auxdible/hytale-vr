@@ -2,6 +2,75 @@
 
 ## Unreleased
 
+- What you hold is a real object in your hand now. The server plugin says which
+  item it is, and it's drawn from its own model, by the grip Hytale's artists
+  gave it, instead of moving Hytale's first-person drawing around. Your fingers
+  close around handles, opening wider for a thick one, and blocks and big things
+  rest on your hand instead of going through it. Install the server plugin from
+  the same build. Anything that can't be loaded, and servers without the
+  plugin, still show Hytale's drawing. "Draw items from their own models"
+  (World tab, on) turns it off.
+- Bows: the string and arrow follow your pulling hand all the way back, the
+  limbs bend, the bow turns to point along the arrow, and both hands click as
+  each charge step is reached. How hard it shoots still goes by how long you
+  draw, as in Hytale.
+- An open glider is held by its two bars, one in each hand.
+- Other items move as they're used: food is bitten, guns, drills and staffs
+  charge and fire, and a crossbow's string is back while it's loaded.
+- Your other hand sits on the handle of a weapon you hold with both hands, or
+  under a crossbow or gun.
+- Items from mods work too, and a mod can set how its item is held in VR (see
+  "For mod authors" in the README).
+- Your character's hands sit at the end of the forearm instead of partly inside it.
+- Drawing takes less of your processor's time, which is what held the frame rate
+  back in busy places. Hytale's draws went to one eye and the other in turns,
+  and switching eyes is slow; runs of them now go to one eye and then all
+  together to the other. The picture is the same. "Faster drawing" in the VR
+  menu turns it off, and the log says how many draws ran together.
+- Type in the headset with SteamVR's keyboard. In a menu, click a text box and
+  then the left stick; in the world, right grip + left stick click opens chat
+  with the keyboard. B or another click closes it, and the controllers don't
+  play while it's up. "Type with SteamVR's keyboard" (Controls tab, on) turns
+  it off. If you moved Hytale's Toggle Chat off Enter, set `key_chat` in
+  settings.ini to that key's SDL scancode.
+- "Swap the sticks" (Controls tab): the right stick moves you and the left one
+  turns, along with their clicks, for playing left-handed.
+- "Vibration strength" (Controls tab) sets how strongly the controllers buzz,
+  or turns it off.
+- Both controllers buzz when you take damage, harder for a bigger hit ("Buzz
+  when you take damage", Controls tab, on). Install the server plugin from the
+  same build.
+- A light push of the left stick walks slowly; push it further to run. It holds
+  Hytale's Walk key (Left Alt; `key_walk` in settings.ini if you moved it) and
+  needs Walk Behavior on Hold in Hytale's controls, the default. "Light push
+  walks slowly" (World tab, on) turns it off.
+- Move by teleporting (World tab, off): push the left stick forward to aim an
+  arc from that hand, let go to land on the ring. Pull back to cancel. The
+  server plugin decides where you can land: up to 8 blocks away, one block up
+  or four down, with room to stand and not in water. Without the plugin, and
+  while you swim, climb, ride or glide, the stick walks. Install the server
+  plugin from the same build.
+- Comfort presets (World tab): Comfortable, Balanced (what a new install has)
+  and Off set turning, the vignette, the fade inside blocks and steady view in
+  one tap.
+- The world fades to black while your head is in a block, at its very edge, or
+  through a wall, instead of showing the inside of the block. The HUD, the menu
+  and your hands stay visible. "Fade to black inside blocks" (World tab, on)
+  turns it off. Install the server plugin from the same build.
+- The comfort vignette also darkens the edges when you fall, glide or get
+  knocked back, not only while you push the stick. "Vignette when you fall or
+  glide" (World tab, on) turns that off.
+- The Controls tab says what the right grip really does.
+- You no longer see into a block when you lean past its edge. Hytale drops the
+  faces that point away from its own camera; the faces are now picked by where
+  each eye is.
+- Things no longer vanish when you look past or through something close, like a
+  drawer that doesn't fill its block. Hytale's check for what's hidden now
+  allows for where your eyes are, which also means it stays on when you lean.
+- Blocks right at your face aren't cut open by Hytale's near distance.
+- Your hands and the item in them go behind blocks instead of showing through.
+  Copying Hytale's depth failed when its format wasn't ours, and only worked
+  with an item in hand. The laser shows faintly through blocks.
 - Bows, crossbows, guns and shields are held the right way around: a bow's
   string toward you, crossbows and guns the right way up, and a shield upright
   by its bar with its front facing out. They now go by how Hytale models them

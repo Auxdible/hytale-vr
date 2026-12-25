@@ -2,8 +2,12 @@
 // room with a floor, plus the controllers and their laser pointers.
 #pragma once
 
+#include "../core/blocky_model.h"
 #include "../core/vrmath.h"
 #include "gl_api.h"
+
+#include <cstdint>
+#include <vector>
 
 namespace hvr {
 
@@ -17,6 +21,22 @@ struct HandView {
     float laser_length = 0;
     bool hovering = false;  // laser is on the screen
     float glow = 0;         // lit up: 0.5 near a handle it can take hold of, 1 holding it
+    // Closed around an item: where the palm is drawn instead (standing space),
+    // and how the hand itself turns and grows about it (meters).
+    bool placed = false;
+    Mat4 palm;
+    Mat4 fist;
+};
+
+// An item drawn from its own model.
+struct ItemView {
+    bool shown = false;
+    Mat4 model;                                          // its mesh to standing space
+    const std::vector<blocky::Vertex>* mesh = nullptr;
+    uint64_t mesh_serial = 0;                            // changes with the mesh
+    const uint8_t* rgba = nullptr;                       // top row first
+    int width = 0, height = 0;
+    uint64_t texture_serial = 0;                         // changes with the texture
 };
 
 struct SceneView {
@@ -24,12 +44,14 @@ struct SceneView {
     bool floor = true;
     Vec3 eye;
     HandView hands[2];
+    ItemView items[2];  // in the left and right hand
     bool dot = false;
     float dot_u = 0, dot_v = 0;
     // A piece of the HUD (the hotbar) on a small panel, in the world view.
     bool hotbar = false;
     Mat4 hotbar_model;
     float hotbar_uv[4] = {0, 0, 1, 1};  // u, v of the bottom-left corner, then width, height
+    float blackout = 0;  // 0..1: how black the world is (your head is in a block); the HUD and hands stay
     float vignette = 0;  // 0..1: how dark the edges of the view are (comfort while moving)
     // 0..1: looking through a spyglass: all but a round lens in the middle goes dark, and the hands are hidden.
     float scope = 0;
@@ -48,6 +70,13 @@ struct SceneView {
     bool target = false;
     int target_hand = 1;
     Vec3 target_point;
+    // The teleport arc (standing space), and the ring where you'd land.
+    static constexpr int kArcDots = 18;
+    bool arc = false;
+    bool arc_lands = false;  // else it's drawn red, without the ring
+    Vec3 arc_dots[kArcDots];
+    Vec3 arc_landing;
+    float arc_ring = 0.35f;  // meters across, halved
 };
 
 class EyeTarget {
@@ -74,8 +103,8 @@ public:
     void render(const EyeTarget& target, const Mat4& projection, const Mat4& view, const SceneView& scene);
     // Over an eye image already drawn by Hytale: the HUD panel (premultiplied
     // texture on scene.screen) and the controllers.
-    // Hytale's depth from where it drew the held item, for the hands to be
-    // drawn in, so the item can be in front of your fingers.
+    // Hytale's depth of the world and the held item, for the hands to be drawn
+    // in, so blocks and the item can be in front of your fingers.
     struct HandDepth {
         GLuint fbo = 0;
         int width = 0, height = 0;
@@ -91,7 +120,7 @@ public:
     float measure_brightness(GLuint fbo, int width, int height);
 
 private:
-    void draw_hands(const Mat4& vp, const SceneView& scene);
+    void draw_hands(const Mat4& vp, const SceneView& scene, bool in_world = false);
     void draw(int first, int count, const Mat4& view_projection, const Mat4& model, int mode, const float color[4]);
 
     GLuint program_ = 0, vao_ = 0, vbo_ = 0;
@@ -101,7 +130,13 @@ private:
     bool upload_arms();
     GLuint arm_vao_ = 0, arm_vbo_ = 0, arm_texture_ = 0;
     const void* arm_model_ = nullptr;  // the character model on the GPU
-    int arm_first_[2] = {}, arm_count_[2] = {};
+    int arm_first_[2] = {}, arm_count_[2] = {}, arm_hand_[2] = {};  // arm_hand_: where the hand starts
+    void draw_item(int side, const Mat4& vp, const SceneView& scene);
+    struct ItemBuffers {
+        GLuint vao = 0, vbo = 0, texture = 0;
+        uint64_t mesh = 0, image = 0;  // the serials of what's on the GPU
+        int count = 0;
+    } items_[2];
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
     int light_age_ = 0;  // frames since it was copied

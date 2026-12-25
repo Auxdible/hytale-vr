@@ -1,17 +1,39 @@
 // Tests for the platform-free parts of the VR runtime.
+#include "../src/core/call_guard.h"
+#include "../src/core/draw_batch.h"
+#include "../src/core/comfort.h"
+#include "../src/core/wall_fade.h"
 #include "../src/core/controls.h"
+#include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
+#include "../src/core/item_fixes.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
+#include "../src/core/text_entry.h"
+#include "../src/core/teleport.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
 
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <random>
+#include <string>
 #include <vector>
+
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+#define TEST_CALL_GUARD
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#undef near
+#undef far
+#endif
 
 namespace {
 
@@ -112,6 +134,19 @@ void test_stick() {
         std::string icon = "#define USE_SCENE_DATA_OVERRIDE 1\nmat4 InvViewMatrix;\n"
                            "vec3 cameraToFragment = normalize(fragPositionWS);\n";
         check(!add_water_fix(icon), "icon shaders have no scene matrices to use");
+        std::string faces = "mat4 InvViewMatrix;\nprocessBackfaceCulling(positionWS.xyz, fragNormalWS)";
+        check(add_face_fix(faces) && faces.find("(positionWS.xyz - InvViewMatrix[3].xyz, fragNormalWS)") != std::string::npos,
+              "faces dropped by where the eye is");
+        check(!add_face_fix(faces) && !add_face_fix(icon), "face fix only once, and not for icons");
+        std::string culling = "uniform sampler2D uHiZBuffer;\nboundingRect[0].x = clamp(boundingRect[0].x, 0, 1);\n"
+                              "maxDepth = max(depth, maxDepth);\n";
+        check(add_culling_fix(culling) &&
+                  culling == "uniform vec3 hvrCull;\nuniform sampler2D uHiZBuffer;\n"
+                             "boundingRect[0] -= hvrCull.xy;\n    boundingRect[1] += hvrCull.xy;\n    "
+                             "boundingRect[0].x = clamp(boundingRect[0].x, 0, 1);\n"
+                             "maxDepth = max(depth < hvrCull.z ? 1.0 : depth, maxDepth);\n",
+              "hidden things tested for both eyes");
+        check(!add_culling_fix(culling), "culling fix only once");
         std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
                              "sin(texCoords.y * uDistortionFrequency)\n";
         check(add_ripple_fix(ripple) && ripple.find("(texCoords.x + hvrViewCenter.x)") != std::string::npos,
@@ -134,6 +169,17 @@ void test_stick() {
     check(stick_curve(0.1f, 0.18f) == 0.0f && near(stick_curve(1.0f, 0.18f), 1.0f), "stick curve ends");
     check(stick_curve(-1.0f, 0.18f) < 0, "stick curve keeps sign");
 
+    SoftWalk walk;
+    check(!walk.step(0.1f, 0.18f, true), "a centered stick doesn't walk");
+    check(walk.step(0.4f, 0.18f, true), "a light push walks");
+    check(walk.step(0.65f, 0.18f, true), "still walks between the marks");
+    check(!walk.step(0.75f, 0.18f, true), "a firm push runs");
+    check(!walk.step(0.65f, 0.18f, true), "still runs between the marks");
+    check(walk.step(0.5f, 0.18f, true), "easing off walks again");
+    check(!walk.step(0.4f, 0.18f, false), "sprinting and the like stop the walk");
+    check(walk.step(0.4f, 0.18f, true) && !walk.step(0.0f, 0.18f, true), "centering lets go");
+    check(walk.step(0.7f, 0.6f, true) && !walk.step(1.0f, 0.6f, true), "a big deadzone leaves room for both");
+
     MotionAccumulator motion;
     int x = 0, y = 0, total = 0;
     for (int i = 0; i < 10; ++i) {
@@ -155,6 +201,13 @@ void test_settings_round_trip() {
     Settings clamped = parse_settings("screen_distance = 99\nmenu_key = -4\n# comment\nnonsense\nunknown = 3\n");
     check(near(clamped.screen_distance, 8.0f), "distance clamped");
     check(clamped.menu_key == scancode::F6, "bad key falls back to default");
+
+    check(!parse_settings("").swap_sticks && parse_settings("swap_sticks = true\n").swap_sticks, "sticks swap when asked");
+    check(near(parse_settings("haptics = 9\n").haptics, 1.5f) && parse_settings("haptics = 0\n").haptics == 0,
+          "vibration strength is clamped and can be off");
+    check(parse_settings("").key_walk == scancode::LAlt && parse_settings("key_walk = 0\n").key_walk == 0,
+          "the walk key can be none");
+    check(parse_settings("key_walk = 999\n").key_walk == scancode::LAlt, "a bad walk key falls back");
 
     check(near(parse_settings("").arm_size, 0.4f), "hands start at the new size");
     const Settings old_hands = parse_settings("hand_size = 0.8\n");
@@ -470,6 +523,11 @@ void test_held_moves() {
         const HeldState crossbow = parse_held("crossbow+reload+empty");
         check(crossbow.reload && crossbow.empty && !plain.reload && !plain.empty, "reload flags");
         check(parse_held("").kind == "item", "an empty kind is an item");
+        const HeldState hurt = parse_held("crossbow+reload+hp42.50/120.00");
+        check(hurt.kind == "crossbow" && hurt.reload && near(hurt.health, 42.5f) && near(hurt.max_health, 120),
+              "health along with other flags");
+        check(plain.health < 0 && plain.max_health == 0, "an older plugin says nothing about health");
+        check(parse_held("item+hp").health < 0 && parse_held("item+hp5").health < 0, "half a health flag is none");
     }
     check(charges("spear") && charges("staff") && charges("throw") && charges("weapon"), "held moves charge");
     check(!charges("tool") && !charges("bow") && !charges("none"), "tools and bows don't charge");
@@ -547,7 +605,520 @@ void test_window_fit() {
     check(real < 1057 && std::fabs(map_point(real, 1057, 1080) - y) < 0.01f, "a point survives the round trip");
 }
 
+// Random draws and state changes: drawn again after the fact, every draw has to
+// see exactly what it saw the first time, and leave things as they were.
+namespace batch_test {
+struct State {
+    uint32_t vertex_array = 0;
+    hvr::UniformRange ranges[4];
+    std::map<int, std::vector<uint32_t>> uniforms;
+    std::string text(int draw) const {
+        std::string s = std::to_string(draw) + " " + std::to_string(vertex_array);
+        for (const auto& r : ranges) s += "," + std::to_string(r.buffer) + ":" + std::to_string(r.offset);
+        for (const auto& [location, value] : uniforms) {
+            s += ";" + std::to_string(location) + "=";
+            for (uint32_t v : value) s += std::to_string(v) + "/";
+        }
+        return s;
+    }
+} state;
+std::vector<std::string>* drawn = nullptr;
+struct Gl {
+    void vertex_array(uint32_t name) { state.vertex_array = name; }
+    void range(int index, const hvr::UniformRange& range) { state.ranges[index] = range; }
+    void uniform(int location, hvr::UniformKind kind, const uint32_t* value) {
+        state.uniforms[location].assign(value, value + hvr::uniform_values(kind));
+    }
+};
+}  // namespace batch_test
+
+void test_draw_batch() {
+    using namespace hvr;
+    using namespace batch_test;
+    std::mt19937 random(1);
+    const auto pick = [&](uint32_t n) { return static_cast<uint32_t>(random() % n); };
+    DrawBatch batch;
+    std::vector<std::string> first, second;
+    bool restored = true, taken = true;
+    int runs = 0, draws = 0;
+    const auto end = [&] {
+        if (!batch.open()) return;
+        const std::string before = state.text(0);
+        drawn = &second;
+        batch.replay(Gl{});
+        restored &= state.text(0) == before;
+        ++runs;
+    };
+    BatchedDraw draw;
+    draw.draw = [](const BatchedDraw& d) { drawn->push_back(state.text(d.count)); };
+    for (int i = 0; i < 40000; ++i) {
+        const uint32_t what = pick(100);
+        if (what < 40) {
+            if (batch.full()) end();
+            draw.count = i;
+            drawn = &first;
+            draw.draw(draw);
+            if (!batch.open()) batch.begin();
+            batch.add(draw);
+            ++draws;
+        } else if (what < 55) {
+            const uint32_t now = pick(5);
+            if (batch.open()) batch.vertex_array(state.vertex_array, now);
+            state.vertex_array = now;
+        } else if (what < 65) {
+            const int index = static_cast<int>(pick(4));
+            const UniformRange now{pick(4), static_cast<int64_t>(pick(4)) * 256, 256};
+            if (batch.open()) batch.range(index, state.ranges[index], now);
+            state.ranges[index] = now;
+        } else if (what < 98) {
+            const int location = static_cast<int>(pick(6));
+            const UniformKind kind = location < 2 ? UniformKind::Matrix4 : UniformKind::F2;
+            uint32_t value[16];
+            for (uint32_t& v : value) v = pick(3);
+            if (!batch.uniform(1, location, kind, value)) {
+                end();
+                taken &= batch.uniform(1, location, kind, value);
+            }
+            Gl{}.uniform(location, kind, value);
+        } else {
+            // Something the batch doesn't follow.
+            end();
+            batch.forget_uniforms(1);
+            state.uniforms[static_cast<int>(pick(6))] = {99};
+        }
+    }
+    end();
+    check(first == second, "a run of draws sees the same state the second time");
+    check(restored, "a run leaves everything where Hytale had it");
+    check(taken, "a uniform is taken once the run has ended");
+    check(runs > 0 && draws > runs * 4, "draws are put together");
+}
+
+#ifdef TEST_CALL_GUARD
+volatile int32_t g_guard_flag = 0;
+int g_noticed = 0;
+uint32_t g_notice_id = 0;
+__declspec(noinline) void guard_notice(uint32_t id) {
+    ++g_noticed;
+    g_notice_id = id;
+    volatile double busy = std::sqrt(static_cast<double>(id) + 0.5);  // uses the registers arguments come in
+    (void)busy;
+}
+__declspec(noinline) double guard_target(int a, double b, long long c, float d, int e, double f, const void* g) {
+    return a + b * 10 + static_cast<double>(c) * 100 + d * 1000 + e * 1e4 + f * 1e5 +
+           static_cast<double>(reinterpret_cast<intptr_t>(g)) * 1e6;
+}
+
+void test_call_guard() {
+    using namespace hvr;
+    auto* code = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto* notice = reinterpret_cast<const void*>(&guard_notice);
+    const auto* target = reinterpret_cast<const void*>(&guard_target);
+    const size_t a = write_call_guard(code, &g_guard_flag, notice, 42, target);
+    const size_t b = write_call_guard(code + kGuardBytes, nullptr, notice, 43, target);
+    check(a <= kGuardBytes && b <= kGuardBytes, "a guard fits its slot");
+    DWORD old = 0;
+    VirtualProtect(code, 4096, PAGE_EXECUTE_READ, &old);
+    const auto guarded = reinterpret_cast<decltype(&guard_target)>(code);
+    const auto always = reinterpret_cast<decltype(&guard_target)>(code + kGuardBytes);
+    const auto* pointer = reinterpret_cast<const void*>(static_cast<intptr_t>(7));
+    const double want = guard_target(1, 2, 3, 4, 5, 6, pointer);
+    check(guarded(1, 2, 3, 4, 5, 6, pointer) == want && g_noticed == 0, "a guard stays out of the way");
+    g_guard_flag = 1;
+    check(guarded(1, 2, 3, 4, 5, 6, pointer) == want && g_noticed == 1 && g_notice_id == 42,
+          "a guard gives notice and passes every argument on");
+    g_guard_flag = 0;
+    check(always(1, 2, 3, 4, 5, 6, pointer) == want && g_noticed == 2 && g_notice_id == 43,
+          "a guard without a flag always gives notice");
+}
+#endif
+
+void test_comfort() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    auto run = [&](float side, float down, float seconds, bool steering) {
+        CarriedMotion m;
+        float out = 0;
+        for (float t = 0; t < seconds; t += dt) out = m.step(side * dt, -down * dt, 0, dt, steering);
+        return out;
+    };
+    check(run(0, 0, 1, false) == 0, "standing still darkens nothing");
+    check(run(6, 0, 0.1f, false) == 1, "knocked sideways counts fully");
+    check(run(6, 0, 1, true) == 0, "walking with the stick is left to the stick");
+    check(run(0, 8, 0.25f, false) == 0, "coming down from a jump doesn't count");
+    check(near(run(0, 8, 1, true), 0.5f), "a long fall counts, stick or not");
+    check(run(500, 0, 0.1f, false) == 0, "a teleport doesn't count");
+    check(run(8, 1.5f, 1, false) == 1, "gliding counts");
+
+    Settings s;
+    check(comfort_preset(s) == Comfort::Balanced, "a new install is Balanced");
+    for (Comfort preset : {Comfort::Comfortable, Comfort::Off, Comfort::Balanced}) {
+        apply_comfort(s, preset);
+        check(comfort_preset(parse_settings(format_settings(s))) == preset, "a preset survives saving");
+    }
+    check(s.wall_fade, "Balanced fades inside blocks");
+    s.wall_fade = false;
+    check(comfort_preset(s) == Comfort::Custom, "turning off the fade leaves the preset");
+    s.wall_fade = true;
+    s.vignette = 0.3f;
+    check(comfort_preset(s) == Comfort::Custom, "changing one setting leaves the preset");
+}
+
+void test_wall_fade() {
+    using namespace hvr;
+    using Answer = WallFade::Answer;
+    WallFade f;
+    uint64_t now = 1000;
+    check(!f.ask(0.12f, now), "the steady view's own offset asks nothing");
+    check(f.ask(0.3f, now), "leaning asks");
+    check(!f.ask(0.3f, now + 50) && f.ask(0.3f, now + 100), "about ten times a second");
+    now += 110;
+    check(f.step(0.05f, now) == 0, "an older plugin never answers, and nothing fades");
+    f.answer(Answer::Near, now);
+    check(!f.blocked, "near a block doesn't start a fade");
+    f.answer(Answer::Block, now);
+    check(near(f.step(0.06f, now), 0.5f), "eases in");
+    check(f.step(0.1f, now) == 1, "all the way to black");
+    f.answer(Answer::Near, now + 100);
+    check(f.blocked, "near a block doesn't end one either");
+    check(f.step(0.01f, now + 600) == 1, "black while the answer is fresh");
+    check(near(f.step(0.06f, now + 601), 0.5f), "a stale answer fades back in");
+    f.answer(Answer::Block, now + 700);
+    f.ask(0.12f, now + 701);
+    check(f.blocked, "still away just under where it started");
+    f.ask(0.05f, now + 702);
+    f.answer(Answer::Block, now + 703);
+    check(!f.blocked && f.step(1, now + 703) == 0, "back at Hytale's camera is always clear");
+}
+
+void test_text_entry() {
+    using namespace hvr;
+    const auto split = [](const std::string& in) {
+        std::string out;
+        for (const TypeStep& s : split_char_input(in.data(), in.size()))
+            out += s.key ? "<" + std::to_string(s.key) + ">" : s.text;
+        return out;
+    };
+    check(split("a") == "a" && split("\xC3\xA9") == "\xC3\xA9", "characters are typed as they are");
+    check(split("abcdefgh") == "abcdefgh", "a full field without a terminator");
+    check(split(std::string("a\0b", 3)) == "a", "nothing after the terminator");
+    check(split("\b") == "<42>" && split("\x7F") == "<42>", "backspace");
+    check(split("\n") == "<40>" && split("\r") == "<40>" && split("\r\n") == "<40>", "one Enter each");
+    check(split("\n\n") == "<40><40>", "two Enters");
+    check(split("\t") == "<43>" && split("\x1B") == "<41>", "tab and escape");
+    check(split("\x1B[A\x1B[B") == "<82><81>" && split("\x1B[C\x1BOD") == "<79><80>", "arrows");
+    check(split("\x1B[3~") == "<76>" && split("\x1B[1;5C") == "<79>", "delete, and an arrow with a modifier");
+    check(split("\x1B[5~x") == "x" && split("\x1B[1") == "", "unknown and cut off sequences type nothing");
+    check(split("a\bb") == "a<42>b", "order kept");
+    check(split("a\xE2\x82") == "a" && split("\x01") == "", "half a character and stray control codes dropped");
+
+    TypeQueue q;
+    std::string log;
+    const auto text = [&](const std::string& s) { log += s; };
+    const auto key = [&](int k, bool down) { log += (down ? "+" : "-") + std::to_string(k); };
+    for (TypeStep& s : split_char_input("ab\n\nc", 5)) q.add(s);
+    q.step(text, key);
+    check(log == "ab+40", "text, then the key goes down");
+    q.step(text, key);
+    check(log == "ab+40", "and is held a moment");
+    q.step(text, key);
+    check(log == "ab+40-40", "and let go before the next");
+    for (int i = 0; i < 10; ++i) q.step(text, key);
+    check(log == "ab+40-40+40-40c", "everything in order");
+    q.add({{}, 42});
+    q.step(text, key);
+    q.add({"z", 0});
+    q.clear(key);
+    q.step(text, key);
+    check(log == "ab+40-40+40-40c+42-42", "clearing lets go of the key and drops the rest");
+
+    const float dt = 0.1f;
+    TypingMode m;
+    check(!m.step(true, true, 1, dt).muted, "nothing muted without the keyboard");
+    m.open(true);
+    TypingMode::Out o = m.step(false, true, 0, dt);
+    check(o.muted && !o.close && m.up, "controllers muted while it's up");
+    o = m.step(true, true, 0, dt);
+    check(o.close && o.muted && !m.up, "back closes it");
+    check(m.step(false, true, 0, dt).muted, "and the press doesn't go through");
+    check(!m.step(false, false, 0, dt).muted && !m.step(false, true, 0, dt).muted, "let go, the controllers play again");
+    m.open(false);
+    int frames = 0;
+    while (m.up && frames < 100) m.step(false, false, 1, dt), ++frames;
+    check(frames >= 14 && frames <= 17, "walking off closes it");
+
+    check(our_keyboard_event(3, 0, 3) && our_keyboard_event(0, 0, 3), "our keyboard's events");
+    check(!our_keyboard_event(2, 0, 3) && !our_keyboard_event(0, 9, 3), "not an old one's or an overlay's");
+
+    const Vec3 head{1, 1.6f, 2};
+    const Screen hud = place_screen(head, {1, 0, 0}, 1.6f, 1.9f, 16.0f / 9.0f, -0.1f);
+    const Mat4 pose = keyboard_pose(head, hud);
+    const Vec3 at = position_of(pose), to_head = normalize(head - at);
+    check(at.x > head.x + 0.3f && near(at.z, head.z), "the keyboard is toward the screen");
+    check((head.y - at.y) / (at.x - head.x) > (head.y - hud.center.y + hud.height / 2) / 1.6f, "below its bottom edge");
+    const Vec3 facing = transform_direction(pose, {0, 0, 1});
+    check(near(facing.x, to_head.x) && near(facing.y, to_head.y) && near(facing.z, to_head.z), "facing you");
+
+    GripChord g;
+    g.step(true, 0, false, 0, dt);
+    check(g.step(true, 0, false, 0, dt, true).keyboard, "grip and left stick click opens the keyboard");
+    check(!g.step(false, 0, false, 0, dt).interact, "without interacting");
+    check(!g.step(false, 0, false, 0, dt, true).keyboard, "not without the grip");
+
+    check(parse_settings("key_chat = 0").key_chat == 0 && parse_settings("key_chat = 900").key_chat == 40,
+          "chat key can be turned off");
+}
+
+void test_damage_buzz() {
+    using namespace hvr;
+    DamageBuzz d;
+    uint64_t t = 1000;
+    const auto next = [&](float health, float max) { return d.step(health, max, t += 80); };
+    check(next(40, 100) == 0, "the first reading doesn't buzz");
+    const float light = next(35, 100);
+    check(light > 0.2f && light < 0.5f, "a small hit buzzes lightly");
+    t += 300;
+    check(next(5, 100) == 1, "a big hit buzzes fully");
+    check(next(100, 100) == 0, "healing or respawning doesn't buzz");
+    t += 300;
+    check(next(99.5f, 100) == 0 && next(99, 100) == 0 && next(98.5f, 100) == 0, "slow ticks don't buzz");
+    check(next(98.5f, 150) == 0 && next(98.5f, 150) == 0, "a higher max doesn't buzz");
+    check(next(150, 150) == 0 && next(150, 100) == 0 && next(100, 100) == 0, "nor health held down by a lower one");
+    check(next(80, 100) > 0, "hits after that do");
+    check(next(60, 100) == 0 && next(60, 100) == 0 && next(60, 100) == 0 && next(60, 100) > 0,
+          "a hit right after another waits its turn");
+    t += 300;
+    check(next(-1, 0) == 0 && next(20, 100) == 0, "health coming back after answers without it doesn't buzz");
+    t += 5000;
+    check(next(5, 100) == 0, "nor the first reading after a long gap");
+    check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
+}
+
+void test_teleport() {
+    using namespace hvr;
+    using Kind = ArcAnswer::Kind;
+    ArcAnswer a;
+    check(parse_arc("ARC 7 ok 0.500 1.5 -1.6 -2", a) && a.id == 7 && a.kind == Kind::Land && near(a.time, 0.5f) &&
+              near(a.landing.y, -1.6f) && near(a.landing.z, -2),
+          "a landing is read");
+    check(parse_arc("ARC 8 no 0.3", a) && a.kind == Kind::Blocked && near(a.time, 0.3f), "a blocked arc is read");
+    check(parse_arc("ARC 9 walk", a) && a.kind == Kind::Walk, "walk is read");
+    check(!parse_arc("ARC 9 ok 0.5 1", a) && !parse_arc("ARC", a) && !parse_arc("AIM none none", a) &&
+              !parse_arc("ARC 1 ok 0.5 nan 0 0", a),
+          "anything else isn't an arc");
+    // The same numbers as ArcMathTest.landsOnTheFloor: both ends draw one arc.
+    const Vec3 p = arc_offset({1, 0, 0}, 0.5f);
+    check(near(p.x, 4) && near(p.y, -1.25f) && near(p.z, 0), "the arc has the plugin's shape");
+
+    const float dz = 0.18f;
+    const auto answer = [](int id, Kind kind) {
+        ArcAnswer r;
+        r.id = id;
+        r.kind = kind;
+        return r;
+    };
+    {
+        TeleportStick t;
+        check(t.step(false, 0, 0.25f, dz, 0).walk && t.step(false, -1, 0, dz, 10).walk, "without the plugin it walks");
+        check(t.step(true, 0, 1, dz, 20).walk, "a push that began walking keeps walking");
+        t.step(true, 0, 0, dz, 30);
+        const auto go = t.step(true, 0, 1, dz, 40);
+        check(go.ask && !go.walk, "a new push aims");
+    }
+    {
+        TeleportStick t;
+        const auto go = t.step(true, 0, 1, dz, 1000);
+        int asks = 1;
+        check(t.take(answer(go.id, Kind::Land), 1030) && t.showing(1040), "an answer shows the arc");
+        for (uint64_t now = 1010; now < 2000; now += 10) {
+            const auto o = t.step(true, 0.9f, 0.1f, dz, now);  // rolled to the side: still aiming
+            check(!o.walk && !o.jump, "aiming moves nothing");
+            if (o.ask) ++asks, t.take(answer(o.id, Kind::Land), now);
+        }
+        check(asks >= 10 && asks <= 15, "asks 10 to 15 times a second");
+        check(t.step(true, 0, 0.1f, dz, 2000).jump, "letting go jumps");
+        check(!t.step(true, 0, 0, dz, 2010).jump, "once");
+        const auto again = t.step(true, 0, 1, dz, 2020);
+        check(!t.take(answer(again.id - 1, Kind::Land), 2030) && !t.showing(2030), "an old push's answer is ignored");
+        t.take(answer(again.id, Kind::Blocked), 2040);
+        check(!t.step(true, 0, 0, dz, 2050).jump, "no jump where you can't land");
+        const auto third = t.step(true, 0, 1, dz, 3000);
+        t.take(answer(third.id, Kind::Land), 3010);
+        check(!t.step(true, 0, -0.9f, dz, 3020).jump && !t.step(true, 0, 0, dz, 3030).jump, "pulling back cancels");
+        const auto fourth = t.step(true, 0, 1, dz, 4000);
+        t.take(answer(fourth.id, Kind::Land), 4010);
+        const auto late = t.step(true, 0, 1, dz, 4600);
+        check(!late.walk && !t.showing(4600) && !t.step(true, 0, 0, dz, 4610).jump, "a stale answer isn't jumped to");
+        const auto fifth = t.step(true, 0, 1, dz, 5000);
+        t.take(answer(fifth.id, Kind::Land), 5010);
+        const auto menu = t.step(false, 0, 1, dz, 5020);
+        check(!menu.jump && !menu.walk && !t.step(false, 0, 0, dz, 5030).jump, "a menu opening cancels");
+    }
+    {
+        TeleportStick t;
+        check(!t.step(true, 1, 0, dz, 0).ask && !t.step(true, 0, -1, dz, 10).walk, "sideways and back do nothing");
+        const auto go = t.step(true, 0, 1, dz, 20);
+        t.take(answer(go.id, Kind::Walk), 50);
+        check(t.step(true, 0, 1, dz, 60).walk, "swimming, it walks");
+        t.step(true, 0, 0, dz, 70);
+        check(t.step(true, 0, 1, dz, 80).ask, "and the next push asks again");
+        t.jump_failed();
+        t.step(true, 0, 0, dz, 90);
+        check(t.step(true, 0, 1, dz, 100).walk, "it walks once jumping has failed");
+    }
+    {
+        // An older plugin never answers.
+        TeleportStick t;
+        uint64_t now = 0;
+        for (int push = 0; push < 2; ++push) {
+            check(!t.step(true, 0, 1, dz, now).walk, "the first pushes wait");
+            check(t.step(true, 0, 1, dz, now + 600).walk, "then walk");
+            t.step(true, 0, 0, dz, now + 700);
+            now += 1000;
+        }
+        check(t.step(true, 0, 0.3f, dz, now).walk, "after two, it walks at once");
+        t.step(true, 0, 0, dz, now + 10);
+        t.forget_plugin();
+        check(t.step(true, 0, 1, dz, now + 20).ask, "a new connection gets another try");
+    }
+    Settings s;
+    check(s.move_mode == 0, "teleporting is off by default");
+    s.move_mode = 1;
+    check(parse_settings(format_settings(s)).move_mode == 1, "and is saved");
+    s.move_mode = 9;
+    clamp(s);
+    check(s.move_mode == 1, "and clamped");
+}
+
+bool read_model(hvr::blocky::Model& model, const std::string& text) { return model.parse(text.data(), text.size()); }
+
+// A box part of a model, with its children.
+std::string box_part(const char* name, hvr::Vec3 at, hvr::Vec3 offset, hvr::Vec3 size, const std::string& children = "") {
+    char text[600];
+    const char* faces = R"("front":{"offset":{"x":0,"y":0},"angle":0},"back":{"offset":{"x":0,"y":0},"angle":0},"left":{"offset":{"x":0,"y":0},"angle":0},"right":{"offset":{"x":0,"y":0},"angle":0},"top":{"offset":{"x":0,"y":0},"angle":0},"bottom":{"offset":{"x":0,"y":0},"angle":0})";
+    std::snprintf(text, sizeof(text),
+                  R"("name":"%s","position":{"x":%g,"y":%g,"z":%g},"orientation":{"x":0,"y":0,"z":0,"w":1},"shape":{"type":"box","offset":{"x":%g,"y":%g,"z":%g},"stretch":{"x":1,"y":1,"z":1},"settings":{"size":{"x":%g,"y":%g,"z":%g}},"textureLayout":{)",
+                  name, at.x, at.y, at.z, offset.x, offset.y, offset.z, size.x, size.y, size.z);
+    return "{" + std::string(text) + faces + "}},\"children\":[" + children + "]}";
+}
+
+std::string attachment(const char* name, hvr::Vec3 at, const std::string& children) {
+    char text[200];
+    std::snprintf(text, sizeof(text),
+                  R"({"name":"%s","position":{"x":%g,"y":%g,"z":%g},"shape":{"type":"none"},"children":[)", name, at.x,
+                  at.y, at.z);
+    return text + children + "]}";
+}
+
+hvr::held::HeldItem make_item(const char* kind, const std::string& nodes) {
+    hvr::held::HeldItem item;
+    item.info.kind = kind;
+    check(read_model(item.model, R"({"nodes":[)" + nodes + "]}"), "a model reads");
+    item.width = item.height = 64;
+    item.settle(8.0f / 7.0f);
+    return item;
+}
+
+hvr::blocky::Bounds posed(const hvr::held::HeldItem& item, const hvr::held::ItemState& state = {}) {
+    std::vector<hvr::blocky::Vertex> mesh;
+    hvr::held::pose_item(item, state, mesh);
+    return hvr::blocky::bounds_of(mesh);
+}
+
+void test_item_models() {
+    using namespace hvr;
+    // A child sits from the middle of its parent's shape, wherever that is.
+    {
+        blocky::Model model;
+        check(read_model(model, R"({"nodes":[)" + box_part("A", {0, 0, 0}, {0, 10, 0}, {2, 2, 2},
+                                                     box_part("B", {0, 5, 0}, {0, 0, 0}, {2, 2, 2})) + "]}"),
+              "a nested model reads");
+        const auto frames = blocky::part_frames(model, {});
+        check(frames.size() == 2 && near(position_of(frames[1]).y, 15), "a child is placed from its parent's shape");
+        blocky::Model bad;
+        check(!read_model(bad, "not a model") && !read_model(bad, "[]"), "a broken model is refused");
+    }
+    // A sword is held where its model says, blade up out of the fist.
+    {
+        const held::HeldItem sword =
+            make_item("weapon", attachment("R-Attachment", {3, 20, 1}, box_part("Blade", {0, 0, 0}, {0, 20, 0}, {4, 60, 4})));
+        const blocky::Bounds b = posed(sword);
+        check(!sword.rests && !sword.aimed, "a sword goes through the fist");
+        check(near(b.low.y, -10) && near(b.high.y, 50) && near(b.center().x, 0) && near(b.center().z, 0),
+              "by the grip in its model");
+        check(near(sword.reach, 50) && near(sword.tail, 10), "with its reach and tail measured");
+        check(near(sword.fist, 1) && held::parts_through_hand(sword, 8.0f / 7.0f) == 0, "inside closed fingers");
+        const held::HeldItem thick =
+            make_item("tool", attachment("R-Attachment", {0, 0, 0}, box_part("Handle", {0, 0, 0}, {0, 0, 0}, {15, 60, 15})));
+        check(thick.fist > 1.2f && held::parts_through_hand(thick, 8.0f / 7.0f) == 0, "the hand opens around a thick handle");
+    }
+    // With no grip of its own a thing stands on the hand; a mod can say where instead.
+    {
+        const std::string rock = box_part("Rock", {0, 8, 0}, {0, 0, 0}, {16, 16, 16});
+        const held::HeldItem item = make_item("item", rock);
+        check(item.rests && near(posed(item).low.y, item.fist_top), "a rock rests on top of the hand");
+        held::HeldItem modded;
+        check(modded.info.parse(R"({"id":"M","kind":"item","model":"m","scale":2,"vr":{"Grip":{"Position":[0,8,0]},"RestsOnHand":false}})") &&
+                  modded.info.vr.has_grip && modded.info.vr.rest == 0,
+              "a mod's own grip reads");
+        check(read_model(modded.model, R"({"nodes":[)" + rock + "]}"), "and its model");
+        modded.settle(8.0f / 7.0f);
+        check(!modded.rests && near(posed(modded).center().y, 0) && near(posed(modded).high.y, 16), "and is used");
+    }
+    // A plain block, from its faces.
+    {
+        held::HeldItem block;
+        check(block.info.parse(R"({"id":"Rock_Stone","kind":"block","cube":["a","a","a","a","b","b"]})") && block.info.has_cube,
+              "a block's faces read");
+        block.settle(8.0f / 7.0f);
+        const blocky::Bounds b = posed(block);
+        check(block.rests && near(b.low.y, block.fist_top) && b.extent().y <= 24.01f, "a block sits on the hand");
+        held::ItemInfo none;
+        check(none.parse("{}") && !none.drawable() && !none.parse("nonsense"), "an empty hand has nothing to draw");
+    }
+    // An open glider: each bar goes to its hand.
+    {
+        const held::HeldItem glider = make_item(
+            "glider", attachment("R-Attachment", {0, 0, 0},
+                                 box_part("L-Glider-Handle", {20, 0, 0}, {0, 0, 0}, {2, 2, 12}) + "," +
+                                     box_part("R-Glider-Handle", {-20, 0, 0}, {0, 0, 0}, {2, 2, 12})));
+        Vec3 left, right, ahead;
+        check(glider.glider && held::glider_bars(glider, left, right, &ahead) && left.x > 0 && right.x < 0 && ahead.z > 0.9f,
+              "a glider has a bar for each hand");
+        // Standing space: right is +x and ahead -z.
+        const float unit = 0.01f;
+        const Mat4 placed = held::glider_pose({-0.2f, 1.6f, -0.3f}, {0.2f, 1.6f, -0.3f}, {0, 1, 0}, left, right, unit);
+        check(length(transform_point(placed, left) - Vec3{-0.2f, 1.6f, -0.3f}) < 1e-3f &&
+                  length(transform_point(placed, right) - Vec3{0.2f, 1.6f, -0.3f}) < 1e-3f,
+              "which land in the hands");
+        check(transform_direction(placed, ahead).z < 0 && transform_direction(placed, {0, 1, 0}).y > 0, "facing ahead, right way up");
+        const Mat4 fist = held::fist_on_bar({1, 2, 3}, {0, 0, -1}, {0, 1, 0});
+        check(length(position_of(fist) - Vec3{1, 2, 3}) < 1e-4f && near(fist.at(2, 1), -1) &&
+                  near(dot(cross({fist.at(0, 0), fist.at(1, 0), fist.at(2, 0)}, {fist.at(0, 1), fist.at(1, 1), fist.at(2, 1)}),
+                           {fist.at(0, 2), fist.at(1, 2), fist.at(2, 2)}), 1),
+              "a fist closes around a bar without mirroring");
+    }
+    // Items turned around from the menu are kept apart from Hytale's own drawings.
+    std::string fixes;
+    const int key = item_fix_key("Weapon_Sword_Iron");
+    set_item_fix(fixes, 1234, 1);
+    set_item_fix(fixes, key, 2);
+    check(key >= 1000000000 && item_fix(fixes, 1234) == 1 && item_fix(fixes, key) == 2, "each item keeps its own turn");
+    set_item_fix(fixes, key, 0);
+    check(item_fix(fixes, key) == 0 && item_fix(fixes, 1234) == 1, "and can go back");
+}
+
 int main() {
+    test_item_models();
+    test_draw_batch();
+#ifdef TEST_CALL_GUARD
+    test_call_guard();
+#endif
+    test_wall_fade();
+    test_text_entry();
+    test_damage_buzz();
+    test_teleport();
+    test_comfort();
     test_window_fit();
     test_food_use();
     test_held_moves();

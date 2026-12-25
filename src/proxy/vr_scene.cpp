@@ -254,6 +254,7 @@ bool Scene::upload_arms() {
     for (int side = 0; side < 2; ++side) {
         arm_first_[side] = static_cast<int>(vertices.size());
         arm_count_[side] = static_cast<int>(model->arms[side].vertices.size());
+        arm_hand_[side] = static_cast<int>(model->arms[side].hand_first);
         vertices.insert(vertices.end(), model->arms[side].vertices.begin(), model->arms[side].vertices.end());
     }
     glr.glGenTextures(1, &arm_texture_);
@@ -289,6 +290,7 @@ void Scene::destroy() {
     program_ = vao_ = vbo_ = 0;  // freed with the context
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
+    items_[0] = items_[1] = ItemBuffers{};
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
 }
@@ -387,7 +389,63 @@ void Scene::draw(int first, int count, const Mat4& view_projection, const Mat4& 
     glr.glDrawArrays(gl::TRIANGLES, first, count);
 }
 
-void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
+// The item in a hand, from its own model. Its mesh is sent again only when
+// it moved (a bow being drawn), once for both eyes.
+void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
+    const ItemView& item = scene.items[side];
+    if (!item.shown || !item.mesh || item.mesh->empty() || !item.rgba) return;
+    ItemBuffers& b = items_[side];
+    GLint texture = 0;
+    glr.glGetIntegerv(gl::TEXTURE_BINDING_2D, &texture);
+    if (!b.vao) {
+        glr.glGenVertexArrays(1, &b.vao);
+        glr.glGenBuffers(1, &b.vbo);
+        glr.glGenTextures(1, &b.texture);
+        glr.glBindVertexArray(b.vao);
+        glr.glBindBuffer(gl::ARRAY_BUFFER, b.vbo);
+        glr.glEnableVertexAttribArray(0);
+        glr.glVertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(blocky::Vertex), nullptr);
+        glr.glEnableVertexAttribArray(1);
+        glr.glVertexAttribPointer(1, 2, gl::FLOAT, gl::FALSE_, sizeof(blocky::Vertex),
+                                  reinterpret_cast<void*>(3 * sizeof(float)));
+    }
+    glr.glBindVertexArray(b.vao);
+    glr.glBindTexture(gl::TEXTURE_2D, b.texture);
+    if (b.image != item.texture_serial) {
+        b.image = item.texture_serial;
+        // Hytale may have left its own row settings for uploads.
+        GLint alignment = 4, row = 0, unpack = 0;
+        glr.glGetIntegerv(gl::UNPACK_ALIGNMENT, &alignment);
+        glr.glGetIntegerv(gl::UNPACK_ROW_LENGTH, &row);
+        glr.glGetIntegerv(gl::PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, 4);
+        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, 0);
+        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, 0);
+        glr.glTexImage2D(gl::TEXTURE_2D, 0, static_cast<GLint>(gl::RGBA8), item.width, item.height, 0, gl::RGBA,
+                         gl::UNSIGNED_BYTE, item.rgba);
+        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, alignment);
+        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, row);
+        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<GLint>(gl::NEAREST));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<GLint>(gl::NEAREST));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAX_LEVEL, 0);
+    }
+    if (b.mesh != item.mesh_serial) {
+        b.mesh = item.mesh_serial;
+        b.count = static_cast<int>(item.mesh->size());
+        glr.glBindBuffer(gl::ARRAY_BUFFER, b.vbo);
+        glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(item.mesh->size() * sizeof(blocky::Vertex)),
+                         item.mesh->data(), 0x88E0 /* STREAM_DRAW */);
+    }
+    glr.glUniform1f(u_light_, scene.light);
+    draw(0, b.count, vp, item.model, 8, nullptr);
+    glr.glBindVertexArray(vao_);
+    glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
+}
+
+void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     const Screen& s = scene.screen;
     const Mat4 screen_frame = translation(s.center) * rotation_y(s.yaw);
     glr.glEnable(gl::DEPTH_TEST);
@@ -397,7 +455,8 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
     for (int side = 0; side < 2; ++side) {
         const HandView& hand = scene.hands[side];
         if (!hand.valid) continue;
-        const Mat4 palm = hand.pose * translation(kPalm);
+        draw_item(side, vp, scene);
+        const Mat4 palm = hand.placed ? hand.palm : hand.pose * translation(kPalm);
         // Lit up when it can take hold of a handle, brighter while it does.
         const float glow = 1.0f + 0.9f * hand.glow;
         glr.glUniform1f(u_light_, scene.light * glow);
@@ -408,7 +467,10 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
             glr.glBindTexture(gl::TEXTURE_2D, arm_texture_);
             glr.glBindVertexArray(arm_vao_);
             const float k = scene.arm_scale;
-            draw(arm_first_[side], arm_count_[side], vp, palm * hvr::scale({k, k, k}), 8, nullptr);
+            const Mat4 size = hvr::scale({k, k, k});
+            draw(arm_first_[side], arm_hand_[side], vp, palm * size, 8, nullptr);
+            draw(arm_first_[side] + arm_hand_[side], arm_count_[side] - arm_hand_[side], vp,
+                 (hand.placed ? palm * hand.fist : palm) * size, 8, nullptr);
             glr.glBindVertexArray(vao_);
             glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
         } else {
@@ -432,8 +494,17 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
         const float length = hand.laser_length;
         const float beam[4] = {hand.hovering ? 1.0f : 0.75f, hand.hovering ? 0.78f : 0.82f, hand.hovering ? 0.3f : 0.95f,
                                hand.hovering ? 0.85f : 0.45f};
-        draw(kCubeFirst, kCubeCount, vp,
-             aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.003f, 0.003f, length}), 1, beam);
+        const Mat4 line = aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.003f, 0.003f, length});
+        if (in_world) {
+            // Faint through blocks, so you can always see where you point.
+            const float through[4] = {beam[0], beam[1], beam[2], beam[3] * 0.5f};
+            glr.glDepthMask(0);
+            glr.glDisable(gl::DEPTH_TEST);
+            draw(kCubeFirst, kCubeCount, vp, line, 1, through);
+            glr.glEnable(gl::DEPTH_TEST);
+            glr.glDepthMask(1);
+        }
+        draw(kCubeFirst, kCubeCount, vp, line, 1, beam);
     }
     const std::pair<float, const Mat4*> areas[] = {{scene.grip_area, &scene.grip_area_model},
                                                    {scene.reload_area, &scene.reload_area_model}};
@@ -464,10 +535,34 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
             draw(kCubeFirst, kCubeCount, vp,
                  aim(origin + forward * (length * 0.5f), forward) * hvr::scale({0.002f, 0.002f, length}), 1, beam);
             const float size = std::clamp(length * 0.012f, 0.006f, 0.04f);
+            // The mark sits on what it marks, so it isn't tested against it.
+            glr.glDisable(gl::DEPTH_TEST);
             draw(kCubeFirst, kCubeCount, vp, aim(scene.target_point - forward * 0.01f, forward) * hvr::scale({size, size, size}),
                  1, mark);
+            glr.glEnable(gl::DEPTH_TEST);
             glr.glDepthMask(1);
         }
+    }
+    if (scene.arc) {
+        // Green with a ring where you'd land, dim red where you can't.
+        const float good[4] = {0.45f, 1.0f, 0.4f, 0.85f}, bad[4] = {0.9f, 0.2f, 0.15f, 0.4f};
+        const float* color = scene.arc_lands ? good : bad;
+        glr.glDepthMask(0);
+        for (const Vec3& dot : scene.arc_dots) {
+            const float size = std::clamp(hvr::length(dot - scene.eye) * 0.01f, 0.006f, 0.05f);
+            draw(kCubeFirst, kCubeCount, vp, translation(dot) * hvr::scale({size, size, size}), 1, color);
+        }
+        if (scene.arc_lands) {
+            constexpr int kSides = 12;
+            const float angle = 2 * 3.14159265f / kSides, r = scene.arc_ring;
+            const float side = 2 * r * std::tan(angle / 2);
+            for (int i = 0; i < kSides; ++i)
+                draw(kCubeFirst, kCubeCount, vp,
+                     translation(scene.arc_landing) * rotation_y(angle * static_cast<float>(i)) *
+                         translation({r, 0.02f, 0}) * hvr::scale({0.03f, 0.02f, side}),
+                     1, good);
+        }
+        glr.glDepthMask(1);
     }
     if (scene.dot) {
         const float dot_color[4] = {1.0f, 0.82f, 0.35f, 1.0f};
@@ -476,6 +571,56 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene) {
         draw(kQuadFirst, kQuadCount, vp, screen_frame * translation(local) * hvr::scale({0.03f, 0.03f, 1}), 5, dot_color);
     }
 }
+
+namespace {
+
+// The format of the depth image attached to the framebuffer bound at target.
+GLenum depth_format(GLenum target) {
+    GLint type = 0, name = 0, format = 0;
+    glr.glGetFramebufferAttachmentParameteriv(target, gl::DEPTH_ATTACHMENT, gl::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    if (!type) return 0;
+    glr.glGetFramebufferAttachmentParameteriv(target, gl::DEPTH_ATTACHMENT, gl::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &name);
+    if (type == static_cast<GLint>(gl::TEXTURE)) {
+        GLint bound = 0;
+        glr.glGetIntegerv(gl::TEXTURE_BINDING_2D, &bound);
+        glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(name));
+        glr.glGetTexLevelParameteriv(gl::TEXTURE_2D, 0, gl::TEXTURE_INTERNAL_FORMAT, &format);
+        glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(bound));
+    } else if (glr.glGetNamedRenderbufferParameteriv) {
+        glr.glGetNamedRenderbufferParameteriv(static_cast<GLuint>(name), gl::RENDERBUFFER_INTERNAL_FORMAT, &format);
+    }
+    return static_cast<GLenum>(format);
+}
+
+// Depth only copies between images of the same format, and which one Hytale
+// uses is up to Hytale. Gives the framebuffer being drawn to a depth image like
+// the one being read, in place of its own. Returns whether that changed it.
+bool match_depth(int width, int height) {
+    const GLenum theirs = depth_format(gl::READ_FRAMEBUFFER), ours = depth_format(gl::DRAW_FRAMEBUFFER);
+    GLint type = 0, name = 0;
+    glr.glGetFramebufferAttachmentParameteriv(gl::DRAW_FRAMEBUFFER, gl::DEPTH_ATTACHMENT,
+                                              gl::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    if (!theirs || theirs == ours || type != static_cast<GLint>(gl::RENDERBUFFER)) {
+        logf("Hands: Hytale's depth is 0x%x, ours 0x%x", theirs, ours);
+        return false;
+    }
+    glr.glGetFramebufferAttachmentParameteriv(gl::DRAW_FRAMEBUFFER, gl::DEPTH_ATTACHMENT,
+                                              gl::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &name);
+    const GLuint buffer = static_cast<GLuint>(name);
+    const bool stencil = theirs == gl::DEPTH24_STENCIL8 || theirs == 0x8CAD /* DEPTH32F_STENCIL8 */;
+    glr.glFramebufferRenderbuffer(gl::DRAW_FRAMEBUFFER, gl::DEPTH_STENCIL_ATTACHMENT, gl::RENDERBUFFER, 0);
+    glr.glBindRenderbuffer(gl::RENDERBUFFER, buffer);
+    glr.glRenderbufferStorage(gl::RENDERBUFFER, theirs, width, height);
+    glr.glFramebufferRenderbuffer(gl::DRAW_FRAMEBUFFER, stencil ? gl::DEPTH_STENCIL_ATTACHMENT : gl::DEPTH_ATTACHMENT,
+                                  gl::RENDERBUFFER, buffer);
+    const bool complete = glr.glCheckFramebufferStatus(gl::DRAW_FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
+    static int logged = 0;
+    if (logged++ < 2) logf("Hands: using Hytale's depth format 0x%x in place of 0x%x%s", theirs, ours, complete ? "" : ", but it doesn't fit");
+    glr.glGetError();
+    return complete;
+}
+
+}  // namespace
 
 void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projection, const Mat4& view,
                            const SceneView& scene, GLuint hud_texture, const HandDepth* depth) {
@@ -499,6 +644,20 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
     glr.glUniform3f(u_eye_, scene.eye.x, scene.eye.y, scene.eye.z);
     glr.glBlendEquation(gl::FUNC_ADD);
     const Mat4 vp = projection * view;
+    if (scene.blackout > 0.001f) {
+        // Before the HUD, so the menu that turns this off stays readable.
+        glr.glDisable(gl::DEPTH_TEST);
+        glr.glEnable(gl::BLEND);
+        glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+        const Mat4 clip = hvr::scale({4, 4, 1});
+        glr.glUniformMatrix4fv(u_mvp_, 1, gl::FALSE_, clip.m);
+        glr.glUniformMatrix4fv(u_model_, 1, gl::FALSE_, clip.m);
+        glr.glUniform1i(u_mode_, 7);
+        // A lens shut past its middle: the same black everywhere.
+        glr.glUniform4f(u_color_, -1.0f, 1.0f, 0, scene.blackout);
+        glr.glDrawArrays(gl::TRIANGLES, kQuadFirst, kQuadCount);
+        glr.glUniform4f(u_color_, 1, 1, 1, 1);
+    }
     if (hud_texture) {
         glr.glBindTexture(gl::TEXTURE_2D, hud_texture);
         glr.glDisable(gl::DEPTH_TEST);
@@ -513,15 +672,19 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
             glr.glUniform4f(u_uv_, 0, 0, 1, 1);
         }
     }
-    // In Hytale's depth where it drew the held item, so the item and your
-    // hand cover each other properly; else on top of everything.
+    // In Hytale's own depth, so blocks, the held item and your hands cover each
+    // other properly; else on top of everything.
     bool shared = false;
     if (depth && depth->fbo && depth_ok_) {
         for (int i = 0; i < 8 && glr.glGetError() != 0; ++i) {
         }
         glr.glBindFramebuffer(gl::READ_FRAMEBUFFER, depth->fbo);
         glr.glBlitFramebuffer(0, 0, depth->width, depth->height, 0, 0, width, height, gl::DEPTH_BUFFER_BIT, gl::NEAREST);
-        const GLenum error = glr.glGetError();
+        GLenum error = glr.glGetError();
+        if (error && match_depth(width, height)) {
+            glr.glBlitFramebuffer(0, 0, depth->width, depth->height, 0, 0, width, height, gl::DEPTH_BUFFER_BIT, gl::NEAREST);
+            error = glr.glGetError();
+        }
         glr.glBindFramebuffer(gl::READ_FRAMEBUFFER, fbo);
         if (error) {
             depth_ok_ = false;
@@ -538,7 +701,7 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         glr.glGetIntegerv(gl::DEPTH_FUNC, &old_func);
         glr.glDepthFunc(static_cast<GLenum>(depth->depth_func));
     }
-    if (scene.scope < 0.5f) draw_hands(shared ? depth->view_projection : vp, scene);
+    if (scene.scope < 0.5f) draw_hands(shared ? depth->view_projection : vp, scene, shared);
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));
     if (scene.vignette > 0.01f || scene.scope > 0.01f) {
         // Centered on straight ahead, which isn't the middle of an off-center eye image.

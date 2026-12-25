@@ -11,17 +11,27 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
+#include "../core/comfort.h"
+#include "../core/wall_fade.h"
 #include "../core/controls.h"
+#include "../core/item_fixes.h"
 #include "../core/item_shape.h"
+#include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
 #include "../core/stereo_math.h"
+#include "../core/text_entry.h"
+#include "../core/teleport.h"
 #include "avatar.h"
 #include "gl_api.h"
 #include "gl_hooks.h"
 #include "input.h"
+#include "item_models.h"
 #include "log.h"
 #include "plugin_bridge.h"
 #include "sdl_hooks.h"
@@ -194,8 +204,23 @@ DWORD WINAPI start_worker(void*) {
     return 0;
 }
 
+// Typing with SteamVR's keyboard (render thread).
+TypingMode g_typing;
+TypeQueue g_type_queue;
+uint64_t g_keyboard_id = 0;  // goes with each opening, so a late event from the last one isn't taken for this one's
+
+void close_keyboard(const char* why) {
+    if (!g_typing.up) return;
+    g_typing.close();
+    if (::vr::VROverlay()) ::vr::VROverlay()->HideKeyboard();
+    logf("Keyboard closed (%s)", why);
+}
+
 // Render thread: tears the session down.
 void shutdown_now() {
+    close_keyboard("VR is stopping");
+    g_type_queue.clear(sdl::inject_key);
+    g_typing = TypingMode{};
     sdl::set_keep_focus(false);
     sdl::stop_pointing();
     input::release_all();
@@ -238,13 +263,21 @@ void stick(::vr::VRActionHandle_t action, float& x, float& y) {
     }
 }
 
+// Every vibration goes through here, so the strength setting covers them all.
+void haptic(const Settings& s, int hand, float seconds, float frequency, float amplitude) {
+    amplitude = std::fmin(1.0f, amplitude * s.haptics);
+    if (amplitude <= 0 || !g_actions.haptic[hand]) return;
+    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, seconds, frequency, amplitude,
+                                                ::vr::k_ulInvalidInputValueHandle);
+}
+
 float g_hand_speed[2] = {};  // meters per second, this frame
 Vec3 g_hand_velocity[2];      // meters per second, standing space, this frame
 
 // The Hytale VR server plugin, when it's installed on the world you're in. It
 // lands swings where your hand is, without Hytale's click and swing animation.
 PluginBridge& plugin() {
-    static PluginBridge* bridge = new PluginBridge("hytale-vr");  // never torn down inside DllMain
+    static PluginBridge* bridge = new PluginBridge("hytale-vr", 4 * 1024 * 1024);  // never torn down inside DllMain
     return *bridge;
 }
 std::atomic<bool> g_plugin_connected{false};
@@ -259,6 +292,8 @@ std::string g_held_kind = "none";
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
 bool g_hytale_crouched = false, g_creative = false;
 bool g_can_reload = false, g_unloaded = false;  // a crossbow with room for arrows, and with none loaded
+DamageBuzz g_damage;
+float g_hurt = 0;  // 0..1: a hit the controllers have yet to buzz for
 FoodUse g_food;
 bool g_stand_to_eat = false;  // Hytale places food instead of eating it while crouched
 bool g_crouch_key = false;    // the crouch key is held
@@ -299,13 +334,40 @@ struct BowDraw {
     bool nocked = false;  // the string hand has the string
     bool drawn = false;   // pulled far enough that Hytale is drawing
     float buzz = 0;       // seconds to the next creak in the string hand
+    float held = 0;       // seconds Hytale has been drawing
+    int step = 0;         // how many of its charge steps have passed
 } g_bow;
+// Hytale's bows shoot harder the longer they're drawn, in these steps (seconds).
+constexpr float kBowSteps[] = {0.1f, 0.3f, 0.6f, 0.9f, 1.2f};
+constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
+// What the triggers do with the held item, for its own animations.
+bool g_item_charging = false, g_item_eating = false;
 bool g_sprinting = false;
+SoftWalk g_soft_walk;
 // A quick tap of a trigger still clicks: it's held until Hytale has seen it,
 // after the camera has turned to your hand's target.
 struct Taps {
     int primary = 0, use = 0;  // frames left to hold each button
 } g_taps;  // Toggle sprint: on until you stop moving
+
+WallFade g_wall_fade;  // black while your head is in a block
+
+float g_vignette = 0;  // eased toward the larger of g_motion and g_carried
+
+// Teleport movement (see TeleportStick): the arcs asked about and not
+// answered yet, and the ray of the one shown. A jump sends that same ray, so
+// you land where the ring was.
+TeleportStick g_teleport;
+struct AskedArc {
+    int id;
+    HandRay ray;
+};
+std::deque<AskedArc> g_arcs_asked;
+HandRay g_arc_ray;
+// Until when Hytale's camera may still be moving to where a jump landed.
+// Nothing smooths, anchors or learns from its motion meanwhile.
+uint64_t g_jump_settles_at = 0;
+bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 
 void poll_plugin() {
     const bool was = plugin().connected();
@@ -355,6 +417,7 @@ void poll_plugin() {
             g_creative = state.creative;
             g_can_reload = state.reload;
             g_unloaded = state.empty;
+            g_hurt = std::fmax(g_hurt, g_damage.step(state.health, state.max_health, GetTickCount64()));
             g_aim_at = GetTickCount64();
             if (!g_aim_asked_along.empty()) {
                 g_aim_answer_along = g_aim_asked_along.front();
@@ -362,15 +425,54 @@ void poll_plugin() {
             }
             continue;
         }
+        if (line.rfind("HEAD ", 0) == 0) {
+            using Answer = WallFade::Answer;
+            const std::string said = line.substr(5);
+            const bool was_blocked = g_wall_fade.blocked;
+            g_wall_fade.answer(said == "block" ? Answer::Block : said == "near" ? Answer::Near : Answer::Clear,
+                               GetTickCount64());
+            if (g_wall_fade.blocked && !was_blocked) logf("Your head is in a block: fading to black");
+            continue;
+        }
+        // "ITEM <0 main|1 off hand> <json>", and pieces of a mod's model files.
+        if (line.rfind("ITEM ", 0) == 0) {
+            if (line.size() > 7) items::set_held(line[5] == '1' ? 1 : 0, line.substr(7));
+            continue;
+        }
+        if (line.rfind("FILE ", 0) == 0) {
+            items::take_file(line);
+            continue;
+        }
+        ArcAnswer arc;
+        if (parse_arc(line, arc)) {
+            while (!g_arcs_asked.empty() && g_arcs_asked.front().id < arc.id) g_arcs_asked.pop_front();
+            if (g_arcs_asked.empty() || g_arcs_asked.front().id != arc.id) continue;
+            if (g_teleport.take(arc, GetTickCount64())) g_arc_ray = g_arcs_asked.front().ray;
+            g_arcs_asked.pop_front();
+            continue;
+        }
+        if (line.rfind("JUMP ", 0) == 0) {
+            const bool ok = line.size() > 3 && line.compare(line.size() - 3, 3, " ok") == 0;
+            // The camera moves around the time this arrives.
+            if (ok) g_jump_settles_at = GetTickCount64() + 400;
+            else logf("Plugin: %s", line.c_str());
+            if (line.find(" no error") != std::string::npos) g_teleport.jump_failed();
+            continue;
+        }
         if (line != "HIT miss") logf("Plugin: %s", line.c_str());
     }
     const bool now = plugin().connected();
     if (now != was) logf(now ? "Connected to the Hytale VR server plugin" : "Lost the Hytale VR server plugin");
     g_plugin_connected = now;
+    if (now)
+        for (const std::string& ask : items::take_requests()) plugin().send_line(ask);
     if (!now) {
+        if (was) items::forget();
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
+        g_damage = DamageBuzz{};
+        g_teleport.forget_plugin(), g_arcs_asked.clear();
     }
 }
 
@@ -427,6 +529,74 @@ void send_aim(const Settings& s, bool drawing, bool urgent) {
         if (g_aim_asked_along.size() >= 8) g_aim_asked_along.pop_front();
         g_aim_asked_along.push_back(direction);
     }
+}
+
+// Asks the plugin whether your head is in a block, while it's far enough from
+// Hytale's camera (which never is) to be in one.
+void send_head(const Settings& s) {
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    if (!s.wall_fade || !plugin().connected() || !g_world_frame || !g_hmd_valid ||
+        !stereo::engine_camera(engine_view, look, engine_position)) {
+        g_wall_fade.away = g_wall_fade.blocked = false;
+        return;
+    }
+    const Vec3 offset = transform_direction(rotation_y(g_yaw_offset), position_of(g_hmd) - g_neutral) * s.world_scale +
+                        stereo::view_offset();
+    if (!g_wall_fade.ask(length(offset), GetTickCount64())) return;
+    const float from_eye[3] = {offset.x, offset.y, offset.z}, look_axes[3] = {look.x, look.y, look.z};
+    plugin().send_line(format_head_message(from_eye, look_axes));
+}
+
+// The hand whose stick moves you.
+const HandView& moving_hand(const Settings& s) { return g_view.hands[s.swap_sticks ? 1 : 0]; }
+
+// Asks where the arc from the moving hand lands, its ray worked out as in
+// send_aim, or jumps to where the arc shown now does.
+void send_teleport(const Settings& s, bool jump, int id) {
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    const HandView& hand = moving_hand(s);
+    if (!g_hmd_valid || !hand.valid || !stereo::engine_camera(engine_view, look, engine_position)) return;
+    const float look_axes[3] = {look.x, look.y, look.z};
+    if (jump) {
+        if (!plugin().send_line(format_teleport_message(true, id, g_arc_ray, look_axes))) return;
+        g_jump_settles_at = GetTickCount64() + 600;
+        g_vignette = std::fmax(g_vignette, s.vignette);  // a short dim over the jump, as for a snap turn
+        haptic(s, s.swap_sticks ? 1 : 0, 0.03f, 120.0f, 0.5f);
+        return;
+    }
+    const Mat4 turn = rotation_y(g_yaw_offset);
+    const Vec3 offset =
+        transform_direction(turn, position_of(hand.pose) - g_neutral) * s.world_scale + stereo::view_offset();
+    const Vec3 axes = normalize(transform_direction(turn, transform_direction(hand.pose, {0, 0, -1})));
+    HandRay ray;
+    ray.origin[0] = offset.x, ray.origin[1] = offset.y, ray.origin[2] = offset.z;
+    ray.direction[0] = axes.x, ray.direction[1] = axes.y, ray.direction[2] = axes.z;
+    if (!plugin().send_line(format_teleport_message(false, id, ray, look_axes))) return;
+    if (g_arcs_asked.size() >= 16) g_arcs_asked.pop_front();
+    g_arcs_asked.push_back({id, ray});
+}
+
+// The arc for this frame: drawn from where the hand is now, as long as the
+// plugin found the last one to fly, with the ring where that one landed.
+void show_arc(const Settings& s) {
+    const HandView& hand = moving_hand(s);
+    g_view.arc = g_teleport.showing(GetTickCount64()) && g_hmd_valid && hand.valid;
+    if (!g_view.arc) return;
+    const float blocks = std::max(s.world_scale, 0.1f);  // per meter
+    const Vec3 origin = position_of(hand.pose);
+    const Vec3 direction = normalize(transform_direction(hand.pose, {0, 0, -1}));
+    const ArcAnswer& arc = g_teleport.answer;
+    for (int i = 0; i < SceneView::kArcDots; ++i) {
+        const float t = arc.time * static_cast<float>(i + 1) / SceneView::kArcDots;
+        g_view.arc_dots[i] = origin + arc_offset(direction, t) * (1.0f / blocks);
+    }
+    g_view.arc_lands = arc.kind == ArcAnswer::Kind::Land;
+    // Back from Hytale's axes to the room: send_teleport's offset, undone.
+    g_view.arc_landing = g_neutral + transform_direction(rotation_y(-g_yaw_offset),
+                                                         (arc.landing - stereo::view_offset()) * (1.0f / blocks));
+    g_view.arc_ring = 0.35f / blocks;
 }
 
 // Each hand's grip as the held item was last drawn there, standing space
@@ -487,7 +657,8 @@ bool swing_start(int hand, float world_scale, HandRay& ray) {
     return true;
 }
 float g_motion = 0;          // 0..1: how hard the stick is moving or smoothly turning you
-float g_vignette = 0;        // eased toward g_motion
+CarriedMotion g_carried_motion;
+float g_carried = 0;         // 0..1: how hard you're moved without the stick (falling, gliding, knockback)
 
 bool hand_pose(int hand, Mat4& pose) {
     g_hand_speed[hand] = 0;
@@ -584,6 +755,75 @@ void place_screen_now(const Settings& settings) {
     g_cinema_screen = g_view.screen;
 }
 
+// Shows SteamVR's keyboard, and opens Hytale's chat for it first if asked to.
+void open_keyboard(const Settings& s, bool chat) {
+    // Whatever happens, the buttons that asked for it do nothing else.
+    g_typing.close();
+    ::vr::IVROverlay* overlay = ::vr::VROverlay();
+    if (!overlay) return;
+    // Minimal: each key comes as it's pressed, since the text shows in Hytale.
+    const ::vr::EVROverlayError error = overlay->ShowKeyboard(
+        ::vr::k_EGamepadTextInputModeNormal, ::vr::k_EGamepadTextInputLineModeSingleLine,
+        ::vr::KeyboardFlag_Minimal | ::vr::KeyboardFlag_ShowArrowKeys, "Hytale", 256, "", ++g_keyboard_id);
+    if (error != ::vr::VROverlayError_None) {
+        logf("SteamVR couldn't show its keyboard: %s", overlay->GetOverlayErrorNameFromEnum(error));
+        return;
+    }
+    const Mat4 pose = keyboard_pose(position_of(g_hmd), g_view.screen);
+    ::vr::HmdMatrix34_t at{};
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 4; ++column) at.m[row][column] = pose.at(row, column);
+    overlay->SetKeyboardTransformAbsolute(::vr::TrackingUniverseStanding, &at);
+    g_typing.open(chat);
+    // Hytale's keys and buttons go up before anything is typed.
+    input::release_all();
+    if (chat && s.key_chat > 0) g_type_queue.add({{}, s.key_chat});
+    logf("Keyboard opened%s", chat ? " with chat" : "");
+}
+
+void keyboard_event(const ::vr::VREvent_t& event) {
+    // We only read SteamVR's global events, never an overlay's own queue, so
+    // a character that SteamVR sends to both still comes here once.
+    const ::vr::VREvent_Keyboard_t& keyboard = event.data.keyboard;
+    if (!g_typing.up || !our_keyboard_event(keyboard.uUserValue, keyboard.overlayHandle, g_keyboard_id)) return;
+    if (event.eventType != ::vr::VREvent_KeyboardCharInput) {
+        close_keyboard(event.eventType == ::vr::VREvent_KeyboardDone ? "done" : "by SteamVR");
+        return;
+    }
+    g_typing.walking = 0;
+    for (TypeStep& step : split_char_input(keyboard.cNewInput, sizeof(keyboard.cNewInput))) {
+        const int key = step.key;
+        g_type_queue.add(std::move(step));
+        // Escape leaves the text box, and Enter sends the chat message: a
+        // second Enter would only open chat again.
+        if (key == type_key::Escape || (key == type_key::Return && g_typing.chat)) {
+            close_keyboard(key == type_key::Escape ? "Escape" : "chat sent");
+            return;
+        }
+    }
+}
+
+// Forgets anything the controllers were in the middle of, so it doesn't carry
+// on when the keyboard closes.
+void drop_controller_state() {
+    input::release_all();
+    sdl::laser_off();
+    g_was_hovering = false;
+    g_swing.click_frames = 0;
+    g_swing.pending[0] = g_swing.pending[1] = false;
+    g_charge_primary = g_charge_use = ChargeRelease{};
+    g_throw = Throw{};
+    g_bow = BowDraw{};
+    g_taps = Taps{};
+    g_act = HandAction{};
+    g_chord = GripChord{};
+    g_off_trigger = Pressed{};
+    g_touch.key = 0;
+    g_plugin_click = g_reload_touched = g_crouch_key = g_stand_to_eat = false;
+    g_sprinting = g_stick_moving = false;
+    g_scroll = 0;
+}
+
 void handle_events() {
     ::vr::VREvent_t event{};
     while (::vr::VRSystem()->PollNextEvent(&event, sizeof(event))) {
@@ -592,18 +832,28 @@ void handle_events() {
             ::vr::VRSystem()->AcknowledgeQuit_Exiting();
             g_stop_requested = true;
         }
+        if (event.eventType == ::vr::VREvent_KeyboardCharInput || event.eventType == ::vr::VREvent_KeyboardDone ||
+            event.eventType == ::vr::VREvent_KeyboardClosed || event.eventType == ::vr::VREvent_KeyboardClosed_Global)
+            keyboard_event(event);
     }
 }
 
 void controls(const FrameContext& context, float dt) {
     const Settings& s = *context.settings;
     poll_plugin();
+    // Even once the keyboard is closed: the last Enter may still be on its way.
+    g_type_queue.step(sdl::inject_text, sdl::inject_key);
     for (HandView& hand : g_view.hands) hand.laser = hand.hovering = false;
     g_view.character_arms = s.character_arms;
     g_view.arm_scale = s.arm_size / (32.0f * std::max(s.world_scale, 0.1f));
     g_view.dot = false;
     g_motion = 0;
     if (!g_actions.ready) return;
+    if (g_hurt > 0) {
+        if (s.damage_buzz && s.controller_input)
+            for (int hand = 0; hand < 2; ++hand) haptic(s, hand, 0.06f + 0.16f * g_hurt, 70.0f, g_hurt);
+        g_hurt = 0;
+    }
 
     ::vr::VRActiveActionSet_t active{};
     active.ulActionSet = g_actions.set;
@@ -611,12 +861,40 @@ void controls(const FrameContext& context, float dt) {
 
     for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].valid = hand_pose(hand, g_view.hands[hand].pose);
 
-    // In the world the right grip held makes the face buttons and the right
+    // With the sticks swapped, each does the other's work, its click too, so
+    // the right grip's pick and rotate go with the stick that turns you.
+    const ::vr::VRActionHandle_t move_stick = s.swap_sticks ? g_actions.look : g_actions.move;
+    const ::vr::VRActionHandle_t turn_stick = s.swap_sticks ? g_actions.move : g_actions.look;
+    const ::vr::VRActionHandle_t move_click = s.swap_sticks ? g_actions.recenter : g_actions.sprint;
+    const ::vr::VRActionHandle_t turn_click = s.swap_sticks ? g_actions.sprint : g_actions.recenter;
+
+    // In the world the right grip held makes the face buttons and the turning
     // stick's click Hytale's abilities and pick block (see GripChord).
     const bool chord_world = s.controller_input && g_world_frame && context.game_relative && !context.menu_open;
     const bool chord_grip = chord_world && boolean(g_actions.hotbar_next).down;
     if (boolean(g_actions.vr_menu).pressed && !chord_grip) g_menu_button = true;
-    if (boolean(g_actions.recenter).pressed && !chord_grip) g_recenter = true;
+    if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
+
+    // While SteamVR's keyboard is up, the controllers type and do nothing else.
+    {
+        bool buttons = false;
+        for (const auto action : {g_actions.primary, g_actions.secondary, g_actions.jump, g_actions.back,
+                                  g_actions.inventory, g_actions.vr_menu, move_click, g_actions.hotbar_next})
+            buttons = buttons || boolean(action).down;
+        float x, y;
+        stick(move_stick, x, y);
+        const TypingMode::Out typing =
+            g_typing.step(context.menu_open || boolean(g_actions.back).pressed || boolean(move_click).pressed,
+                          buttons, std::sqrt(x * x + y * y), dt);
+        if (typing.close) {
+            if (::vr::VROverlay()) ::vr::VROverlay()->HideKeyboard();
+            logf("Keyboard closed (from the controllers or the VR menu)");
+        }
+        if (typing.muted) {
+            drop_controller_state();
+            return;
+        }
+    }
 
     // Laser pointer: drives the mouse whenever Hytale shows a cursor or our menu is open.
     const bool pointer_mode = context.menu_open || !context.game_relative;
@@ -672,11 +950,16 @@ void controls(const FrameContext& context, float dt) {
     }
     if (!pointer_mode || !s.controller_input) sdl::stop_pointing();
     else if (!hovering) sdl::laser_off();
-    if (hovering && !g_was_hovering && g_actions.haptic[pointer_hand])
-        ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[pointer_hand], 0, 0.015f, 150.0f, 0.25f,
-                                                    ::vr::k_ulInvalidInputValueHandle);
+    if (hovering && !g_was_hovering) haptic(s, pointer_hand, 0.015f, 150.0f, 0.25f);
     g_was_hovering = hovering;
     g_pointer_was_active = pointer_mode;
+
+    if (s.controller_input && s.vr_keyboard && pointer_mode && !context.menu_open &&
+        boolean(move_click).pressed) {
+        open_keyboard(s, false);
+        drop_controller_state();
+        return;
+    }
 
     if (!s.controller_input) {
         input::release_all();
@@ -728,9 +1011,7 @@ void controls(const FrameContext& context, float dt) {
                 } else if (!send_swing(hand, speed, s.world_scale)) {
                     g_swing.click_frames = 3;  // long enough for Hytale to see the press
                 }
-                if (g_actions.haptic[hand])
-                    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.04f, 120.0f, 0.6f,
-                                                                ::vr::k_ulInvalidInputValueHandle);
+                haptic(s, hand, 0.04f, 120.0f, 0.6f);
             }
             if (g_swing.pending[hand]) {
                 g_swing.pending_t[hand] += dt;
@@ -772,9 +1053,7 @@ void controls(const FrameContext& context, float dt) {
         if ((fired_primary || fired_use) && settle > 0 && length(g_hand_velocity[attack_hand]) > 0.5f)
             g_throw = Throw{settle, normalize(g_hand_velocity[attack_hand])};
         if (fired_primary || fired_use) {
-            if (g_actions.haptic[attack_hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[attack_hand], 0, 0.05f, 110.0f, 0.8f,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            haptic(s, attack_hand, 0.05f, 110.0f, 0.8f);
         }
     } else {
         g_charge_primary = ChargeRelease{};
@@ -794,9 +1073,7 @@ void controls(const FrameContext& context, float dt) {
         const HandView& bow = g_view.hands[holder];
         const HandView& string = g_view.hands[string_hand];
         const auto buzz = [&](int hand, float seconds, float frequency, float amplitude) {
-            if (g_actions.haptic[hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, seconds, frequency, amplitude,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            haptic(s, hand, seconds, frequency, amplitude);
         };
         if (bow.valid && string.valid && grab.down) {
             const Vec3 grip = position_of(bow.pose * translation(kPalm));
@@ -813,9 +1090,17 @@ void controls(const FrameContext& context, float dt) {
             // Hytale draws while its attack is held, so it starts once you pull.
             if (g_bow.nocked && !g_bow.drawn && pull > 0.12f) g_bow.drawn = true;
             if (g_bow.drawn && (g_bow.buzz -= dt) <= 0) {
-                const float tension = std::clamp(pull / 0.6f, 0.0f, 1.0f);
+                const float tension = std::clamp(pull / kFullDraw, 0.0f, 1.0f);
                 buzz(string_hand, 0.01f, 90.0f + 80.0f * tension, 0.08f + 0.35f * tension);
                 g_bow.buzz = 0.06f;
+            }
+            // A click in both hands as each charge step is reached, the last the strongest.
+            if (g_bow.drawn && g_act.pressing) g_bow.held += dt;
+            constexpr int steps = static_cast<int>(std::size(kBowSteps));
+            if (g_bow.step < steps && g_bow.held >= kBowSteps[g_bow.step]) {
+                const float strength = static_cast<float>(++g_bow.step) / steps;
+                buzz(string_hand, 0.025f, 200.0f, 0.35f + 0.5f * strength);
+                buzz(holder, 0.02f, 160.0f, 0.2f + 0.4f * strength);
             }
         } else {
             if (g_bow.drawn) {
@@ -928,20 +1213,30 @@ void controls(const FrameContext& context, float dt) {
         if (g_taps.primary > 0) --g_taps.primary;
         if (g_taps.use > 0) --g_taps.use;
     }
+    g_item_charging = in_world && primary && through && g_held_kind != "bow";
+    g_item_eating = in_world && g_held_kind == "food" && (food.eat || (use && through));
     input::mouse_button(1, primary && through);
     input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
         const Pressed* triggers[2] = {&left_trigger, &right_trigger};
         for (int hand = 0; hand < 2; ++hand)
-            if (triggers[hand]->pressed && g_actions.haptic[hand])
-                ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.012f, 200.0f, 0.3f,
-                                                            ::vr::k_ulInvalidInputValueHandle);
+            if (triggers[hand]->pressed) haptic(s, hand, 0.012f, 200.0f, 0.3f);
     }
 
     const bool play = !context.menu_open;
     float mx, my;
-    stick(g_actions.move, mx, my);
+    stick(move_stick, mx, my);
+    {
+        // Teleporting, a push forward aims an arc instead of walking. Riding
+        // and gliding are always steered with the stick.
+        const bool can_teleport = s.move_mode == 1 && play && !pointer_mode && g_world_frame && g_world_aligned &&
+                                  g_hmd_valid && g_plugin_connected && !g_mounted && !g_gliding &&
+                                  moving_hand(s).valid;
+        const TeleportStick::Out go = g_teleport.step(can_teleport, mx, my, s.deadzone, GetTickCount64());
+        if (go.ask || go.jump) send_teleport(s, go.jump, go.id);
+        if (!go.walk) mx = my = 0;
+    }
     {
         // In the world the stick walks where you look (or your other hand
         // points), even while Hytale's camera is still turning to catch up:
@@ -969,14 +1264,20 @@ void controls(const FrameContext& context, float dt) {
     input::key(s.key_left, move.left);
     input::key(s.key_right, move.right);
     float lx, ly;
-    stick(g_actions.look, lx, ly);
+    stick(turn_stick, lx, ly);
     const Pressed jump_button = boolean(g_actions.jump), back_button = boolean(g_actions.back),
                   inventory_button = boolean(g_actions.inventory), menu_button = boolean(g_actions.vr_menu);
     GripChord::Out chord;
     if (play && chord_world && !pointer_mode) {
         const unsigned face = (jump_button.pressed ? 1u : 0u) | (back_button.pressed ? 2u : 0u) |
                               (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
-        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(g_actions.recenter).pressed, lx, dt);
+        chord = g_chord.step(boolean(g_actions.hotbar_next).down, face, boolean(turn_click).pressed, lx, dt,
+                             s.vr_keyboard && boolean(move_click).pressed);
+        if (chord.keyboard) {
+            open_keyboard(s, true);
+            drop_controller_state();
+            return;
+        }
     } else {
         g_chord = GripChord{};
     }
@@ -998,9 +1299,7 @@ void controls(const FrameContext& context, float dt) {
             if (reload_armed && down_for > 0.4f) {
                 reload_armed = false;
                 ability_frames[3] = 4;
-                if (g_actions.haptic[item_hand(s)])
-                    ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[item_hand(s)], 0, 0.15f, 60.0f, 0.7f,
-                                                                ::vr::k_ulInvalidInputValueHandle);
+                haptic(s, item_hand(s), 0.15f, 60.0f, 0.7f);
             }
         } else {
             down_for = 0;
@@ -1029,14 +1328,12 @@ void controls(const FrameContext& context, float dt) {
     }
     if (chord.ability >= 0 || chord.pick_block || chord.rotate_block) {
         const int hand = s.left_handed ? 0 : 1;
-        if (g_actions.haptic[hand])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[hand], 0, 0.02f, 160.0f, 0.4f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, hand, 0.02f, 160.0f, 0.4f);
     }
     input::key(s.key_jump, play && jump_button.down && !chord.modifier);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
     const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down;
-    const Pressed sprint_button = boolean(g_actions.sprint);
+    const Pressed sprint_button = boolean(move_click);
     if (s.toggle_sprint) {
         if (play && sprint_button.pressed) g_sprinting = !g_sprinting;
         if (!play || !g_stick_moving) g_sprinting = false;
@@ -1050,6 +1347,13 @@ void controls(const FrameContext& context, float dt) {
     }
     g_crouch_key = play && (boolean(g_actions.crouch).down || g_crouch.down) && !g_stand_to_eat;
     input::key(s.key_crouch, g_crouch_key);
+    // A light push walks slowly. Only the stick's own push: steps you take in
+    // your room need full speed to keep up with you.
+    if (s.key_walk > 0) {
+        const bool allowed = s.walk_softly && play && !pointer_mode && g_stick_moving && !sprint && !g_crouch_key &&
+                             !g_mounted && !g_gliding;
+        input::key_past_windows(s.key_walk, g_soft_walk.step(std::sqrt(mx * mx + my * my), s.deadzone, allowed));
+    }
     input::key(s.key_inventory, play && inventory_button.down && !chord.modifier);
     input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
@@ -1258,9 +1562,7 @@ void place_hotbar(const Settings& s) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
         g_touch.key = 30 + slot;  // SDL scancodes for 1-9
         g_touch.press_frames = 3;
-        if (g_actions.haptic[finger_hand])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[finger_hand], 0, 0.02f, 160.0f, 0.4f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
     g_touch.slot = slot;
 }
@@ -1291,8 +1593,6 @@ void place_hud(const Settings& s, bool force) {
 // and fired with the trigger, not drawn like a bow.
 bool aimed_kind() { return g_held_kind == "crossbow" || g_held_kind == "gun"; }
 
-// Hytale's first-person shaders scale clip-space z by this.
-constexpr float kFirstPersonDepth = 0.55f;
 
 // A yellow mark over a crossbow's stock where your other hand goes to reload
 // it; touching it presses Hytale's own reload. It shows while the crossbow is
@@ -1316,9 +1616,7 @@ void crossbow_reload_spot(const Settings& s, const stereo::EyeSetup& setup, int 
     g_reload_near = apart < 0.14f;
     if (touched) {
         g_reload_touched = true;
-        if (g_actions.haptic[off])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.1f, 80.0f, 0.6f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, off, 0.1f, 80.0f, 0.6f);
     }
     const bool lowered = normalize(transform_direction(g_view.hands[main].pose, {0, 0, -1})).y < -0.5f;
     g_view.reload_area = g_reload_near             ? 1.0f
@@ -1352,16 +1650,12 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     // Your other hand near the handle lights up; holding its trigger there
     // takes hold, and letting go of the trigger lets go of the item.
     const bool in_reach = std::fabs(along) > 0.04f && std::fabs(along) < reach && away < 0.12f && !g_reload_near;
-    if (in_reach && !g_two_hand_near && !g_two_hands && g_actions.haptic[off])
-        ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.015f, 160.0f, 0.25f,
-                                                    ::vr::k_ulInvalidInputValueHandle);
+    if (in_reach && !g_two_hand_near && !g_two_hands) haptic(s, off, 0.015f, 160.0f, 0.25f);
     g_two_hand_near = in_reach;
     if (!g_two_hands && in_reach && g_off_trigger.pressed) {
         g_two_hands = true;
         g_two_hand_sign = along > 0 ? 1.0f : -1.0f;
-        if (g_actions.haptic[off])
-            ::vr::VRInput()->TriggerHapticVibrationAction(g_actions.haptic[off], 0, 0.04f, 120.0f, 0.5f,
-                                                        ::vr::k_ulInvalidInputValueHandle);
+        haptic(s, off, 0.04f, 120.0f, 0.5f);
     }
     if (g_two_hands && !g_off_trigger.down) g_two_hands = false;
     g_view.hands[off].glow = g_two_hands ? 1.0f : in_reach ? 0.5f : 0.0f;
@@ -1395,8 +1689,257 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     setup.grip[main] = steered;
 }
 
+// --- Held items drawn from their own models ---
+
+// The item in each hand as it's drawn now.
+struct ItemInHand {
+    std::shared_ptr<const items::Loaded> loaded;  // null: Hytale draws it, or there's none
+    held::ItemState state;
+    std::vector<blocky::Vertex> mesh, next;
+    uint64_t serial = 0;
+    bool main = false;  // the hotbar's item, not the off hand's
+} g_items[2];
+uint64_t g_item_mesh_serial = 1;
+
+// Meters per unit of an item's model, and of the hand in those units.
+float item_unit(const Settings& s) { return 0.7f * s.item_size / 64.0f / std::max(s.world_scale, 0.1f); }
+float fist_unit(const Settings& s) { return g_view.arm_scale / item_unit(s); }
+
+// Where a hand holds things, in its palm's frame (meters).
+Vec3 hold_point(const Settings& s, int hand) {
+    const avatar::Model* character = s.character_arms ? avatar::ready() : nullptr;
+    if (!character || !character->arms[hand].has_attachment) return {};
+    const float* at = character->arms[hand].attachment;
+    return Vec3{at[12], at[13], at[14]} * g_view.arm_scale;
+}
+
+// The hand's item axes with the item straight up out of it, in the palm's frame.
+Mat4 upright_hold(const Settings& s, int hand) { return translation(hold_point(s, hand)) * rotation_y(3.14159265f); }
+
+// An item's axes in the frames the grips use (see EyeSetup::grip): +z up out
+// of the fist, or for something pointed, +z ahead with its top at -y.
+Mat4 item_to_grip(const held::HeldItem& item) {
+    Mat4 m;
+    for (int i = 0; i < 3; ++i) m.at(i, i) = 0;
+    if (item.aimed) {
+        m.at(0, 0) = -1, m.at(1, 1) = -1, m.at(2, 2) = 1;
+    } else {
+        m.at(1, 0) = 1, m.at(2, 1) = 1, m.at(0, 2) = 1;
+    }
+    return m;
+}
+
+// Finds which hands hold an item we can draw, and puts their grips where its
+// own model says. Hytale's drawing of them is hidden; it stays for the rest.
+void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
+    const float unit = fist_unit(s), degrees = 3.14159265f / 180.0f;
+    std::shared_ptr<const items::Loaded> now[2];
+    if (s.real_items && setup.hytale_hand) {
+        const int off = 1 - main;
+        now[main] = items::held(0, unit);
+        const bool both = stereo::offhand_item(), nothing = items::state(0) == items::Ready::Nothing;
+        // Two daggers are one item in both hands; a shield or torch is its own.
+        if (items::state(1) == items::Ready::Nothing)
+            now[off] = both ? now[main] : nullptr;
+        else if (both || nothing)
+            now[off] = items::held(1, unit);
+    }
+    for (int hand = 0; hand < 2; ++hand) {
+        ItemInHand& in = g_items[hand];
+        if (!setup.grip_valid[hand]) now[hand] = nullptr;
+        if (in.loaded != now[hand]) in.state = {}, in.loaded = now[hand];
+        in.main = hand == main || (in.loaded && in.loaded == now[main]);
+        setup.own_item[hand] = in.loaded != nullptr;
+        if (!in.loaded) continue;
+        const held::HeldItem& item = in.loaded->item;
+        // Out of a closed fist things lean ahead a little; what's pointed or
+        // rests on the hand goes straight.
+        const float lean = (item.aimed || item.rests ? 0.0f : 30.0f) + s.grip_tilt;
+        const Mat4 axes = setup.palm[hand] * translation(hold_point(s, hand)) * rotation_x(-lean * degrees) *
+                          rotation_y(s.grip_turn * degrees + 3.14159265f);
+        setup.grip[hand] = axes * inverse_rigid(item_to_grip(item));
+    }
+    if (const auto& held = g_items[main].loaded) {
+        const float k = item_unit(s) * std::max(s.world_scale, 0.1f);
+        setup.own_reach = held->item.reach * k;
+        setup.own_tail = held->item.tail * k;
+        setup.own_model = item_fix_key(held->item.info.id);
+    }
+}
+
+// How the item is right now: charging, being eaten, a crossbow's string back.
+void step_item(ItemInHand& in, float dt) {
+    held::ItemState& state = in.state;
+    state.time += dt;
+    if (!in.main) return;
+    if (g_item_charging) {
+        state.charging = std::fmax(state.charging, 0.0f) + dt;
+        state.released = -1;
+    } else if (state.charging >= 0) {
+        state.charging = -1;
+        state.released = 0;
+    } else if (state.released >= 0) {
+        state.released += dt;
+    }
+    state.eating = g_item_eating ? std::fmax(state.eating, 0.0f) + dt : -1;
+    const float cocked = g_unloaded ? 0.0f : 1.0f;
+    state.cocked += (cocked - state.cocked) * std::fmin(1.0f, 12.0f * dt);
+}
+
+// Puts an item's mesh in the view, placed by its item axes (standing space).
+void show_item(const Settings& s, int hand, const Mat4& axes) {
+    ItemInHand& in = g_items[hand];
+    const held::HeldItem& item = in.loaded->item;
+    held::pose_item(item, in.state, in.next);
+    // Most items never move: only what changed goes to the graphics card.
+    if (!in.serial || in.next.size() != in.mesh.size() ||
+        std::memcmp(in.next.data(), in.mesh.data(), in.next.size() * sizeof(blocky::Vertex)) != 0) {
+        in.mesh.swap(in.next);
+        in.serial = g_item_mesh_serial++;
+    }
+    const float unit = item_unit(s);
+    ItemView& view = g_view.items[hand];
+    view.shown = true;
+    view.model = axes * scale({unit, unit, unit});
+    view.mesh = &in.mesh;
+    view.mesh_serial = in.serial;
+    view.rgba = item.rgba.data();
+    view.width = item.width, view.height = item.height;
+    view.texture_serial = in.loaded->serial;
+}
+
+// Turns a hand's fist (and grows it) to close around something whose item
+// axes are these, standing space.
+void close_fist(const Settings& s, int hand, const Mat4& palm, const Mat4& axes, float size) {
+    HandView& view = g_view.hands[hand];
+    view.placed = true;
+    view.palm = palm;
+    view.fist = inverse_rigid(palm) * axes * scale({size, size, size}) * inverse_rigid(upright_hold(s, hand));
+}
+
+// How far down the item goes a way ahead of the grip, near its middle (item units).
+float underside(const std::vector<blocky::Vertex>& mesh, float ahead, float around) {
+    float low = 0;
+    for (size_t i = 0; i + 2 < mesh.size(); i += 3) {
+        const blocky::Vertex *a = &mesh[i], *b = a + 1, *c = a + 2;
+        if (std::max({a->z, b->z, c->z}) < ahead - around || std::min({a->z, b->z, c->z}) > ahead + around ||
+            std::max({a->x, b->x, c->x}) < -around || std::min({a->x, b->x, c->x}) > around)
+            continue;
+        low = std::min({low, a->y, b->y, c->y});
+    }
+    return low;
+}
+
+// Draws the items in your hands, once the grips are final, with the fingers
+// around them.
+void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
+    const float unit = item_unit(s);
+    for (int hand = 0; hand < 2; ++hand) {
+        ItemInHand& in = g_items[hand];
+        if (!in.loaded) continue;
+        const held::HeldItem& item = in.loaded->item;
+        step_item(in, g_frame_dt);
+        Mat4 axes = g_hmd * setup.grip[hand] * item_to_grip(item);
+        const Mat4 palm = g_view.hands[hand].pose * translation(kPalm);
+        Mat4 mesh = axes;
+        if (item.bow && hand == main) {
+            const HandView& string = g_view.hands[1 - hand];
+            const Vec3 grip = position_of(axes);
+            in.state.nocked = g_bow.nocked && string.valid;
+            if (in.state.nocked) {
+                // The arrow points from your fingers past the bow hand. A
+                // string barely pulled doesn't turn the bow much yet.
+                const Vec3 fingers = transform_point(string.pose * translation(kPalm), hold_point(s, 1 - hand));
+                const Vec3 pull = grip - fingers;
+                const float turned = std::clamp((length(pull) - 0.05f) / 0.12f, 0.0f, 1.0f);
+                if (turned > 0) {
+                    const Vec3 z = normalize(transform_direction(axes, {0, 0, 1}) * (1 - turned) + normalize(pull) * turned);
+                    Vec3 y = transform_direction(axes, {0, 1, 0});
+                    y = y - z * dot(y, z);
+                    if (length(y) > 0.05f) {
+                        y = normalize(y);
+                        const Vec3 x = cross(y, z);
+                        const Vec3 columns[3] = {x, y, z};
+                        for (int c = 0; c < 3; ++c)
+                            axes.at(0, c) = columns[c].x, axes.at(1, c) = columns[c].y, axes.at(2, c) = columns[c].z;
+                    }
+                }
+                setup.grip[hand] = inverse_rigid(g_hmd) * axes * inverse_rigid(item_to_grip(item));
+            }
+            mesh = axes * translation({0, s.bow_grip * s.item_size, 0});
+            if (in.state.nocked) {
+                const Vec3 fingers = transform_point(string.pose * translation(kPalm), hold_point(s, 1 - hand));
+                in.state.nock = transform_point(inverse_rigid(mesh), fingers) * (1 / unit);
+                in.state.draw = std::clamp(length(grip - fingers) / kFullDraw, 0.0f, 1.0f);
+            }
+        }
+        // Turned around from the menu.
+        const int fix = item_fix(s.item_fixes, item_fix_key(item.info.id));
+        if (fix & 1) mesh = mesh * (item.aimed ? rotation_z(3.14159265f) : rotation_y(3.14159265f));
+        if (fix & 2) mesh = mesh * rotation_x(3.14159265f);
+        show_item(s, hand, mesh);
+        close_fist(s, hand, palm, axes, item.fist);
+    }
+    // Your other hand on a two-handed item slides onto it.
+    const int off = 1 - main;
+    if (!g_two_hands || !g_items[main].loaded || g_items[off].loaded || !g_view.hands[off].valid) return;
+    const ItemInHand& in = g_items[main];
+    const held::HeldItem& item = in.loaded->item;
+    const Mat4 axes = g_hmd * setup.grip[main] * item_to_grip(item);
+    Mat4 palm = g_view.hands[off].pose * translation(kPalm);
+    const Vec3 point = transform_point(palm, hold_point(s, off));
+    const Vec3 at = transform_point(inverse_rigid(axes), point) * (1 / unit);
+    Mat4 around;
+    if (item.aimed) {
+        // Under a crossbow's stock or a barrel.
+        const float below = underside(in.mesh, at.z, 6.0f) - held::kFistHalf.y * fist_unit(s);
+        around = axes * translation(Vec3{0, below, at.z} * unit);
+    } else {
+        around = held::fist_on_bar(transform_point(axes, Vec3{0, at.y, 0} * unit), transform_direction(axes, {0, 1, 0}),
+                                   transform_direction(palm, {0, 0, -1}));
+    }
+    palm = translation(position_of(around) - point) * palm;
+    close_fist(s, off, palm, around, item.fist);
+}
+
+// An open glider overhead, a bar in each hand. False when there's none to
+// draw, and Hytale's own drawing shows it.
+bool draw_glider(const Settings& s) {
+    if (!s.real_items || !g_gliding || !g_hmd_valid || !g_view.hands[0].valid || !g_view.hands[1].valid) return false;
+    for (int slot = 0; slot < 2; ++slot) {
+        const auto loaded = items::held(slot, fist_unit(s));
+        if (!loaded || !loaded->item.glider) continue;
+        Vec3 bars[2], ahead;
+        if (!held::glider_bars(loaded->item, bars[0], bars[1], &ahead)) continue;
+        Mat4 palms[2];
+        Vec3 points[2];
+        for (int hand = 0; hand < 2; ++hand) {
+            palms[hand] = g_view.hands[hand].pose * translation(kPalm);
+            points[hand] = transform_point(palms[hand], hold_point(s, hand));
+        }
+        if (length(points[1] - points[0]) < 0.05f) return false;
+        const float unit = item_unit(s);
+        const Mat4 placed = held::glider_pose(points[0], points[1], {0, 1, 0}, bars[0], bars[1], unit);
+        ItemInHand& in = g_items[0];
+        if (in.loaded != loaded) in.state = {}, in.loaded = loaded;
+        g_items[1].loaded = nullptr;
+        in.main = false;
+        step_item(in, g_frame_dt);
+        show_item(s, 0, placed * scale(Vec3{1, 1, 1} * (1 / unit)));
+        // Each hand goes to its bar, arm and all.
+        for (int hand = 0; hand < 2; ++hand) {
+            const Mat4 around = held::fist_on_bar(transform_point(placed, bars[hand]), transform_direction(placed, ahead),
+                                                  transform_direction(palms[hand], {0, 0, -1}));
+            close_fist(s, hand, around * inverse_rigid(upright_hold(s, hand)), around, 1);
+        }
+        return true;
+    }
+    return false;
+}
+
 // After the poses for the next frame arrive: where each eye goes in Hytale.
 void prepare_world(const Settings& s, bool showed_world) {
+    for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
     // 3D only once you're playing in a world: Hytale's main menu draws a 3D
     // scene too, from a fixed camera, and that belongs on the big screen.
     const bool was_latched = g_world_latched;
@@ -1473,6 +2016,13 @@ void prepare_world(const Settings& s, bool showed_world) {
             g_act.ready = std::fabs(MouseFollower::wrap(target_yaw - yaw_of(engine_forward))) < 0.02f &&
                           std::fabs(pitch_of(aim) - pitch_of(engine_forward)) < 0.02f;
         int dx = 0, dy = 0;
+        if (jump_settling()) {
+            // The jump sets the camera to where it looked a moment ago; that
+            // isn't the mouse's doing, so don't learn from it.
+            g_follower.have_last = false;
+            g_follower.moved_yaw = g_follower.moved_pitch = 0;
+            g_follower.counts_x = g_follower.counts_y = g_follower.window = 0;
+        }
         g_follower.pull = g_act.aiming && !g_act.pressing ? 0.6f : 0.3f;  // snappier while a click waits on it
         g_follower.step(yaw_of(engine_forward), pitch_of(engine_forward), target_yaw, pitch_of(aim), dx, dy);
         sdl::inject_mouse_motion(dx, dy);
@@ -1480,12 +2030,29 @@ void prepare_world(const Settings& s, bool showed_world) {
         g_follower.have_last = false;
     }
 
+    // For the comfort vignette: how fast Hytale moves you when the stick doesn't.
+    if (have_engine && showed_world && !jump_settling()) {
+        static Vec3 last_position;
+        static uint64_t last_tick = 0;
+        const uint64_t tick = GetTickCount64();
+        const Vec3 moved = engine_position - last_position;
+        const bool steps = g_room_keys.forward || g_room_keys.back || g_room_keys.left || g_room_keys.right;
+        g_carried = last_tick && tick - last_tick < 300
+                        ? g_carried_motion.step(moved.x, moved.y, moved.z, g_frame_dt, g_stick_moving || steps)
+                        : 0.0f;
+        last_position = engine_position;
+        last_tick = tick;
+    } else {
+        g_carried = 0;
+    }
+
     // Room-scale: the view stays fixed in the world while you stand or walk
     // in your room, and the character steps after your head. Stick movement,
     // falling and the like carry the view along with the character.
     const bool walk = s.room_walk && !s.seated && s.controller_input && have_engine && showed_world && g_context.game_relative &&
                       !g_context.menu_open;
-    const bool lock = walk && !g_stick_moving;
+    // So does a jump, however many frames Hytale takes over it.
+    const bool lock = walk && !g_stick_moving && !jump_settling();
     if (lock && !g_room_locked) g_room_anchor = engine_position + g_body_offset;
     if (!lock && g_room_locked) g_body_offset = g_room_anchor - engine_position;
     g_room_locked = lock;
@@ -1561,11 +2128,12 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.anchor = g_room_locked ? g_room_anchor : g_body_offset;
     setup.world_locked = g_room_locked;
     setup.no_occlusion = s.no_occlusion;
-    setup.steady = s.steady_view;
+    setup.batch_draws = s.batch_draws;
+    setup.steady = s.steady_view && !jump_settling();  // or it would trail behind a jump
     setup.lift = g_crouch.lift;
     // An open glider is held above your head by both arms, as Hytale draws
     // it in first person, not in one controller's hand.
-    setup.show_arms = (s.show_arms || g_gliding) && g_scope < 0.5f;
+    setup.show_arms = (s.show_arms || g_gliding) && g_scope < 0.5f && !draw_glider(s);
     // Hytale's hand and item go on the attack hand: from the controller's tip
     // back to the palm, tipped forward by item_tilt.
     const int grip_hand = item_hand(s);
@@ -1634,8 +2202,10 @@ void prepare_world(const Settings& s, bool showed_world) {
         }
     }
     stereo::set_item_fixes(s.item_fixes);
+    if (!g_gliding) take_items(s, setup, grip_hand);
     crossbow_reload_spot(s, setup, grip_hand);
     two_hand_grip(s, setup, grip_hand);
+    if (!g_gliding) draw_items(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {
         g_grip_pose_valid[hand] = s.hytale_hand && setup.grip_valid[hand] && g_hmd_valid;
@@ -1786,9 +2356,10 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.eye = position_of(g_hmd);
         place_hotbar(settings);
         // Comfort: the edges darken while the stick moves or turns you.
-        const float target = settings.vignette * g_motion;
+        const float target = settings.vignette * std::fmax(g_motion, settings.vignette_carried ? g_carried : 0.0f);
         g_vignette += (target - g_vignette) * std::fmin(1.0f, (target > g_vignette ? 6.0f : 3.0f) * g_frame_dt);
         g_view.vignette = g_vignette * 0.85f;
+        g_view.blackout = g_wall_fade.step(g_frame_dt, GetTickCount64());
         g_view.scope = g_scope;
         // The hands follow how bright the world is, so they don't glow at night.
         const float brightness = g_scene.measure_brightness(world.eye_fbo[0], world.width, world.height);
@@ -1807,8 +2378,9 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.target_hand = holder;
         if (g_view.target)
             g_view.target_point = origin + direction * (g_aim_distance / std::max(settings.world_scale, 0.1f));
+        show_arc(settings);
         for (int eye = 0; eye < 2; ++eye) {
-            // Your hands in Hytale's own depth for the held item, so they and the item cover each other.
+            // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.
             Scene::HandDepth depth;
             const bool share = settings.hands_share_depth && world.item_depth && g_hmd_valid;
             if (share) {
@@ -1818,9 +2390,6 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
                 depth.height = world.item_height;
                 depth.depth_func = world.item_depth_func;
                 depth.view_projection = world.item_projection[eye] * scale({ws, ws, ws}) * inverse_rigid(g_hmd);
-                // Hytale's first-person shader squashes depth (gl_Position.z *= 0.55) so held items
-                // never dip into walls; the hands get the same squash or the item shows through them.
-                for (int c = 0; c < 4; ++c) depth.view_projection.at(2, c) *= kFirstPersonDepth;
             }
             g_scene.render_overlay(world.eye_fbo[eye], world.width, world.height, eye_projection_near(eye), eye_view(eye),
                                    g_view, world.hud_texture, share ? &depth : nullptr);
@@ -1833,9 +2402,11 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             set_status("Hytale is on the big screen. Point at it to use the mouse.");
         }
         g_world_frame = false;
+        g_wall_fade = {};
         g_view.light = 1;
-        g_view.target = false;
+        g_view.target = g_view.arc = false;
         g_view.grip_area = g_view.reload_area = 0;
+        for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {
             g_cinema_screen = place_screen(g_anchor_head, g_anchor_forward, settings.screen_distance, settings.screen_width,
@@ -1877,6 +2448,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     g_view.screen = g_world_frame ? g_hud_panel : g_cinema_screen;
     controls(g_context, dt);
     prepare_world(settings, world.stereo);
+    send_head(settings);
 }
 
 }  // namespace hvr::session
