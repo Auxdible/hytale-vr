@@ -12,6 +12,7 @@
 
 #include <string>
 
+#include "../core/draw_batch.h"
 #include "../core/vrmath.h"
 #include "gl_api.h"
 
@@ -25,6 +26,7 @@ struct EyeSetup {
     Mat4 head;                   // headset pose in Hytale's axes, relative to where the camera sits
     float world_scale = 1;       // world units per meter
     bool no_occlusion = false;   // skip Hytale's occluder pass, so terrain behind other terrain is drawn too
+    bool batch_draws = true;     // draw runs of things for one eye, then the other (see start_run)
     // Where the head's neutral spot sits, horizontally, in world units. When
     // world_locked it's a fixed world position (x, z), so the view stays put
     // while the character catches up; otherwise it's an offset from the camera.
@@ -41,6 +43,12 @@ struct EyeSetup {
     enum class Held { Other, Bow, Food, Block, Aimed, Crossbow, Shield } held = Held::Other;  // what the plugin says is held
     bool offhand_shield = false;  // and whether the item in the other hand is a shield
     float item_size = 1;
+    // Items we draw from their own models, by hand: Hytale's drawing of them
+    // is hidden, and its particles go to the grip. For the item hand's, how far
+    // it goes past the grip and behind it (world units), and its item_fixes key.
+    bool own_item[2] = {};
+    float own_reach = 0, own_tail = 0;
+    int own_model = 0;
     // Your character's hands: each palm from the head (meters), how many
     // meters a model unit is, and where the hand and its item point sit in the
     // palm's frame (model units). Held items go where Hytale's hand holds them.
@@ -70,9 +78,10 @@ struct FrameResult {
     GLuint hud_texture = 0;
     GLuint hud_fbo = 0;
     int width = 0, height = 0;
-    // Where Hytale drew the held item this frame, per eye, so your hands can
-    // be drawn in the same depth: its framebuffer and size, the depth test it
-    // used, and the projection (from the head, world units) it was drawn with.
+    // The depth Hytale drew the world (and the held item) into this frame, per
+    // eye, so your hands can be drawn in it and hide behind blocks: its
+    // framebuffer and size, the depth test to use, and the projection (from the
+    // head, world units) whose depths match it.
     bool item_depth = false;
     GLuint item_fbo[2] = {};
     int item_width = 0, item_height = 0;
@@ -168,8 +177,30 @@ bool move_first_person(GLsizei count, const DrawElements& elements);
 void restore_first_person();
 // True for draws that should not run at all in VR (Hytale's occluders).
 bool skip_draw(GLenum mode);
+// After a draw that ran once: undoes what draw_begin changed for Hytale's culling pass.
+void restore_culling();
 void draw_second();
 void draw_finish();
+
+// Runs of draws (core/draw_batch.h). Instead of drawing for the second eye right
+// away, start_run (after draw_begin and the first draw) puts it off, and
+// run_draw adds the draws that follow; both return false when the draw can't
+// wait. end_run then draws them all for the second eye. It has to come before
+// Hytale changes or asks for anything but the few things followed below; every
+// GL function it gets from us does that first (see guard in gl_hooks.h).
+extern volatile int32_t run_open;
+void close_run();
+inline void end_run() {
+    if (run_open) close_run();
+}
+bool start_run(GLenum mode, const BatchedDraw& draw);
+bool run_draw(GLenum mode, const BatchedDraw& draw);
+// Call before the real function.
+void before_uniform(GLint location, GLsizei count, UniformKind kind, const void* value);
+void before_bind_vertex_array(GLuint array);
+void before_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size);
+// A uniform may have been set in a way before_uniform didn't see, in the program in use or in any.
+void forget_uniforms(bool any_program);
 
 // Clears and blits on stereo targets are repeated on their twins.
 void after_clear(GLbitfield mask);

@@ -16,7 +16,8 @@ struct Vertex {
 // origin, the arm running back along +Z, the back of the hand up (+Y) when the
 // thumb points forward.
 struct Arm {
-    std::vector<Vertex> vertices;  // clothes first, then skin
+    std::vector<Vertex> vertices;  // the forearm, then the hand; in each, clothes first, then skin
+    size_t hand_first = 0;         // where the hand's start
     // Where the hand and its item point sit in the arm's frame: column-major
     // matrices from each part's own axes (model units) into the arm's.
     bool has_hand = false, has_attachment = false;

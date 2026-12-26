@@ -1,0 +1,117 @@
+// An item drawn from its own model in a VR hand: how it sits in the fist, and
+// how its parts move (a bow's string following your hand, a crossbow's string
+// cocked, food bitten, a gun's hammer). Platform-free.
+//
+// Everything here is in the hand's item axes, in item units: the middle of the
+// fist at the origin, +Y out of the fist on the thumb side (where a blade
+// goes), +Z ahead along the forearm (where a crossbow points), +X to your left.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "blocky_model.h"
+
+namespace hvr::held {
+
+// What a mod's author can set for VR in a file beside the model
+// (Sword.hytalevr.json beside Sword.blockymodel). See README.
+struct VrHints {
+    bool has_grip = false;
+    Vec3 position;     // the middle of the fist, in the model's own units
+    Vec3 rotation;     // degrees about x, y, z, applied in that order
+    int rest = -1;     // 1 sits on the hand, 0 goes through the fist, -1 decided from its shape
+    float scale = 1;
+};
+
+struct AnimationRef {
+    std::string first_person, third_person;
+    float speed = 1;
+    bool loop = false;
+};
+
+// The plugin's ITEM line.
+struct ItemInfo {
+    std::string id, kind, model, texture, animation, set;
+    float scale = 1;
+    std::string cube[6];  // front, back, left, right, top, bottom; empty for none
+    bool has_cube = false, has_tint = false;
+    float tint[3] = {1, 1, 1};
+    std::map<std::string, AnimationRef> animations;
+    std::map<std::string, std::string> hashes;  // sha256 of each file, by path
+    VrHints vr;
+
+    bool parse(const std::string& text);
+    bool drawable() const { return !model.empty() || has_cube; }
+};
+
+// A playable animation of the item's own parts.
+struct Clip {
+    blocky::Animation animation;
+    float speed = 1;
+    bool loop = false;
+    explicit operator bool() const { return !animation.tracks.empty(); }
+    float seconds() const { return animation.duration / blocky::kFramesPerSecond / (speed > 0.01f ? speed : 1.0f); }
+};
+
+// Hytale's closed hand, half its size and its middle, in its own units.
+constexpr Vec3 kFistHalf{5, 7, 6}, kFistMiddle{0, 0, -1};
+
+struct HeldItem {
+    ItemInfo info;
+    blocky::Model model;  // no parts for a plain block
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgba;  // top row first
+    Clip always, idle, charging, shoot, eat, cocked;
+
+    // Set by settle():
+    Mat4 hold;               // the model's axes to the hand's
+    bool rests = false;      // sits on or against the hand instead of going through it
+    bool aimed = false;      // pointed ahead (a crossbow or gun)
+    bool bow = false;        // has a string to draw
+    bool glider = false;     // has a bar for each hand
+    bool left_grip = false;  // modeled for the left hand
+    float reach = 0, tail = 0;  // from the fist to its far end, and to the end behind it
+    float fist_top = 7;      // how far the closed hand goes up
+    float fist = 1;          // how much bigger the hand must be to close around the handle
+    blocky::Bounds bounds;
+
+    // Works out how it's held. fist_unit is the size of a unit of the hand in item units.
+    void settle(float fist_unit);
+};
+
+// Which animations of the item's set are for which clip, best first. Only one
+// that moves the item's own parts is any use.
+std::vector<std::string> clip_names(const ItemInfo& info, const char* clip);
+
+struct ItemState {
+    float time = 0;           // seconds, for what always moves
+    float charging = -1;      // seconds the attack has been held, negative when it isn't
+    float released = -1;      // seconds since it was let go
+    float eating = -1;        // seconds into eating
+    float cocked = 0;         // 0..1: how far a crossbow's string is back
+    bool nocked = false;      // your other hand has the bow's string
+    float draw = 0;           // 0..1: how far the bow bends
+    Vec3 nock;                // where your string hand is, in the hand's item axes
+};
+
+// The item's triangles as it is now, in the hand's item axes.
+void pose_item(const HeldItem& item, const ItemState& state, std::vector<blocky::Vertex>& out);
+
+// Where a glider's bars are, from the item's hold: false without them.
+// ahead is the way they run.
+bool glider_bars(const HeldItem& item, Vec3& left, Vec3& right, Vec3* ahead = nullptr);
+// Puts a glider's bars in your hands: its place from where your hands are,
+// turned with them, level as they hold it. unit is meters per item unit.
+Mat4 glider_pose(Vec3 left_hand, Vec3 right_hand, Vec3 up, Vec3 left_bar, Vec3 right_bar, float unit);
+
+// A hand's item axes closed around a bar that runs along a direction, the
+// forearm coming from as near behind ahead as it can.
+Mat4 fist_on_bar(Vec3 bar, Vec3 along, Vec3 ahead);
+
+// The parts that go through the side of a fist closed on the item, for checking.
+int parts_through_hand(const HeldItem& item, float fist_unit);
+
+}  // namespace hvr::held

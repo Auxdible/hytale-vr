@@ -20,10 +20,14 @@
 #include "../core/item_shape.h"
 #include "../core/stereo_math.h"
 #include "census.h"
+#include "gl_hooks.h"
 #include "log.h"
 #include "vr_scene.h"
 
 namespace hvr::stereo {
+
+volatile int32_t run_open = 0;
+
 namespace {
 
 // Hytale's SceneData block (uboSceneDataBlock), in floats.
@@ -203,6 +207,7 @@ struct ProgramInfo {
     GLint scene_binding = -1;
     GLint scene_size = 0;
     bool images = false;  // reads or writes textures as images
+    GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
     std::vector<UniformPatch> patches;
 };
 std::unordered_map<GLuint, ProgramInfo> g_programs;
@@ -244,7 +249,7 @@ struct Mono {
 };
 
 struct Eye {
-    Mat4 projection, view, fp_projection, view_projection, reproject, mvp_fix, view_fix;
+    Mat4 projection, view, fp_projection, hand_projection, view_projection, reproject, mvp_fix, view_fix;
     Vec3 camera;
 };
 
@@ -329,7 +334,7 @@ struct Pending {
 
 struct Stats {
     int frames = 0, wanted = 0, stale_setup = 0, failed = 0, no_targets = 0, composited = 0, stereo = 0, no_draws = 0;
-    long long draw_ticks = 0, draws = 0, doubled = 0;
+    long long draw_ticks = 0, draws = 0, doubled = 0, runs = 0, in_runs = 0;
     float smoothed_max = 0;  // the most the steady view sat off Hytale's camera
 } g_stats;
 
@@ -681,6 +686,7 @@ ProgramInfo& program_info(GLuint program) {
     {
         std::lock_guard lock(g_relink_mutex);
         info.first_person = g_fp_programs.count(program) > 0;
+        info.cull = glr.glGetUniformLocation(program, "hvrCull");
         if (info.first_person) info.model_matrix = glr.glGetUniformLocation(program, "uModelMatrix");
     }
     GLint uniforms = 0;
@@ -821,6 +827,9 @@ Vec3 steady_offset(const Vec3& camera) {
     return offset;
 }
 
+// gl_Position.z *= 0.55 in Hytale's first-person shaders.
+constexpr float kFirstPersonDepth = 0.55f;
+
 void compute_eyes(const Mono& mono) {
     const float s = g_setup.world_scale;
     const Vec3 steady = steady_offset(mono.camera);
@@ -835,15 +844,20 @@ void compute_eyes(const Mono& mono) {
         Eye& eye = g_eye[e];
         eye.view = inverse_rigid(to_camera(g_setup.head * g_setup.eye_to_head[e], body));
         eye.projection = eye_projection(g_setup.headset_projection[e], mono.projection);
-        const Mat4 fp_projection = eye_projection(g_setup.headset_projection[e], mono.fp_projection);
+        Mat4 eye_from_head = inverse_rigid(g_setup.eye_to_head[e]);
+        for (int r = 0; r < 3; ++r) eye_from_head.at(r, 3) *= s;
+        eye.hand_projection = eye.projection * eye_from_head;
         if (!g_setup.show_arms && !g_setup.hytale_hand) {
             // Everything drawn with this matrix lands at w = 0, which the GPU clips away.
             eye.fp_projection = Mat4{};
             for (int r = 0; r < 4; ++r) eye.fp_projection.at(r, r) = 0;
+        } else if (g_setup.hytale_hand) {
+            // Hytale squashes first-person depth so items never dip into walls. In
+            // your hand an item is really there, so it goes behind what's in front of it.
+            eye.fp_projection = eye.hand_projection;
+            for (int c = 0; c < 4; ++c) eye.fp_projection.at(2, c) /= kFirstPersonDepth;
         } else {
-            Mat4 eye_from_head = inverse_rigid(g_setup.eye_to_head[e]);
-            for (int r = 0; r < 3; ++r) eye_from_head.at(r, 3) *= s;
-            eye.fp_projection = fp_projection * eye_from_head;
+            eye.fp_projection = eye_projection(g_setup.headset_projection[e], mono.fp_projection) * eye_from_head;
         }
         eye.view_projection = eye.projection * eye.view;
         eye.camera = mono.camera;
@@ -1180,8 +1194,9 @@ bool samples_stereo_texture() {
 // don't have to ask the driver (each question makes it wait for the GPU).
 // The first answers are checked against the driver; any mismatch goes back
 // to asking.
+constexpr GLenum kDepthClamp = 0x864F;
 struct Caps {
-    bool blend = false, scissor = false, discard = false;
+    bool blend = false, scissor = false, discard = false, depth_clamp = false;
     GLenum blend_func[4] = {gl::ONE, 0 /* ZERO */, gl::ONE, 0};
 } g_caps;
 int g_cap_checks = 400;
@@ -1192,8 +1207,16 @@ bool* tracked_cap(GLenum cap) {
         case gl::BLEND: return &g_caps.blend;
         case gl::SCISSOR_TEST: return &g_caps.scissor;
         case 0x8C89 /* RASTERIZER_DISCARD */: return &g_caps.discard;
+        case kDepthClamp: return &g_caps.depth_clamp;
         default: return nullptr;
     }
+}
+
+bool g_depth_clamp = false;  // we turned it on
+void release_depth_clamp() {
+    if (!g_depth_clamp) return;
+    g_depth_clamp = false;
+    if (!g_caps.depth_clamp) glr.glDisable(kDepthClamp);
 }
 
 bool cap_enabled(GLenum cap) {
@@ -1285,6 +1308,50 @@ void copy_left_eye() {
     if (scissor) glr.glEnable(gl::SCISSOR_TEST);
 }
 
+// --- Runs of draws ---
+
+DrawBatch g_batch;
+Pending g_run;  // what the run's draws share
+GLenum g_run_mode = 0;
+bool g_follow_uniforms = false;             // writing down what Hytale sets, for runs
+std::atomic<bool> g_forget_uniforms{false};  // another thread may have set some
+
+void follow_uniforms(bool on) {
+    if (on == g_follow_uniforms) return;
+    g_follow_uniforms = on;
+    g_batch.forget_uniforms();
+}
+
+// Makes the calls a run wrote down.
+struct RunCalls {
+    bool ranges = false;
+    void vertex_array(GLuint name) { glr.glBindVertexArray(name); }
+    void range(int index, const UniformRange& r) {
+        ranges = true;
+        if (r.size < 0)
+            glr.glBindBufferBase(gl::UNIFORM_BUFFER, static_cast<GLuint>(index), r.buffer);
+        else
+            glr.glBindBufferRange(gl::UNIFORM_BUFFER, static_cast<GLuint>(index), r.buffer,
+                                  static_cast<GLintptr>(r.offset), static_cast<GLsizeiptr>(r.size));
+    }
+    void uniform(GLint location, UniformKind kind, const uint32_t* value) {
+        const auto* f = reinterpret_cast<const GLfloat*>(value);
+        const auto* i = reinterpret_cast<const GLint*>(value);
+        switch (kind) {
+            case UniformKind::Matrix4: glr.glUniformMatrix4fv(location, 1, gl::FALSE_, f); break;
+            case UniformKind::F1: glr.glUniform1f(location, f[0]); break;
+            case UniformKind::F2: glr.glUniform2f(location, f[0], f[1]); break;
+            case UniformKind::F3: glr.glUniform3fv(location, 1, f); break;
+            case UniformKind::F4: glr.glUniform4f(location, f[0], f[1], f[2], f[3]); break;
+            case UniformKind::I1: glr.glUniform1i(location, i[0]); break;
+            case UniformKind::I2: glr.glUniform2i(location, i[0], i[1]); break;
+            case UniformKind::I3: glr.glUniform3i(location, i[0], i[1], i[2]); break;
+            case UniformKind::I4: glr.glUniform4i(location, i[0], i[1], i[2], i[3]); break;
+            default: break;
+        }
+    }
+};
+
 }  // namespace
 
 // --- Session side ---
@@ -1294,11 +1361,15 @@ void set_eyes(const EyeSetup& setup) {
     g_setup = setup;
     g_setup_frame = g_frame;
     g_wanted = true;
+    follow_uniforms(setup.batch_draws && guards_ready());
     // Fresh poses for loose uniforms even before this frame's camera block shows up.
     if (g_mono.valid) compute_eyes(g_mono);
 }
 
-void disable() { g_wanted = false; }
+void disable() {
+    g_wanted = false;
+    follow_uniforms(false);
+}
 bool wanted() { return g_wanted; }
 
 bool active() {
@@ -1306,6 +1377,7 @@ bool active() {
 }
 
 void settle() {
+    end_run();
     settle_fb();
     settle_ubo();
 }
@@ -1329,6 +1401,28 @@ struct ItemTarget {
     int width = 0, height = 0;
     GLint depth_func = 0;
 } g_item_target;
+
+// Without a held item, your hands share the depth of the world itself: the
+// G-buffer, whatever Hytale draws there first.
+void note_world_depth() {
+    if (g_item_target.frame == g_frame) return;
+    const auto info = g_fbos.find(t.draw_fb);
+    if (info == g_fbos.end() || !info->second.twin) return;
+    int colors = 0;
+    const Attachment* depth = nullptr;
+    for (const Attachment& a : info->second.attachments) {
+        if (a.point == gl::DEPTH_ATTACHMENT || a.point == gl::DEPTH_STENCIL_ATTACHMENT) depth = &a;
+        if (a.point >= gl::COLOR_ATTACHMENT0 && a.point < gl::COLOR_ATTACHMENT0 + 16) ++colors;
+    }
+    if (colors < 3 || !depth || depth->width != g_main_w || depth->height != g_main_h) return;
+    g_item_target.frame = g_frame;
+    g_item_target.fbo[0] = t.draw_fb;
+    g_item_target.fbo[1] = info->second.twin;
+    g_item_target.width = depth->width;
+    g_item_target.height = depth->height;
+    // Nearer is smaller, unless Hytale ever turns its depth around.
+    g_item_target.depth_func = g_mono.projection.at(2, 2) < 0 ? static_cast<GLint>(gl::LEQUAL) : 0x0206 /* GEQUAL */;
+}
 // Which of Hytale's hands drew an item (0 its left, 1 its right): this frame,
 // and the last finished one. Both means one in each hand, like two daggers.
 bool g_item_sides[2] = {}, g_item_sides_last[2] = {};
@@ -1371,11 +1465,12 @@ FrameResult end_frame(int window_w, int window_h) {
     g_render_thread = GetCurrentThreadId();
     FrameResult result;
     for (int i = 0; i < 2; ++i) g_item_sides_last[i] = g_item_sides[i], g_item_sides[i] = false;
+    release_depth_clamp();
     if (g_item_target.frame == g_frame && g_item_target.fbo[0] && g_item_target.fbo[1] && g_eye_valid) {
         result.item_depth = true;
         for (int e = 0; e < 2; ++e) {
             result.item_fbo[e] = g_item_target.fbo[e];
-            result.item_projection[e] = g_eye[e].fp_projection;
+            result.item_projection[e] = g_eye[e].hand_projection;
         }
         result.item_width = g_item_target.width;
         result.item_height = g_item_target.height;
@@ -1759,16 +1854,53 @@ void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers) {
 
 // --- Draws ---
 
+// How far the farther eye is from Hytale's camera, in world units.
+float eye_reach() {
+    float reach = 0;
+    for (const Eye& eye : g_eye) {
+        const Mat4 at = inverse_rigid(eye.view);
+        reach = std::fmax(reach, length(Vec3{at.at(0, 3), at.at(1, 3), at.at(2, 3)}));
+    }
+    return reach;
+}
+
 // Whether both eyes are close enough to Hytale's camera for its occlusion
 // culling to hold for them.
 bool eyes_near_camera() {
-    constexpr float kReach = 0.35f;  // world units
-    if (!g_eye_valid) return false;
-    for (const Eye& eye : g_eye) {
-        const Mat4 at = inverse_rigid(eye.view);
-        if (length(Vec3{at.at(0, 3), at.at(1, 3), at.at(2, 3)}) > kReach) return false;
-    }
-    return true;
+    return g_eye_valid && eye_reach() < 1.0f;
+}
+
+// Hytale's test of what's hidden, about to run: allows for how far your eyes
+// are from its camera. Something hidden behind an edge d away from the camera
+// can show past it by up to reach / d.
+GLint g_cull_location = -1;
+void relax_culling() {
+    if (!t.program || !g_eye_valid || !g_mono.valid) return;
+    const GLint location = program_info(t.program).cull;
+    if (location < 0) return;
+    constexpr float kPast = 0.05f;  // how far past an edge we allow for, as a tangent
+    // The eyes are last frame's: add how far they may have moved since.
+    const float nearest = (eye_reach() + 0.03f) / kPast;
+    const Mat4& p = g_mono.projection;
+    const float depth = (p.at(2, 3) / nearest - p.at(2, 2)) * 0.5f + 0.5f;
+    glr.glUniform3f(location, kPast * p.at(0, 0) * 0.5f, kPast * p.at(1, 1) * 0.5f, depth);
+    g_cull_location = location;
+}
+
+void restore_culling() {
+    if (g_cull_location < 0) return;
+    glr.glUniform3f(g_cull_location, 0, 0, 0);
+    g_cull_location = -1;
+}
+
+// Hytale cuts off what's closer than its near distance, which leaves holes in a
+// block right at your face. Clamping depth instead draws it. Held from the first
+// draw of the world until the frame ends or Hytale draws something else.
+void hold_depth_clamp() {
+    if (g_depth_clamp) return;
+    if (cap_enabled(kDepthClamp)) return;
+    glr.glEnable(kDepthClamp);
+    g_depth_clamp = true;
 }
 
 bool skip_draw(GLenum mode) {
@@ -1855,11 +1987,15 @@ bool draw_begin(GLenum mode, GLsizei count) {
     if (!active()) return false;
     if (t.program) note_first_person_draw(count);
     // Simulation passes (transform feedback with rasterizing off) must run once.
-    if (mode == gl::POINTS && cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) return false;
+    if (mode == gl::POINTS && cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) {
+        relax_culling();
+        return false;
+    }
     Pending& p = g_pending;
     if (t.draw_fb != 0) {
         if (!classify(gl::DRAW_FRAMEBUFFER, t.draw_fb)) {
             g_shadow_draw = g_fbos[t.draw_fb].shadow;
+            release_depth_clamp();
             return false;
         }
         p.kind = Kind::Target;
@@ -1890,6 +2026,10 @@ bool draw_begin(GLenum mode, GLsizei count) {
             if (p.eye_ubo) {
                 p.ubo_index = info.scene_binding;
                 bind_eye_ubo(p, p.first);
+                if (p.kind == Kind::Target) {
+                    hold_depth_clamp();
+                    note_world_depth();
+                }
             }
         }
         if (p.ubo_index < 0) settle_ubo();
@@ -2197,8 +2337,15 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
     // it's holding one in each.
     const bool hytale_right = model.at(0, 3) >= 0;
     const bool arm = is_arm_piece(model, size);
+    if (g_setup.own_model && g_setup.own_item[g_setup.item_hand]) {
+        g_held_model = g_setup.own_model, g_held_model_frame = g_frame, g_held_slender = false;
+        g_held_reach = g_setup.own_reach, g_held_tail = g_setup.own_tail, g_held_reach_frame = g_frame;
+    }
     if (!arm && size > 0) {
         g_item_sides[hytale_right] = true;
+        // Only your off hand's item is out: it stays in that hand.
+        const bool off_only = g_setup.own_item[1 - side] && !g_setup.own_item[side];
+        if (off_only && !(g_item_sides_last[0] && g_item_sides_last[1])) side = 1 - side;
         if (g_item_sides_last[0] && g_item_sides_last[1]) {
             if (!hytale_right) side = 1 - side;
             if (!g_both_logged) {
@@ -2214,6 +2361,33 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         Mat4 grip = g_setup.grip[side];
         for (int r = 0; r < 3; ++r) grip.at(r, 3) *= g_setup.world_scale;
         const float k = size * g_setup.item_size * 0.7f;
+        const bool main = side == g_setup.item_hand;
+        // Particles follow the item in your main hand, or else the other one.
+        const auto carry_particles = [&](const Mat4& placed) {
+            if (g_fp_particle_frame != g_frame) g_fp_particle_main = false;
+            if (!main && g_fp_particle_main) return;
+            const Mat4 view = placed * inverse(model);
+            if (std::memcmp(view.m, g_fp_particle_view.m, sizeof(view.m)) != 0) {
+                g_fp_particle_view = view;
+                ++g_fp_particle_serial;
+            }
+            g_fp_particle_frame = g_frame;
+            g_fp_particle_main = main;
+        };
+        if (g_setup.own_item[side]) {
+            // We draw this one: Hytale's stays hidden. A model's own axes in
+            // the grip's: up is z, ahead x (or for a crossbow -y and z).
+            Mat4 axes;
+            for (int i = 0; i < 3; ++i) axes.at(i, i) = 0;
+            if (g_setup.held == EyeSetup::Held::Crossbow || g_setup.held == EyeSetup::Held::Aimed)
+                axes.at(0, 0) = -1, axes.at(1, 1) = -1, axes.at(2, 2) = 1;
+            else
+                axes.at(1, 0) = 1, axes.at(2, 1) = 1, axes.at(0, 2) = 1;
+            carry_particles(grip * axes * scale({k, k, k}));
+            glr.glUniformMatrix4fv(info.model_matrix, 1, gl::FALSE_, moved.m);
+            g_fp_moved_location = info.model_matrix;
+            return true;
+        }
         if (t.vao < 0) glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &t.vao);
         const GLint vao = t.vao;
         if (g_setup.held != g_item_shapes_held || g_item_shapes.size() > 64 || g_item_fixes_changed) {
@@ -2241,37 +2415,7 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         }
         moved = grip * scale({k, k, k});
         if (it->second.known) moved = moved * it->second.hold;
-        // Particles follow the item in your main hand, or else the other one.
-        const bool main = side == g_setup.item_hand;
-        if (g_fp_particle_frame != g_frame) g_fp_particle_main = false;
-        if (main || !g_fp_particle_main) {
-            const Mat4 view = moved * inverse(model);
-            if (std::memcmp(view.m, g_fp_particle_view.m, sizeof(view.m)) != 0) {
-                g_fp_particle_view = view;
-                ++g_fp_particle_serial;
-            }
-            g_fp_particle_frame = g_frame;
-            g_fp_particle_main = main;
-        }
-        // Remember where it's drawn, for the hands to share its depth.
-        if (g_item_target.frame != g_frame) {
-            const GLuint fb = t.draw_fb;
-            GLint writes = 0, func = 0;
-            glr.glGetIntegerv(gl::DEPTH_WRITEMASK, &writes);
-            glr.glGetIntegerv(gl::DEPTH_FUNC, &func);
-            const auto info = g_fbos.find(fb);
-            if (fb && writes && cap_enabled(gl::DEPTH_TEST) && info != g_fbos.end() && info->second.twin) {
-                g_item_target.frame = g_frame;
-                g_item_target.fbo[0] = fb;
-                g_item_target.fbo[1] = info->second.twin;
-                g_item_target.depth_func = func;
-                g_item_target.width = g_item_target.height = 0;
-                for (const Attachment& a : info->second.attachments)
-                    if (a.point == gl::DEPTH_ATTACHMENT || a.point == gl::DEPTH_STENCIL_ATTACHMENT)
-                        g_item_target.width = a.width, g_item_target.height = a.height;
-                if (!g_item_target.width) g_item_target.frame = -1;
-            }
-        }
+        carry_particles(moved);
     }
     glr.glUniformMatrix4fv(info.model_matrix, 1, gl::FALSE_, moved.m);
     g_fp_moved_location = info.model_matrix;
@@ -2424,6 +2568,105 @@ void after_generate_mipmap(GLenum target) {
     glr.glBindTexture(gl::TEXTURE_2D, t.tex2d[t.active_unit]);
 }
 
+bool start_run(GLenum mode, const BatchedDraw& draw) {
+    const Pending& p = g_pending;
+    // First-person models are moved one by one, and shaders that write images
+    // could read back what an earlier draw wrote.
+    if (!g_follow_uniforms || !draw.draw || p.kind != Kind::Target || !p.program || p.program->first_person ||
+        p.program->images || t.vao < 0 || census::capturing())
+        return false;
+    g_run = p;
+    g_run_mode = mode;
+    g_batch.begin();
+    g_batch.add(draw);
+    run_open = 1;
+    ++g_stats.runs;
+    ++g_stats.in_runs;
+    return true;
+}
+
+bool run_draw(GLenum mode, const BatchedDraw& draw) {
+    if (!draw.draw || mode != g_run_mode || !on_render_thread() || g_batch.full()) return false;
+    g_batch.add(draw);
+    ++g_stereo_draws;
+    ++g_stats.doubled;
+    ++g_stats.in_runs;
+    return true;
+}
+
+void close_run() {
+    if (!on_render_thread()) return;
+    LARGE_INTEGER start, end;
+    QueryPerformanceCounter(&start);
+    run_open = 0;
+    g_pending = g_run;
+    draw_second();
+    RunCalls calls;
+    g_batch.replay(calls);
+    // Binding a range also moves the plain binding.
+    if (calls.ranges) glr.glBindBuffer(gl::UNIFORM_BUFFER, t.buffers[buffer_slot(gl::UNIFORM_BUFFER)]);
+    draw_finish();
+    QueryPerformanceCounter(&end);
+    g_stats.draw_ticks += end.QuadPart - start.QuadPart;
+    g_cost.draw_ticks += end.QuadPart - start.QuadPart;
+}
+
+void before_uniform(GLint location, GLsizei count, UniformKind kind, const void* value) {
+    if (!g_follow_uniforms) return;
+    if (!on_render_thread()) {
+        g_forget_uniforms = true;
+        return;
+    }
+    if (g_forget_uniforms.exchange(false)) {
+        end_run();
+        g_batch.forget_uniforms();
+    }
+    if (count != 1 || !value || !t.program) {
+        end_run();
+        g_batch.forget_uniforms(t.program);
+        return;
+    }
+    if (run_open) {
+        // Ones we set ourselves for each eye.
+        for (const UniformPatch& patch : g_run.program->patches) {
+            if (location < patch.location || location >= patch.location + patch.count) continue;
+            end_run();
+            break;
+        }
+    }
+    if (g_batch.uniform(t.program, location, kind, value)) return;
+    end_run();
+    g_batch.uniform(t.program, location, kind, value);
+}
+
+void before_bind_vertex_array(GLuint array) {
+    if (run_open && on_render_thread()) g_batch.vertex_array(static_cast<GLuint>(t.vao), array);
+}
+
+void before_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size) {
+    if (!run_open || !on_render_thread()) return;
+    if (target != gl::UNIFORM_BUFFER || index >= DrawBatch::kRanges || static_cast<int>(index) == g_run.ubo_index ||
+        static_cast<int>(index) == t.held_ubo) {
+        end_run();
+        return;
+    }
+    const UboBinding& before = t.ubo[index];
+    g_batch.range(static_cast<int>(index), {before.buffer, before.offset, before.size}, {buffer, offset, size});
+}
+
+void forget_uniforms(bool any_program) {
+    if (!g_follow_uniforms) return;
+    if (!on_render_thread()) {
+        g_forget_uniforms = true;
+        return;
+    }
+    end_run();
+    if (any_program)
+        g_batch.forget_uniforms();
+    else
+        g_batch.forget_uniforms(t.program);
+}
+
 void add_draw_time(long long ticks) {
     g_stats.draw_ticks += ticks;
     ++g_stats.draws;
@@ -2450,12 +2693,15 @@ std::string take_frame_stats() {
     char text[512];
     std::snprintf(text, sizeof(text),
                   "%d frames: %d wanted 3D, %d per eye, %d composited, %d no doubled draws, %d late setup, %d camera "
-                  "failed, %d no targets; %.1f ms and %lld draws (%lld doubled) per 3D frame in our draw hooks; steady view up to "
+                  "failed, %d no targets; %.1f ms and %lld draws (%lld doubled, %lld of them in %lld runs) per 3D frame in our "
+                  "draw hooks; steady view up to "
                   "%.3f off the camera",
                   g_stats.frames, g_stats.wanted, g_stats.stereo, g_stats.composited, g_stats.no_draws,
                   g_stats.stale_setup, g_stats.failed, g_stats.no_targets, ms,
                   g_stats.stereo > 0 ? g_stats.draws / g_stats.stereo : 0LL,
-                  g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL, g_stats.smoothed_max);
+                  g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL,
+                  g_stats.stereo > 0 ? g_stats.in_runs / g_stats.stereo : 0LL,
+                  g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max);
     g_stats = Stats{};
     return text;
 }

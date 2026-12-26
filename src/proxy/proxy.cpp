@@ -4,6 +4,8 @@
 // each frame and the renderer's setup.
 #include <windows.h>
 
+#include <cstring>
+
 #include "app.h"
 #include "census.h"
 #include "gl_api.h"
@@ -73,7 +75,8 @@ bool load_real_library() {
             proc = reinterpret_cast<void*>(&hvr_missing_export);
             ++missing;
         }
-        hvr_real_exports[i] = proc;
+        // Anything Hytale calls ends an open run of draws first. Asking for errors changes nothing.
+        hvr_real_exports[i] = std::strcmp(kForwardedExportNames[i], "glGetError") == 0 ? proc : hvr::guard(proc);
     }
     real_wglGetProcAddress = reinterpret_cast<PFN_wglGetProcAddress>(GetProcAddress(g_real, "wglGetProcAddress"));
     real_wglSwapBuffers = reinterpret_cast<PFN_wglSwapBuffers>(GetProcAddress(g_real, "wglSwapBuffers"));
@@ -115,6 +118,12 @@ void* real_export(const char* name) {
 
 }  // namespace hvr
 
+namespace hvr {
+inline void end_run_for_hytale() {
+    if (!internal_call()) stereo::end_run();
+}
+}  // namespace hvr
+
 extern "C" {
 
 PROC WINAPI hvr_wglGetProcAddress(LPCSTR name) {
@@ -134,13 +143,14 @@ BOOL WINAPI hvr_wglSwapBuffers(HDC dc) {
 
 void APIENTRY hvr_glClear(GLbitfield mask) {
     if (hvr::internal_call()) return real_glClear(mask);
-    hvr::census::on_clear(mask);
     hvr::stereo::settle();
+    hvr::census::on_clear(mask);
     real_glClear(mask);
     hvr::stereo::after_clear(mask);
 }
 
 void APIENTRY hvr_glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
+    hvr::end_run_for_hytale();
     if (!hvr::internal_call()) {
         hvr::census::on_viewport(x, y, width, height);
         hvr::stereo::on_viewport(width);
@@ -150,16 +160,21 @@ void APIENTRY hvr_glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
 
 void APIENTRY hvr_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     if (!hvr::internal_call()) hvr::census::on_draw("DrawArrays", mode, count, 1);
-    hvr::stereo_draw(mode, count, [&] { real_glDrawArrays(mode, first, count); });
+    hvr::stereo_draw(mode, count, [&] { real_glDrawArrays(mode, first, count); },
+                     {}, {[](const hvr::BatchedDraw& d) { real_glDrawArrays(d.mode, d.first, d.count); }, mode, 0, count, 0,
+                          1, first, nullptr});
 }
 
 void APIENTRY hvr_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
     if (!hvr::internal_call()) hvr::census::on_draw("DrawElements", mode, count, 1);
     hvr::stereo_draw(mode, count, [&] { real_glDrawElements(mode, count, type, indices); },
-                     hvr::stereo::DrawElements{true, type, indices, 0});
+                     hvr::stereo::DrawElements{true, type, indices, 0},
+                     {[](const hvr::BatchedDraw& d) { real_glDrawElements(d.mode, d.count, d.type, d.indices); }, mode,
+                      type, count, 0, 1, 0, indices});
 }
 
 void APIENTRY hvr_glBindTexture(GLenum target, GLuint texture) {
+    hvr::end_run_for_hytale();
     real_glBindTexture(target, texture);
     if (!hvr::internal_call()) hvr::stereo::on_bind_texture(target, texture);
 }
@@ -172,17 +187,20 @@ void APIENTRY hvr_glDrawBuffer(GLenum mode) {
 }
 
 void APIENTRY hvr_glReadBuffer(GLenum mode) {
+    hvr::end_run_for_hytale();
     real_glReadBuffer(hvr::internal_call() ? mode : hvr::stereo::map_color_buffer(false, mode));
 }
 
 // Texture size changes and deletions: stereo looks at its targets again.
 void APIENTRY hvr_glTexImage2D(GLenum target, GLint level, GLint internal_format, GLsizei width, GLsizei height,
                                GLint border, GLenum format, GLenum type, const void* pixels) {
+    hvr::end_run_for_hytale();
     real_glTexImage2D(target, level, internal_format, width, height, border, format, type, pixels);
     if (!hvr::internal_call()) hvr::stereo::on_bound_texture_change(target);
 }
 
 void APIENTRY hvr_glDeleteTextures(GLsizei count, const GLuint* textures) {
+    hvr::end_run_for_hytale();
     real_glDeleteTextures(count, textures);
     if (hvr::internal_call() || !textures) return;
     for (GLsizei i = 0; i < count; ++i) hvr::stereo::on_texture_change(textures[i]);
@@ -190,22 +208,26 @@ void APIENTRY hvr_glDeleteTextures(GLsizei count, const GLuint* textures) {
 
 // Hytale asking what's bound should hear its own framebuffer, not our copy.
 void APIENTRY hvr_glGetIntegerv(GLenum name, GLint* values) {
+    hvr::end_run_for_hytale();
     if (name == 0x8CA6 /* DRAW_FRAMEBUFFER_BINDING */ && !hvr::internal_call()) hvr::stereo::settle();
     real_glGetIntegerv(name, values);
 }
 
 // Tracked so stereo never has to ask the driver what's on.
 void APIENTRY hvr_glEnable(GLenum cap) {
+    hvr::end_run_for_hytale();
     real_glEnable(cap);
     if (!hvr::internal_call()) hvr::stereo::on_enable(cap, true);
 }
 
 void APIENTRY hvr_glDisable(GLenum cap) {
+    hvr::end_run_for_hytale();
     real_glDisable(cap);
     if (!hvr::internal_call()) hvr::stereo::on_enable(cap, false);
 }
 
 void APIENTRY hvr_glBlendFunc(GLenum src, GLenum dst) {
+    hvr::end_run_for_hytale();
     real_glBlendFunc(src, dst);
     if (!hvr::internal_call()) hvr::stereo::on_blend_func(src, dst, src, dst);
 }

@@ -9,10 +9,22 @@
 namespace hvr {
 
 template <typename Draw>
-inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::DrawElements& elements = {}) {
+inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::DrawElements& elements = {},
+                        const BatchedDraw& batched = {}) {
     if (internal_call()) {
         draw();
         return;
+    }
+    if (stereo::run_open) {
+        if (stereo::run_draw(mode, batched)) {
+            LARGE_INTEGER start, end;
+            QueryPerformanceCounter(&start);
+            draw();
+            QueryPerformanceCounter(&end);
+            stereo::add_draw_time(end.QuadPart - start.QuadPart);
+            return;
+        }
+        stereo::end_run();
     }
     if (!stereo::active()) {
         stereo::settle();
@@ -26,12 +38,15 @@ inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::D
     if (stereo::skip_draw(mode)) {
     } else if (stereo::draw_begin(mode, count)) {
         draw();
-        stereo::draw_second();
-        draw();
-        stereo::draw_finish();
+        if (moved || !stereo::start_run(mode, batched)) {
+            stereo::draw_second();
+            draw();
+            stereo::draw_finish();
+        }
     } else {
         stereo::settle();
         draw();
+        stereo::restore_culling();
     }
     if (moved) stereo::restore_first_person();
     QueryPerformanceCounter(&end);

@@ -66,6 +66,14 @@ struct MouseWheelEvent {
     int32_t integer_x, integer_y;
 };
 
+struct TextInputEvent {
+    uint32_t type;
+    uint32_t reserved;
+    uint64_t timestamp;
+    uint32_t windowID;
+    const char* text;  // UTF-8; SDL passes the pointer on without copying the text
+};
+
 struct WindowEvent {
     uint32_t type;
     uint32_t reserved;
@@ -86,6 +94,7 @@ union Event {
     MouseButtonEvent button;
     MouseWheelEvent wheel;
     WindowEvent window;
+    TextInputEvent text;
     uint8_t padding[128];
 };
 
@@ -95,6 +104,7 @@ static_assert(offsetof(KeyboardEvent, down) == 36, "SDL_KeyboardEvent layout");
 static_assert(offsetof(MouseMotionEvent, x) == 28, "SDL_MouseMotionEvent layout");
 static_assert(offsetof(MouseButtonEvent, x) == 28, "SDL_MouseButtonEvent layout");
 static_assert(offsetof(WindowEvent, data1) == 20, "SDL_WindowEvent layout");
+static_assert(offsetof(TextInputEvent, text) == 24, "SDL_TextInputEvent layout");
 static_assert(offsetof(MouseWheelEvent, direction) == 32, "SDL_MouseWheelEvent layout");
 
 // Marks events HytaleVR pushes itself, so its own filter lets them through.

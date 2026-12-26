@@ -10,6 +10,23 @@ class HeldKindsTest {
     }
 
     @Test
+    void healthFlag() {
+        assertEquals("+hp85.50/100.00", HeldKinds.healthFlag(85.5f, 100f));
+        assertEquals("+hp0.00/100.00", HeldKinds.healthFlag(-3f, 100f));
+        assertEquals("", HeldKinds.healthFlag(5f, 0f));
+        assertEquals("", HeldKinds.healthFlag(Float.NaN, 100f));
+    }
+
+    @Test
+    void ammoFlag() {
+        assertEquals("+ammo5/6+spare24", HeldKinds.ammoFlag(5f, 6f, 24, false));
+        assertEquals("+ammo0/6+spare*", HeldKinds.ammoFlag(0f, 6f, 0, true));
+        assertEquals("+spare24", HeldKinds.ammoFlag(0f, 0f, 24, false));
+        assertEquals("", HeldKinds.ammoFlag(0f, 0f, -1, true));
+        assertEquals("", HeldKinds.ammoFlag(Float.NaN, 6f, -1, false));
+    }
+
+    @Test
     void rangedWeapons() {
         assertEquals("bow", kind("Weapon_Shortbow_Vampire", "Bow", true, false));
         assertEquals("crossbow", kind("Weapon_Crossbow_Iron", "Crossbow", true, false));

@@ -39,4 +39,15 @@ public enum AxisMapping {
         }
         return best;
     }
+
+    /**
+     * Like find, but null unless the look tells every mapping apart. Looking
+     * at the floor or right along an axis, a flip hardly changes it, and the
+     * wrong one would fit as well as the right one.
+     */
+    public static AxisMapping findClear(double[] clientLook, double[] serverLook) {
+        final double clear = 0.22;
+        if (Math.abs(clientLook[0]) < clear || Math.abs(clientLook[2]) < clear) return null;
+        return find(clientLook, serverLook);
+    }
 }
