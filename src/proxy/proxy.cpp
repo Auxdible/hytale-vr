@@ -76,7 +76,7 @@ bool load_real_library() {
             ++missing;
         }
         // Anything Hytale calls ends an open run of draws first. Asking for errors changes nothing.
-        hvr_real_exports[i] = std::strcmp(kForwardedExportNames[i], "glGetError") == 0 ? proc : hvr::guard(proc);
+        hvr_real_exports[i] = std::strcmp(kForwardedExportNames[i], "glGetError") == 0 ? proc : hvr::guard(proc, kForwardedExportNames[i]);
     }
     real_wglGetProcAddress = reinterpret_cast<PFN_wglGetProcAddress>(GetProcAddress(g_real, "wglGetProcAddress"));
     real_wglSwapBuffers = reinterpret_cast<PFN_wglSwapBuffers>(GetProcAddress(g_real, "wglSwapBuffers"));
@@ -119,8 +119,8 @@ void* real_export(const char* name) {
 }  // namespace hvr
 
 namespace hvr {
-inline void end_run_for_hytale() {
-    if (!internal_call()) stereo::end_run();
+inline void end_run_for_hytale(const char* why) {
+    if (!internal_call()) stereo::end_run(why);
 }
 }  // namespace hvr
 
@@ -150,7 +150,7 @@ void APIENTRY hvr_glClear(GLbitfield mask) {
 }
 
 void APIENTRY hvr_glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glViewport");
     if (!hvr::internal_call()) {
         hvr::census::on_viewport(x, y, width, height);
         hvr::stereo::on_viewport(width);
@@ -174,7 +174,8 @@ void APIENTRY hvr_glDrawElements(GLenum mode, GLsizei count, GLenum type, const 
 }
 
 void APIENTRY hvr_glBindTexture(GLenum target, GLuint texture) {
-    hvr::end_run_for_hytale();
+    if (!hvr::internal_call() && hvr::stereo::bound_in_run(target, texture)) return;
+    hvr::end_run_for_hytale("glBindTexture");
     real_glBindTexture(target, texture);
     if (!hvr::internal_call()) hvr::stereo::on_bind_texture(target, texture);
 }
@@ -187,20 +188,20 @@ void APIENTRY hvr_glDrawBuffer(GLenum mode) {
 }
 
 void APIENTRY hvr_glReadBuffer(GLenum mode) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glReadBuffer");
     real_glReadBuffer(hvr::internal_call() ? mode : hvr::stereo::map_color_buffer(false, mode));
 }
 
 // Texture size changes and deletions: stereo looks at its targets again.
 void APIENTRY hvr_glTexImage2D(GLenum target, GLint level, GLint internal_format, GLsizei width, GLsizei height,
                                GLint border, GLenum format, GLenum type, const void* pixels) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glTexImage2D");
     real_glTexImage2D(target, level, internal_format, width, height, border, format, type, pixels);
     if (!hvr::internal_call()) hvr::stereo::on_bound_texture_change(target);
 }
 
 void APIENTRY hvr_glDeleteTextures(GLsizei count, const GLuint* textures) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glDeleteTextures");
     real_glDeleteTextures(count, textures);
     if (hvr::internal_call() || !textures) return;
     for (GLsizei i = 0; i < count; ++i) hvr::stereo::on_texture_change(textures[i]);
@@ -208,26 +209,26 @@ void APIENTRY hvr_glDeleteTextures(GLsizei count, const GLuint* textures) {
 
 // Hytale asking what's bound should hear its own framebuffer, not our copy.
 void APIENTRY hvr_glGetIntegerv(GLenum name, GLint* values) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glGetIntegerv");
     if (name == 0x8CA6 /* DRAW_FRAMEBUFFER_BINDING */ && !hvr::internal_call()) hvr::stereo::settle();
     real_glGetIntegerv(name, values);
 }
 
 // Tracked so stereo never has to ask the driver what's on.
 void APIENTRY hvr_glEnable(GLenum cap) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glEnable");
     real_glEnable(cap);
     if (!hvr::internal_call()) hvr::stereo::on_enable(cap, true);
 }
 
 void APIENTRY hvr_glDisable(GLenum cap) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glDisable");
     real_glDisable(cap);
     if (!hvr::internal_call()) hvr::stereo::on_enable(cap, false);
 }
 
 void APIENTRY hvr_glBlendFunc(GLenum src, GLenum dst) {
-    hvr::end_run_for_hytale();
+    hvr::end_run_for_hytale("glBlendFunc");
     real_glBlendFunc(src, dst);
     if (!hvr::internal_call()) hvr::stereo::on_blend_func(src, dst, src, dst);
 }

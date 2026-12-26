@@ -24,7 +24,7 @@ inline void stereo_draw(GLenum mode, GLsizei count, Draw&& draw, const stereo::D
             stereo::add_draw_time(end.QuadPart - start.QuadPart);
             return;
         }
-        stereo::end_run();
+        stereo::end_run("another kind of draw");
     }
     if (!stereo::active()) {
         stereo::settle();

@@ -4,7 +4,8 @@
 // once per call. A run switches once.
 //
 // While a run is open, Hytale may only bind vertex arrays and uniform buffers
-// and set uniforms: those are written down here, in order, between the draws.
+// and set uniforms and constant vertex attributes: those are written down here,
+// in order, between the draws.
 // Anything else has to end the run first (see call_guard.h), so that the second
 // eye is drawn with exactly the state the first one was.
 #pragma once
@@ -16,15 +17,17 @@
 
 namespace hvr {
 
-// How a uniform was set: which glUniform function.
-enum class UniformKind : uint8_t { None, Matrix4, F1, F2, F3, F4, I1, I2, I3, I4 };
+// How a uniform was set: which glUniform function. The last two are constant
+// vertex attributes (glVertexAttrib2f and I2i), which work the same way.
+enum class UniformKind : uint8_t { None, Matrix4, F1, F2, F3, F4, I1, I2, I3, I4, U1, U3, AttributeF2, AttributeI2 };
 inline int uniform_values(UniformKind kind) {
     switch (kind) {
         case UniformKind::Matrix4: return 16;
         case UniformKind::F4: case UniformKind::I4: return 4;
-        case UniformKind::F3: case UniformKind::I3: return 3;
+        case UniformKind::F3: case UniformKind::I3: case UniformKind::U3: return 3;
         case UniformKind::F2: case UniformKind::I2: return 2;
-        case UniformKind::F1: case UniformKind::I1: return 1;
+        case UniformKind::AttributeF2: case UniformKind::AttributeI2: return 2;
+        case UniformKind::F1: case UniformKind::I1: case UniformKind::U1: return 1;
         default: return 0;
     }
 }
@@ -50,14 +53,17 @@ struct BatchedDraw {
 class DrawBatch {
 public:
     static constexpr int kLocations = 256, kRanges = 16;
-    static constexpr size_t kMaxSteps = 2048;
+    static constexpr size_t kMaxSteps = 6144;
+    static constexpr uint32_t kAttributes = 0xFFFFFFFFu;  // in place of a program, for vertex attributes
 
     bool open() const { return open_; }
     int draws() const { return draws_; }
     bool full() const { return steps_.size() >= kMaxSteps; }
 
-    void begin() {
+    // Every draw of the run uses this program.
+    void begin(uint32_t program) {
         open_ = true;
+        program_ = program;
         ++run_;
         draws_ = 0;
         start_.clear();
@@ -88,11 +94,12 @@ public:
         s.range = now;
     }
 
-    // Hytale is about to set a uniform of the program in use. False when the run
-    // has to end first (then call this again).
+    // Hytale is about to set a uniform. False when the run has to end first (then
+    // call this again). Another program's uniforms don't touch the run.
     bool uniform(uint32_t program, int location, UniformKind kind, const void* value) {
         if (location < 0) return true;  // OpenGL ignores those
-        if (location >= kLocations) return !open_;
+        const bool in_run = open_ && (program == program_ || program == kAttributes);
+        if (location >= kLocations) return !in_run;
         if (program != last_program_ || !last_) {
             last_ = &values_[program];
             last_program_ = program;
@@ -100,7 +107,7 @@ public:
         }
         UniformValue& known = (*last_)[static_cast<size_t>(location)];
         const size_t bytes = static_cast<size_t>(uniform_values(kind)) * 4;
-        if (open_) {
+        if (in_run) {
             if (known.kind == UniformKind::None) return false;  // what it was isn't known
             if (known.kind == kind && std::memcmp(known.data, value, bytes) == 0) return true;
             if (known.run != run_) {
@@ -110,13 +117,19 @@ public:
         }
         known.kind = kind;
         std::memcpy(known.data, value, bytes);
-        if (open_) keep(steps_, location, known);
+        if (in_run) keep(steps_, location, known);
         return true;
     }
     // Uniforms set in ways we don't follow. Only between runs.
     void forget_uniforms(uint32_t program) {
         if (last_program_ == program) last_ = nullptr;
         values_.erase(program);
+    }
+    void forget_uniforms(uint32_t program, int location, int count) {
+        const auto it = values_.find(program);
+        if (it == values_.end()) return;
+        for (int i = location < 0 ? 0 : location; i < location + count && i < static_cast<int>(it->second.size()); ++i)
+            it->second[static_cast<size_t>(i)].kind = UniformKind::None;
     }
     void forget_uniforms() {
         last_ = nullptr;
@@ -167,7 +180,7 @@ private:
 
     bool open_ = false;
     int draws_ = 0;
-    uint32_t run_ = 0;
+    uint32_t run_ = 0, program_ = 0;
     std::vector<Step> start_;  // what the state was when the run began, for what changed since
     std::vector<Step> steps_;
     bool range_kept_[kRanges] = {}, vertex_array_kept_ = false;

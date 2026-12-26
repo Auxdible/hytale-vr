@@ -189,18 +189,22 @@ void draw_finish();
 // Hytale changes or asks for anything but the few things followed below; every
 // GL function it gets from us does that first (see guard in gl_hooks.h).
 extern volatile int32_t run_open;
-void close_run();
-inline void end_run() {
-    if (run_open) close_run();
+// `why` names what ended it, for the log.
+void close_run(const char* why);
+inline void end_run(const char* why) {
+    if (run_open) close_run(why);
 }
 bool start_run(GLenum mode, const BatchedDraw& draw);
 bool run_draw(GLenum mode, const BatchedDraw& draw);
-// Call before the real function.
-void before_uniform(GLint location, GLsizei count, UniformKind kind, const void* value);
+// Call before the real function. True when the run goes on, and nothing else here cares about the value.
+bool before_uniform(GLuint program, GLint location, GLsizei count, UniformKind kind, const void* value);
+void before_attribute(GLuint index, UniformKind kind, const void* value);
 void before_bind_vertex_array(GLuint array);
+// Whether Hytale has this bound already (while a run is open), so that binding it again changes nothing.
+bool bound_in_run(GLenum target, GLuint texture);
 void before_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintptr offset, GLsizeiptr size);
 // A uniform may have been set in a way before_uniform didn't see, in the program in use or in any.
-void forget_uniforms(bool any_program);
+void forget_uniforms(bool any_program, const char* why);
 
 // Clears and blits on stereo targets are repeated on their twins.
 void after_clear(GLbitfield mask);

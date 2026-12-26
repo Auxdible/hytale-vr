@@ -658,7 +658,7 @@ void test_draw_batch() {
             draw.count = i;
             drawn = &first;
             draw.draw(draw);
-            if (!batch.open()) batch.begin();
+            if (!batch.open()) batch.begin(1);
             batch.add(draw);
             ++draws;
         } else if (what < 55) {

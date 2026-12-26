@@ -22,11 +22,12 @@
 - Items from mods work too, and a mod can set how its item is held in VR (see
   "For mod authors" in the README).
 - Your character's hands sit at the end of the forearm instead of partly inside it.
-- Drawing takes less of your processor's time, which is what held the frame rate
-  back in busy places. Hytale's draws went to one eye and the other in turns,
-  and switching eyes is slow; runs of them now go to one eye and then all
-  together to the other. The picture is the same. "Faster drawing" in the VR
-  menu turns it off, and the log says how many draws ran together.
+- High world distances run much better. Hytale draws far terrain in thousands of
+  pieces; each went to one eye and then the other, and switching eyes is slow
+  for the processor and the graphics card. Runs of them now go to one eye and
+  then all together to the other. The picture is the same. "Faster drawing" in
+  the VR menu turns it off, and the log says how many draws ran together and
+  what ended the runs.
 - Type in the headset with SteamVR's keyboard. In a menu, click a text box and
   then the left stick; in the world, right grip + left stick click opens chat
   with the keyboard. B or another click closes it, and the controllers don't

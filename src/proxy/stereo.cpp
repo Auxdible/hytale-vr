@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -1347,10 +1348,28 @@ struct RunCalls {
             case UniformKind::I2: glr.glUniform2i(location, i[0], i[1]); break;
             case UniformKind::I3: glr.glUniform3i(location, i[0], i[1], i[2]); break;
             case UniformKind::I4: glr.glUniform4i(location, i[0], i[1], i[2], i[3]); break;
+            case UniformKind::U1: glr.glUniform1ui(location, value[0]); break;
+            case UniformKind::U3: glr.glUniform3ui(location, value[0], value[1], value[2]); break;
+            case UniformKind::AttributeF2: glr.glVertexAttrib2f(static_cast<GLuint>(location), f[0], f[1]); break;
+            case UniformKind::AttributeI2: glr.glVertexAttribI2i(static_cast<GLuint>(location), i[0], i[1]); break;
             default: break;
         }
     }
 };
+
+// What ended the runs, for the log. Names are string constants or never freed.
+std::unordered_map<std::string_view, int> g_run_ends;
+
+std::string take_run_ends() {
+    std::vector<std::pair<int, std::string_view>> ends;
+    for (const auto& [why, count] : g_run_ends) ends.push_back({count, why});
+    g_run_ends.clear();
+    std::sort(ends.begin(), ends.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::string text;
+    for (size_t i = 0; i < ends.size() && i < 6; ++i)
+        text += (i ? ", " : "") + std::string(ends[i].second) + " " + std::to_string(ends[i].first);
+    return text;
+}
 
 }  // namespace
 
@@ -1377,7 +1396,7 @@ bool active() {
 }
 
 void settle() {
-    end_run();
+    end_run("settling");
     settle_fb();
     settle_ubo();
 }
@@ -2570,14 +2589,13 @@ void after_generate_mipmap(GLenum target) {
 
 bool start_run(GLenum mode, const BatchedDraw& draw) {
     const Pending& p = g_pending;
-    // First-person models are moved one by one, and shaders that write images
-    // could read back what an earlier draw wrote.
+    // First-person models are moved one by one.
     if (!g_follow_uniforms || !draw.draw || p.kind != Kind::Target || !p.program || p.program->first_person ||
-        p.program->images || t.vao < 0 || census::capturing())
+        t.vao < 0 || census::capturing())
         return false;
     g_run = p;
     g_run_mode = mode;
-    g_batch.begin();
+    g_batch.begin(t.program);
     g_batch.add(draw);
     run_open = 1;
     ++g_stats.runs;
@@ -2594,8 +2612,9 @@ bool run_draw(GLenum mode, const BatchedDraw& draw) {
     return true;
 }
 
-void close_run() {
+void close_run(const char* why) {
     if (!on_render_thread()) return;
+    ++g_run_ends[why];
     LARGE_INTEGER start, end;
     QueryPerformanceCounter(&start);
     run_open = 0;
@@ -2611,32 +2630,50 @@ void close_run() {
     g_cost.draw_ticks += end.QuadPart - start.QuadPart;
 }
 
-void before_uniform(GLint location, GLsizei count, UniformKind kind, const void* value) {
-    if (!g_follow_uniforms) return;
+bool before_uniform(GLuint program, GLint location, GLsizei count, UniformKind kind, const void* value) {
+    if (!g_follow_uniforms) return false;
     if (!on_render_thread()) {
         g_forget_uniforms = true;
-        return;
+        return false;
     }
-    if (g_forget_uniforms.exchange(false)) {
-        end_run();
+    if (g_forget_uniforms.load(std::memory_order_relaxed) && g_forget_uniforms.exchange(false)) {
+        end_run("a uniform set elsewhere");
         g_batch.forget_uniforms();
     }
-    if (count != 1 || !value || !t.program) {
-        end_run();
-        g_batch.forget_uniforms(t.program);
-        return;
+    if (count != 1 || !value || !program) {
+        if (program == t.program) end_run("a uniform array");
+        if (count > 1)
+            g_batch.forget_uniforms(program, location, count);
+        else
+            g_batch.forget_uniforms(program);
+        return false;
     }
-    if (run_open) {
+    if (run_open && program == t.program) {
         // Ones we set ourselves for each eye.
         for (const UniformPatch& patch : g_run.program->patches) {
             if (location < patch.location || location >= patch.location + patch.count) continue;
-            end_run();
+            end_run("an eye's uniform");
             break;
         }
     }
-    if (g_batch.uniform(t.program, location, kind, value)) return;
-    end_run();
-    g_batch.uniform(t.program, location, kind, value);
+    if (!g_batch.uniform(program, location, kind, value)) {
+        end_run("a uniform seen for the first time");
+        g_batch.uniform(program, location, kind, value);
+    }
+    return run_open && program == t.program;
+}
+
+void before_attribute(GLuint index, UniformKind kind, const void* value) {
+    if (!g_follow_uniforms || !on_render_thread()) return;
+    if (g_batch.uniform(DrawBatch::kAttributes, static_cast<int>(index), kind, value)) return;
+    end_run("a vertex attribute seen for the first time");
+    g_batch.uniform(DrawBatch::kAttributes, static_cast<int>(index), kind, value);
+}
+
+bool bound_in_run(GLenum target, GLuint texture) {
+    if (!run_open || !on_render_thread()) return false;
+    if (target == gl::TEXTURE_2D) return t.tex2d[t.active_unit] == texture;
+    return target == gl::TEXTURE_2D_ARRAY && t.tex2d_array[t.active_unit] == texture;
 }
 
 void before_bind_vertex_array(GLuint array) {
@@ -2647,20 +2684,20 @@ void before_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintp
     if (!run_open || !on_render_thread()) return;
     if (target != gl::UNIFORM_BUFFER || index >= DrawBatch::kRanges || static_cast<int>(index) == g_run.ubo_index ||
         static_cast<int>(index) == t.held_ubo) {
-        end_run();
+        end_run(target == gl::UNIFORM_BUFFER ? "the camera's buffer" : "glBindBufferRange");
         return;
     }
     const UboBinding& before = t.ubo[index];
     g_batch.range(static_cast<int>(index), {before.buffer, before.offset, before.size}, {buffer, offset, size});
 }
 
-void forget_uniforms(bool any_program) {
+void forget_uniforms(bool any_program, const char* why) {
     if (!g_follow_uniforms) return;
     if (!on_render_thread()) {
         g_forget_uniforms = true;
         return;
     }
-    end_run();
+    end_run(why);
     if (any_program)
         g_batch.forget_uniforms();
     else
@@ -2703,7 +2740,8 @@ std::string take_frame_stats() {
                   g_stats.stereo > 0 ? g_stats.in_runs / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max);
     g_stats = Stats{};
-    return text;
+    const std::string ends = take_run_ends();
+    return ends.empty() ? text : text + std::string("; runs ended by ") + ends;
 }
 
 std::string summary() {
