@@ -58,6 +58,20 @@ final class HeldKinds {
         return String.format(Locale.ROOT, "+hp%.2f/%.2f", Math.max(health, 0f), max);
     }
 
+    /**
+     * How many shots are left: "+ammo&lt;loaded&gt;/&lt;max&gt;" for a weapon that is
+     * loaded first (max above 0), then "+spare&lt;n&gt;" for the arrows carried, or
+     * "+spare*" when shooting doesn't use them up. A spare below 0 means the
+     * weapon takes none.
+     */
+    static String ammoFlag(float loaded, float max, int spare, boolean endless) {
+        final StringBuilder flag = new StringBuilder();
+        if (Float.isFinite(loaded) && Float.isFinite(max) && max >= 1)
+            flag.append("+ammo").append(Math.max((int) loaded, 0)).append('/').append((int) max);
+        if (spare >= 0) flag.append("+spare").append(endless ? "*" : Integer.toString(spare));
+        return flag.toString();
+    }
+
     private static String lower(String text) {
         return text == null ? "" : text.toLowerCase(Locale.ROOT);
     }

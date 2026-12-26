@@ -37,6 +37,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("target_line", s.target_line);
     visit("aim_actions_by_hand", s.aim_actions_by_hand);
     visit("hand_scale", s.arm_size);  // was "hand_size", at twice this (see parse_settings)
+    visit("show_ammo", s.show_ammo);
     visit("hotbar_on_hand", s.hotbar_on_hand);
     visit("hotbar_width", s.hotbar_width);
     visit("hotbar_left", s.hotbar_left);

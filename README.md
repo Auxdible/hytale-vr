@@ -99,6 +99,10 @@ puts it back.
 | Touch the hotbar | Pick that slot |
 | Right stick click | Recenter |
 
+Bows, crossbows and guns show how many shots are left beside your hand: what's
+loaded, then the arrows on you ("5/24"), or just the arrows for a weapon that
+shoots straight from your bag. It needs the server plugin on the world.
+
 With "Swap the sticks" (Controls tab), the left and right stick trade places in
 this list, clicks and the right grip's pick and rotate included. "Left-handed"
 swaps the triggers, laser and item hand.

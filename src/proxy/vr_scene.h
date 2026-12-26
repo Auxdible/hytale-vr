@@ -2,6 +2,7 @@
 // room with a floor, plus the controllers and their laser pointers.
 #pragma once
 
+#include "../core/ammo_label.h"
 #include "../core/blocky_model.h"
 #include "../core/vrmath.h"
 #include "gl_api.h"
@@ -66,6 +67,11 @@ struct SceneView {
     // Where your other hand goes to reload a crossbow, marked the same way.
     float reload_area = 0;
     Mat4 reload_area_model;
+    // How many shots are left, on a small panel beside the weapon.
+    bool ammo = false;
+    Mat4 ammo_model;
+    const AmmoPicture* ammo_picture = nullptr;
+    uint64_t ammo_serial = 0;  // changes with the picture
     // A line from the item hand to what Hytale will interact with.
     bool target = false;
     int target_hand = 1;
@@ -137,6 +143,9 @@ private:
         uint64_t mesh = 0, image = 0;  // the serials of what's on the GPU
         int count = 0;
     } items_[2];
+    void draw_ammo(const Mat4& vp, const SceneView& scene);
+    GLuint ammo_texture_ = 0;
+    uint64_t ammo_image_ = 0;  // the serial of what's on the GPU
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
     int light_age_ = 0;  // frames since it was copied

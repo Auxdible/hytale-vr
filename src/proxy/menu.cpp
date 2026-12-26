@@ -341,6 +341,7 @@ void tab_world(Settings& s) {
     hint(session::plugin_connected()
              ? "Server plugin connected: swings hit where your hand is, with no swing animation."
              : "Server plugin not connected: swings are a left click. It's installed for single player worlds.");
+    changed |= ImGui::Checkbox("Ammo count beside bows, crossbows and guns", &s.show_ammo);
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
         changed |= slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
