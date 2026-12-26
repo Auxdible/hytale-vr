@@ -21,6 +21,7 @@
 #include "../src/core/stereo_math.h"
 #include "../src/core/text_entry.h"
 #include "../src/core/teleport.h"
+#include "../src/core/view_cover.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
 #include "../src/core/world_ui.h"
@@ -1524,6 +1525,59 @@ void test_swing_trail() {
     check(mesh.empty(), "a jump in tracking leaves none");
 }
 
+// What Hytale's turned camera covers of your view, and how far it may turn.
+void test_view_cover() {
+    using namespace hvr;
+    const auto tangent = [](float degrees) { return std::tan(degrees * 3.14159265f / 180); };
+    // Hytale at 120 degrees up and down on 16:9, and a headset of about 100.
+    const float up = tangent(60), wide = up * 16 / 9;
+    const Mat4 camera = projection_from_tangents(-wide, wide, -up, up, 0.1f, 500);
+    const Mat4 eyes[2] = {projection_from_tangents(-1.25f, 1.0f, -1.15f, 1.1f, 0.1f, 500),
+                          projection_from_tangents(-1.0f, 1.25f, -1.15f, 1.1f, 0.1f, 500)};
+    const Mat4 head = rotation_y(0.7f) * rotation_x(-0.2f);
+    const Mat4 views[2] = {inverse_rigid(head), inverse_rigid(head)};
+    const Vec3 gaze = transform_direction(head, {0, 0, -1});
+    const auto past = [&](Vec3 look) { return view_past_edge(camera, level_view(look), eyes, views); };
+
+    // The same camera twice changes nothing.
+    const Mat4 same = between_pictures(eyes[0], views[0], eyes[0], views[0]);
+    check(std::fabs(past_edge(same, 0.5f, -0.25f) + 0.5f) < 1e-4f, "the same camera moves nothing");
+    // A direction lands where each full camera puts it.
+    const Mat4 to = between_pictures(camera, level_view(gaze), eyes[0], views[0]);
+    const Vec3 way = transform_direction(head, {0.3f, -0.4f, -1});
+    const Mat4 from_vp = eyes[0] * views[0], to_vp = camera * level_view(gaze);
+    const auto on = [&](const Mat4& vp, int row) {
+        const Vec3 w{vp.at(3, 0), vp.at(3, 1), vp.at(3, 2)}, r{vp.at(row, 0), vp.at(row, 1), vp.at(row, 2)};
+        return dot(r, way) / dot(w, way);
+    };
+    const float x = on(from_vp, 0), y = on(from_vp, 1);
+    const float w = to.at(3, 0) * x + to.at(3, 1) * y + to.at(3, 2);
+    check(std::fabs((to.at(0, 0) * x + to.at(0, 1) * y + to.at(0, 2)) / w - on(to_vp, 0)) < 1e-4f,
+          "a direction lands in Hytale's picture (x)");
+    check(std::fabs((to.at(1, 0) * x + to.at(1, 1) * y + to.at(1, 2)) / w - on(to_vp, 1)) < 1e-4f,
+          "a direction lands in Hytale's picture (y)");
+
+    // Looking where you look, Hytale draws all you see; turned far, it doesn't.
+    check(past(gaze) < 0, "Hytale draws all you see when it looks along");
+    const Vec3 down = transform_direction(head * rotation_x(-0.6f), {0, 0, -1});
+    const Vec3 left = transform_direction(head * rotation_y(0.9f), {0, 0, -1});
+    check(past(down) > 0, "looking far down leaves some out");
+    check(past(left) > 0, "looking far left leaves some out");
+    check(past(gaze * -1.0f) > 100, "looking the other way leaves it all out");
+    // So a turn for no more than convenience stops before the edge shows.
+    for (const Vec3 target : {down, left}) {
+        const Vec3 look = turn_within_view(gaze, target, 3.0f, camera, eyes, views);
+        check(past(look) <= 0, "a turn for convenience stops before the edge shows");
+        check(dot(look, target) > dot(gaze, target), "it still turns toward the target");
+        check(std::acos(dot(turn_within_view(gaze, target, 0.1f, camera, eyes, views), gaze)) < 0.101f,
+              "it keeps to its limit");
+    }
+    // A target close by is reached, however little room there is.
+    const Vec3 beside = transform_direction(head * rotation_x(-0.05f), {0, 0, -1});
+    check(length(turn_within_view(gaze, beside, 0.26f, eyes[0], eyes, views) - beside) < 1e-4f,
+          "a target close by is reached");
+}
+
 int main() {
     test_world_ui();
     test_swing_trail();
@@ -1546,6 +1600,7 @@ int main() {
     test_held_moves();
     test_ability4_binding();
     test_stereo_math();
+    test_view_cover();
     test_screen_placement_and_hits();
     test_rigid_inverse();
     test_stick();

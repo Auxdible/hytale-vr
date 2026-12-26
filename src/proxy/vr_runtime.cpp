@@ -31,6 +31,7 @@
 #include "../core/text_entry.h"
 #include "../core/teleport.h"
 #include "../core/two_hands.h"
+#include "../core/view_cover.h"
 #include "avatar.h"
 #include "gl_api.h"
 #include "gl_hooks.h"
@@ -2345,13 +2346,13 @@ void prepare_world(const Settings& s, bool showed_world) {
         if (!g_act.aiming && !by_hand && s.aim_actions_by_hand && fresh_aim && g_held_kind != "bow") {
             const Vec3 hand_look = aim_look_now(ray_direction);
             const float limit = 0.26f;  // about 15 degrees
-            const float cosine = std::clamp(dot(hand_look, forward), -1.0f, 1.0f);
-            if (std::acos(cosine) <= limit) {
-                aim = hand_look;
-            } else {
-                const Vec3 side = hand_look - forward * cosine;
-                if (length(side) > 1e-4f) aim = normalize(forward * std::cos(limit) + normalize(side) * std::sin(limit));
+            Mat4 eye_projection[2], eye_view[2];
+            for (int e = 0; e < 2; ++e) {
+                const ::vr::EVREye eye = e == 0 ? ::vr::Eye_Left : ::vr::Eye_Right;
+                eye_projection[e] = eye_projection_near(e);
+                eye_view[e] = inverse_rigid(g_hmd * from_rows34(::vr::VRSystem()->GetEyeToHeadTransform(eye).m));
             }
+            aim = turn_within_view(forward, hand_look, limit, stereo::engine_projection(), eye_projection, eye_view);
         }
         const float target_yaw = MouseFollower::wrap(yaw_of(aim) + g_yaw_offset);
         const float close = shoots() ? 0.012f : 0.02f;

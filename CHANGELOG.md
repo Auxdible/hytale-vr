@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Attacking, mining or using something away from where you look no longer blanks
+  out part of your view. Hytale's camera turns to what your hand points at so
+  the hit lands there, and Hytale only draws what its camera faces. The missing
+  part now shows what was last there until the camera is back, so things in it
+  stand still for that long. What you hit doesn't change.
 - Enemy health bars and damage numbers sit over the enemy, at its distance, in
   both eyes. They used to float on the HUD panel, away from what they belong to.
 - The hotbar on your hand shows your off hand's slot too, and touching it

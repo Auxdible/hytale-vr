@@ -65,6 +65,7 @@ add_library(hytalevr_proxy SHARED
     src/proxy/proxy.cpp
     src/proxy/sdl_hooks.cpp
     src/proxy/stereo.cpp
+    src/proxy/view_fill.cpp
     src/proxy/vr_runtime.cpp
     src/proxy/vr_scene.cpp
     src/proxy/world_ui.cpp

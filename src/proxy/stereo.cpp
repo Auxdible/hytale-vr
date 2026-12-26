@@ -24,6 +24,7 @@
 #include "gl_hooks.h"
 #include "log.h"
 #include "vr_scene.h"
+#include "view_fill.h"
 #include "world_ui.h"
 
 namespace hvr::stereo {
@@ -351,6 +352,8 @@ struct Stats {
     int frames = 0, wanted = 0, stale_setup = 0, failed = 0, no_targets = 0, composited = 0, stereo = 0, no_draws = 0;
     long long draw_ticks = 0, draws = 0, doubled = 0, runs = 0, in_runs = 0;
     float smoothed_max = 0;  // the most the steady view sat off Hytale's camera
+    float turned_max = 0;    // the most Hytale's camera was turned from your gaze, radians
+    int filled = 0;          // frames with part of your view filled in (see view_fill.h)
 } g_stats;
 
 void problem(const char* text) {
@@ -1449,6 +1452,8 @@ bool engine_camera(Mat4& view, Vec3& forward, Vec3& position) {
     return true;
 }
 
+Mat4 engine_projection() { return g_mono.projection; }
+
 // Where the held item was drawn this frame (see FrameResult).
 struct ItemTarget {
     int frame = -1;
@@ -1520,6 +1525,37 @@ namespace {
 void forget_deleted_textures();
 }
 
+// Puts back what Hytale left out of your view while its camera is turned to
+// your hand's target.
+static void fill_view(const FrameResult& result) {
+    if (!g_eye_valid || g_eye_frame != g_frame || !g_mono.valid) return;
+    view_fill::Frame frame;
+    frame.number = g_frame;
+    frame.width = result.width;
+    frame.height = result.height;
+    for (int e = 0; e < 2; ++e) {
+        frame.fbo[e] = result.eye_fbo[e];
+        frame.eye_projection[e] = g_eye[e].projection;
+        frame.eye_view[e] = g_eye[e].view;
+    }
+    frame.camera_projection = g_mono.projection;
+    frame.camera_view = g_mono.view;
+    frame.camera = g_mono.camera;
+    const Vec3 gaze = transform_direction(g_setup.head, {0, 0, -1});
+    const Vec3 forward{-g_mono.view.at(2, 0), -g_mono.view.at(2, 1), -g_mono.view.at(2, 2)};
+    frame.turned = std::acos(std::clamp(dot(normalize(gaze), normalize(forward)), -1.0f, 1.0f));
+    g_stats.turned_max = std::fmax(g_stats.turned_max, frame.turned);
+    if (view_fill::step(frame)) ++g_stats.filled;
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        const auto degrees = [](float scale) { return 2 * std::atan(1 / scale) * 57.29578f; };
+        const Mat4 &camera = g_mono.projection, &eye = g_eye[0].projection;
+        logf("View: Hytale's camera sees %.0f by %.0f degrees, each of your eyes %.0f by %.0f",
+             degrees(camera.at(0, 0)), degrees(camera.at(1, 1)), degrees(eye.at(0, 0)), degrees(eye.at(1, 1)));
+    }
+}
+
 FrameResult end_frame(int window_w, int window_h) {
     g_render_thread = GetCurrentThreadId();
     forget_deleted_textures();
@@ -1546,6 +1582,7 @@ FrameResult end_frame(int window_w, int window_h) {
         result.hud_fbo = g_hud.fbo();
         result.width = g_window_w;
         result.height = g_window_h;
+        fill_view(result);
     }
     if (g_eye_valid && g_eye_frame == g_frame) {
         for (int e = 0; e < 2; ++e) {
@@ -2952,18 +2989,19 @@ std::string take_frame_stats() {
     const double ms = g_stats.stereo > 0 ? 1000.0 * static_cast<double>(g_stats.draw_ticks) /
                                                static_cast<double>(frequency.QuadPart) / g_stats.stereo
                                          : 0.0;
-    char text[512];
+    char text[640];
     std::snprintf(text, sizeof(text),
                   "%d frames: %d wanted 3D, %d per eye, %d composited, %d no doubled draws, %d late setup, %d camera "
                   "failed, %d no targets; %.1f ms and %lld draws (%lld doubled, %lld of them in %lld runs) per 3D frame in our "
                   "draw hooks; steady view up to "
-                  "%.3f off the camera",
+                  "%.3f off the camera; camera turned up to %.0f degrees from your gaze, view filled in on %d frames",
                   g_stats.frames, g_stats.wanted, g_stats.stereo, g_stats.composited, g_stats.no_draws,
                   g_stats.stale_setup, g_stats.failed, g_stats.no_targets, ms,
                   g_stats.stereo > 0 ? g_stats.draws / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.in_runs / g_stats.stereo : 0LL,
-                  g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max);
+                  g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max,
+                  g_stats.turned_max * 57.29578f, g_stats.filled);
     g_stats = Stats{};
     const std::string ends = take_run_ends();
     return ends.empty() ? text : text + std::string("; runs ended by ") + ends;
