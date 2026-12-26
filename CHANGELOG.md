@@ -4,6 +4,13 @@
 
 - Enemy health bars and damage numbers sit over the enemy, at its distance, in
   both eyes. They used to float on the HUD panel, away from what they belong to.
+- The hotbar on your hand shows your off hand's slot too, and touching it
+  switches to the next item. The tops of the heart and mana are no longer cut
+  off. Hotbar edges you set yourself stay as they are.
+- Swinging a weapon or tool leaves a streak behind the blade again, along the
+  path you swung it, also when you hit nothing. Hytale only draws its own with
+  its swing animation, which a real swing doesn't play. "Streak behind a swung
+  blade" (World tab, on) turns it off.
 - Two-handed crossbows and guns shoot where the barrel points. Shots used to
   follow the main controller while the weapon followed both hands. Taking hold
   no longer makes the weapon jump, small trembles are steadied, and the camera

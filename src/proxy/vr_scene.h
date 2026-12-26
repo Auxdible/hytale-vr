@@ -4,6 +4,7 @@
 
 #include "../core/ammo_label.h"
 #include "../core/blocky_model.h"
+#include "../core/swing_trail.h"
 #include "../core/vrmath.h"
 #include "gl_api.h"
 
@@ -72,6 +73,8 @@ struct SceneView {
     Mat4 ammo_model;
     const AmmoPicture* ammo_picture = nullptr;
     uint64_t ammo_serial = 0;  // changes with the picture
+    // Behind the blade in each hand while it's swung (standing space).
+    std::vector<TrailVertex> trails[2];
     // A line from the item hand to what Hytale will interact with.
     bool target = false;
     int target_hand = 1;
@@ -143,6 +146,8 @@ private:
         uint64_t mesh = 0, image = 0;  // the serials of what's on the GPU
         int count = 0;
     } items_[2];
+    void draw_trails(const Mat4& vp, const SceneView& scene);
+    GLuint trail_vao_ = 0, trail_vbo_ = 0;
     void draw_ammo(const Mat4& vp, const SceneView& scene);
     GLuint ammo_texture_ = 0;
     uint64_t ammo_image_ = 0;  // the serial of what's on the GPU

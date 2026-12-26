@@ -7,12 +7,14 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/hotbar.h"
 #include "../src/core/radial.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/bow_draw.h"
 #include "../src/core/item_fixes.h"
 #include "../src/core/two_hands.h"
+#include "../src/core/swing_trail.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
@@ -222,6 +224,25 @@ void test_settings_round_trip() {
     check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");
     check(near(parse_settings(format_settings(old_hands)).arm_size, 0.4f), "but only once");
     check(near(parse_settings("hand_scale = 0.6\nhand_size = 0.8\n").arm_size, 0.6f), "the new size wins over the old");
+
+    const Settings fresh;
+    const Settings old_bar = parse_settings(
+        "hotbar_width = 0.22\nhotbar_left = 0.31\nhotbar_right = 0.69\nhotbar_top = 0.88\nhotbar_bottom = 0.995\n");
+    check(near(old_bar.hotbar_left, fresh.hotbar_left) && near(old_bar.hotbar_top, fresh.hotbar_top),
+          "a saved hotbar place takes in the off hand and the hearts");
+    check(near(old_bar.hotbar_width / (old_bar.hotbar_right - old_bar.hotbar_left), 0.22f / 0.38f, 1e-3f),
+          "with slots as big as before");
+    check(near(parse_settings(format_settings(old_bar)).hotbar_width, old_bar.hotbar_width), "and grows only once");
+    check(near(parse_settings("hotbar_left = 0.3\nhotbar_top = 0.88\n").hotbar_left, 0.3f), "a place set by hand stays");
+
+    const auto slot_at = [&](float x) {  // x in Hytale's 1920 wide layout
+        return hotbar_slot((x / 1920.0f - fresh.hotbar_left) / (fresh.hotbar_right - fresh.hotbar_left));
+    };
+    check(slot_at(546) == kOffhandSlot && slot_at(597) == -1, "the off hand's slot, and the gap beside it");
+    bool all = true;
+    for (int i = 0; i < 9; ++i) all = all && slot_at(609.0f + 78.0f * (i + 0.5f)) == i;
+    check(all, "the middle of each hotbar slot picks it");
+    check(hotbar_slot(-0.1f) == -1 && hotbar_slot(1.1f) == -1, "nothing beside the hotbar");
 }
 
 void test_stereo_math() {
@@ -1470,8 +1491,42 @@ void test_world_ui() {
     }
 }
 
+void test_swing_trail() {
+    using namespace hvr;
+    const auto swing = [](SwingTrail& trail, float radians_per_second, int frames, float dt) {
+        for (int i = 0; i < frames; ++i) {
+            const float a = radians_per_second * dt * static_cast<float>(i);
+            const Vec3 way{std::sin(a), std::cos(a), 0};
+            trail.step(way * 0.4f, way, 2.8f, dt);
+        }
+    };
+    std::vector<TrailVertex> mesh;
+    SwingTrail trail;
+    swing(trail, 1.0f, 20, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "moving a blade slowly leaves nothing");
+    for (const float dt : {1 / 72.0f, 1 / 25.0f}) {
+        trail.clear();
+        swing(trail, 10, 8, dt);
+        trail.build(mesh);
+        check(!mesh.empty() && mesh.size() % 3 == 0, "a swing leaves a streak");
+        float worst = 0;
+        for (const TrailVertex& v : mesh)
+            if (v.across > 0.5f) worst = std::max(worst, std::fabs(length(Vec3{v.x, v.y, v.z}) - 1));
+        check(worst < 0.03f, "along the arc of the tip, at low frame rates too");
+    }
+    const Vec3 still{0, 1, 0};
+    for (int i = 0; i < 20; ++i) trail.step(still * 0.4f, still, 2.8f, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "and it's gone soon after");
+    trail.step({5, 0.4f, 0}, {5, 1, 0}, 2.8f, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "a jump in tracking leaves none");
+}
+
 int main() {
     test_world_ui();
+    test_swing_trail();
     test_two_hands();
     test_bow();
     test_ammo();

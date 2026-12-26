@@ -404,7 +404,7 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
         changed |= slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
-        hint("Where the hotbar is on your monitor, to cut it out of the HUD:");
+        hint("Where the hotbar is on your monitor, from the off hand's slot to the last one, to cut it out of the HUD:");
         changed |= slider("Hotbar left edge", &s.hotbar_left, 0.0f, 0.95f, "%.2f");
         changed |= slider("Hotbar right edge", &s.hotbar_right, 0.05f, 1.0f, "%.2f");
         changed |= slider("Hotbar top edge", &s.hotbar_top, 0.0f, 0.95f, "%.2f");
@@ -414,6 +414,7 @@ void tab_world(Settings& s) {
     hint("Hytale aims, breaks and places where your right controller points instead of where you look.");
     changed |= ImGui::Checkbox("Swing to hit", &s.swing_to_hit);
     if (s.swing_to_hit) changed |= slider("Swing speed", &s.swing_speed, 0.8f, 6.0f, "%.1f m/s");
+    changed |= ImGui::Checkbox("Streak behind a swung blade", &s.swing_trail);
     changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
