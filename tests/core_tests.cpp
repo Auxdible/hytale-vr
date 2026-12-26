@@ -168,6 +168,17 @@ void test_stick() {
                   occlusion == "( 1.0f - uProjectionMatrix[2][0])( 1.0f - uProjectionMatrix[2][1])",
               "contact shadows know the view is off center");
         check(!add_occlusion_fix(occlusion), "occlusion fix only once");
+        // The same pixel placed both ways contact shadows place it, for an off-center
+        // eye: along its ray, and by the numbers that shader works out. GLSL's m[2][0] is at(0, 2).
+        const Mat4 eye = projection_from_tangents(-1.04f, 0.87f, -1.02f, 0.95f, 0.1f, 1024.0f);
+        for (const float u : {0.0f, 0.3f, 1.0f}) {
+            for (const float v : {0.0f, 0.6f, 1.0f}) {
+                const Vec3 ray = view_corner(eye, u * 2 - 1, v * 2 - 1, 12.0f);
+                const float x = (u * -2.0f / eye.at(0, 0) + (1.0f - eye.at(0, 2)) / eye.at(0, 0)) * -12.0f;
+                const float y = (v * -2.0f / eye.at(1, 1) + (1.0f - eye.at(1, 2)) / eye.at(1, 1)) * -12.0f;
+                check(near(x, ray.x, 1e-3f) && near(y, ray.y, 1e-3f), "contact shadows sample where the pixel is");
+            }
+        }
         check(!add_water_fix(plain) && !add_ripple_fix(plain) && !add_occlusion_fix(plain), "no water in other shaders");
         check(!add_light_fix(plain) && plain == "#version 410 core\nvoid main() {}\n", "other shaders untouched");
     }
