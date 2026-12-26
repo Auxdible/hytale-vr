@@ -2080,6 +2080,31 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     setup.grip[main] = inverse_rigid(g_hmd) * axes * inverse_rigid(p.to_grip);
 }
 
+// The streak behind each blade, along the item as it's drawn. It shows for a
+// swing that hits nothing too, and for a tool's.
+void step_trails(const Settings& s, int main) {
+    static SwingTrail trails[2];
+    for (int hand = 0; hand < 2; ++hand) {
+        float tip = 0;
+        if (hand == main) tip = g_places.known && !g_places.aimed ? g_places.tip : 0;
+        else if (g_items[main].loaded ? g_items[hand].loaded == g_items[main].loaded
+                                      : stereo::offhand_item() && !g_shield_ready)
+            tip = g_places.tip;  // a dagger in each hand
+        const bool swings = swings_to_hit() && g_held_kind != "none" && g_held_kind != "shield";
+        if (!s.swing_trail || !swings || tip < 0.1f || !g_grip_pose_valid[hand] || !g_context.game_relative ||
+            g_context.menu_open || g_gliding) {
+            trails[hand].clear();
+            g_view.trails[hand].clear();
+            continue;
+        }
+        const Mat4& grip = g_grip_pose[hand];
+        // The tip goes faster than the hand, so it takes more to show than to hit.
+        trails[hand].step(transform_point(grip, {0, 0, 0.35f * tip}), transform_point(grip, {0, 0, tip}),
+                          1.3f * s.swing_speed, g_frame_dt);
+        trails[hand].build(g_view.trails[hand]);
+    }
+}
+
 // The line something pointed shoots along, for the next frame's clicks.
 void note_barrel(const stereo::EyeSetup& setup, int main) {
     const GripPlaces& p = g_places;
@@ -2531,6 +2556,7 @@ void prepare_world(const Settings& s, bool showed_world) {
         if (g_grip_pose_valid[hand]) g_grip_pose[hand] = g_hmd * setup.grip[hand];
     }
     note_barrel(setup, grip_hand);
+    step_trails(s, grip_hand);
     stereo::set_eyes(setup);
 }
 
@@ -2755,6 +2781,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.light = 1;
         g_view.target = g_view.arc = g_view.ammo = false;
         g_view.grip_area = g_view.reload_area = 0;
+        g_view.trails[0].clear(), g_view.trails[1].clear();
         for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {
