@@ -143,7 +143,8 @@ void on_draw_buffers(GLsizei count, const GLenum* buffers);
 void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers);
 // Hytale attached, resized or deleted a texture or framebuffer.
 void on_layout_change();                      // something was resized, no telling what
-void on_texture_change(GLuint texture);       // resized or deleted
+void on_texture_change(GLuint texture);       // resized
+void on_delete_textures(GLsizei count, const GLuint* textures);  // call before the real function
 void on_bound_texture_change(GLenum target);  // the same, for the texture bound to target
 void on_attach(GLuint framebuffer, GLenum point, GLuint texture);  // texture 0: anything else
 void on_attach_bound(GLenum target, GLenum point, GLuint texture);
@@ -221,10 +222,17 @@ void add_draw_time(long long ticks);  // QueryPerformanceCounter ticks spent in 
 // One frame's draws, in QueryPerformanceCounter ticks: all of them, those into
 // shadow maps, and the time spent asking the driver about textures and
 // framebuffers (part of the draws' time when a draw needed it).
+//
+// And Hytale's other slow calls, which it makes the most of while a world loads:
+// sending textures and buffers, building shaders, and waiting for the GPU.
+enum class CallKind { Upload, Shader, Wait };
 struct FrameCost {
     long long draw_ticks = 0, shadow_ticks = 0, check_ticks = 0;
     int draws = 0, shadow_draws = 0, checks = 0;
+    long long call_ticks[3] = {};
+    int calls[3] = {};
 };
+void add_call_time(CallKind kind, long long ticks);
 FrameCost take_frame_cost();  // since the last call
 
 // Virtual back buffer: Hytale's window drawing goes to an offscreen buffer of

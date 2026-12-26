@@ -2255,11 +2255,12 @@ struct Timing {
     // Stutters: frames that took much longer than the ones before them, and
     // where the longest one's time went.
     int stutters = 0, pace[4] = {};  // pace: frames shown for 1, 2, 3 or more of the headset's
-    double worst_ms = 0, worst_wait_ms = 0, worst_end_ms = 0;
+    double worst_ms = 0, worst_wait_ms = 0, worst_end_ms = 0, worst_ready_ms = 0;
     stereo::FrameCost worst;
 } g_timing;
 double g_usual_ms = 0;  // how long frames have been taking lately
 LARGE_INTEGER g_frame_done{};
+double g_ready_ms = 0;  // reading the controllers and placing the eyes, after g_frame_done
 
 double ms_between(const LARGE_INTEGER& from, const LARGE_INTEGER& to) {
     LARGE_INTEGER frequency;
@@ -2287,6 +2288,7 @@ void note_stutter(double ms, double wait_ms, double end_ms, const stereo::FrameC
     g_timing.worst_ms = ms;
     g_timing.worst_wait_ms = wait_ms;
     g_timing.worst_end_ms = end_ms;
+    g_timing.worst_ready_ms = g_ready_ms;
     g_timing.worst = cost;
 }
 
@@ -2321,14 +2323,19 @@ std::string take_timing() {
 std::string take_stutters() {
     const Timing& w = g_timing;
     const double draws_ms = ticks_ms(w.worst.draw_ticks);
-    char text[384];
+    double calls_ms = 0;
+    for (long long ticks : w.worst.call_ticks) calls_ms += ticks_ms(ticks);
+    char text[640];
     std::snprintf(text, sizeof(text),
                   "%d stutters; frames shown for 1/2/3/more headset frames: %d/%d/%d/%d; slowest %.1f ms: %.1f ms in %d "
                   "draws (%.1f ms in %d for shadows), %.1f ms in %d checks of textures, %.1f ms waiting for SteamVR, "
-                  "%.1f ms in our end of frame, %.1f ms in the rest of Hytale",
+                  "%.1f ms in our end of frame, %.1f ms getting the next one ready, %.1f ms in %d uploads, %.1f ms in %d "
+                  "shader builds, %.1f ms in %d waits for the GPU, %.1f ms in the rest of Hytale",
                   w.stutters, w.pace[0], w.pace[1], w.pace[2], w.pace[3], w.worst_ms, draws_ms, w.worst.draws,
                   ticks_ms(w.worst.shadow_ticks), w.worst.shadow_draws, ticks_ms(w.worst.check_ticks), w.worst.checks,
-                  w.worst_wait_ms, w.worst_end_ms, w.worst_ms - draws_ms - w.worst_wait_ms - w.worst_end_ms);
+                  w.worst_wait_ms, w.worst_end_ms, w.worst_ready_ms, ticks_ms(w.worst.call_ticks[0]), w.worst.calls[0],
+                  ticks_ms(w.worst.call_ticks[1]), w.worst.calls[1], ticks_ms(w.worst.call_ticks[2]), w.worst.calls[2],
+                  w.worst_ms - draws_ms - calls_ms - w.worst_wait_ms - w.worst_end_ms - w.worst_ready_ms);
     g_timing = Timing{};
     return text;
 }
@@ -2430,6 +2437,8 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         }
     } else {
         if (was_world) {
+            // In front of you, wherever you turned to in the world.
+            if (g_hmd_valid) place_screen_now(settings);
             logf("Back to the big screen");
             set_status("Hytale is on the big screen. Point at it to use the mouse.");
         }
@@ -2481,6 +2490,9 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     controls(g_context, dt);
     prepare_world(settings, world.stereo);
     send_head(settings);
+    LARGE_INTEGER ready;
+    QueryPerformanceCounter(&ready);
+    g_ready_ms = ms_between(now, ready);
 }
 
 }  // namespace hvr::session

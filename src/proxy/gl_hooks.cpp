@@ -135,6 +135,22 @@ PFN_wglSwapIntervalEXT real_wglSwapIntervalEXT = nullptr;
 std::atomic<int> g_game_interval{1};
 std::atomic<bool> g_force_vsync_off{false};
 
+// Times one of Hytale's slow calls for the log's line on the slowest frame.
+struct CallTimer {
+    stereo::CallKind kind;
+    bool on = !internal_call() && stereo::wanted();
+    LARGE_INTEGER start{};
+    explicit CallTimer(stereo::CallKind what) : kind(what) {
+        if (on) QueryPerformanceCounter(&start);
+    }
+    ~CallTimer() {
+        if (!on) return;
+        LARGE_INTEGER end;
+        QueryPerformanceCounter(&end);
+        stereo::add_call_time(kind, end.QuadPart - start.QuadPart);
+    }
+};
+
 #define WATCHING (!internal_call())
 // Before Hytale does anything but a doubled draw with what's bound.
 #define SETTLE \
@@ -175,6 +191,7 @@ void APIENTRY hook_glAttachShader(GLuint program, GLuint shader) {
     real_glAttachShader(program, shader);
 }
 void APIENTRY hook_glLinkProgram(GLuint program) {
+    const CallTimer timer(stereo::CallKind::Shader);
     real_glLinkProgram(program);
     stereo::on_link(program);
     if (WATCHING) census::on_link(program);
@@ -223,6 +240,7 @@ void APIENTRY hook_glBindBufferRange(GLenum target, GLuint index, GLuint buffer,
     if (WATCHING) stereo::on_bind_buffer_range(target, index, buffer, offset, size);
 }
 void APIENTRY hook_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
+    const CallTimer timer(stereo::CallKind::Upload);
     if (WATCHING) census::on_buffer_sub_data(target, offset, size, data);
     real_glBufferSubData(target, offset, size, data);
     if (WATCHING) stereo::on_buffer_sub_data(stereo::buffer_bound(target), offset, size, data);
@@ -362,37 +380,45 @@ void APIENTRY hook_glBindBuffer(GLenum target, GLuint buffer) {
     if (WATCHING) stereo::on_bind_buffer(target, buffer);
 }
 void APIENTRY hook_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glBufferData(target, size, data, usage);
     if (WATCHING) stereo::on_buffer_data(stereo::buffer_bound(target), size, data);
 }
 void APIENTRY hook_glBufferStorage(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glBufferStorage(target, size, data, flags);
     if (WATCHING) stereo::on_buffer_data(stereo::buffer_bound(target), size, data);
 }
 void APIENTRY hook_glNamedBufferData(GLuint buffer, GLsizeiptr size, const void* data, GLenum usage) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferData(buffer, size, data, usage);
     if (WATCHING) stereo::on_buffer_data(buffer, size, data);
 }
 void APIENTRY hook_glNamedBufferStorage(GLuint buffer, GLsizeiptr size, const void* data, GLbitfield flags) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferStorage(buffer, size, data, flags);
     if (WATCHING) stereo::on_buffer_data(buffer, size, data);
 }
 void APIENTRY hook_glNamedBufferSubData(GLuint buffer, GLintptr offset, GLsizeiptr size, const void* data) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferSubData(buffer, offset, size, data);
     if (WATCHING) stereo::on_buffer_sub_data(buffer, offset, size, data);
 }
 void* APIENTRY hook_glMapBuffer(GLenum target, GLenum access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapBuffer(target, access);
     // Whole-buffer maps: the shadow learns the length from BufferData.
     if (WATCHING) stereo::on_map(stereo::buffer_bound(target), 0, 0, 0, pointer);
     return pointer;
 }
 void* APIENTRY hook_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapBufferRange(target, offset, length, access);
     if (WATCHING) stereo::on_map(stereo::buffer_bound(target), offset, length, access, pointer);
     return pointer;
 }
 GLboolean APIENTRY hook_glUnmapBuffer(GLenum target) {
+    const CallTimer timer(stereo::CallKind::Upload);
     if (WATCHING) stereo::on_unmap(stereo::buffer_bound(target));
     return real_glUnmapBuffer(target);
 }
@@ -401,16 +427,19 @@ void APIENTRY hook_glFlushMappedBufferRange(GLenum target, GLintptr offset, GLsi
     real_glFlushMappedBufferRange(target, offset, length);
 }
 void* APIENTRY hook_glMapNamedBuffer(GLuint buffer, GLenum access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapNamedBuffer(buffer, access);
     if (WATCHING) stereo::on_map(buffer, 0, 0, 0, pointer);
     return pointer;
 }
 void* APIENTRY hook_glMapNamedBufferRange(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapNamedBufferRange(buffer, offset, length, access);
     if (WATCHING) stereo::on_map(buffer, offset, length, access, pointer);
     return pointer;
 }
 GLboolean APIENTRY hook_glUnmapNamedBuffer(GLuint buffer) {
+    const CallTimer timer(stereo::CallKind::Upload);
     if (WATCHING) stereo::on_unmap(buffer);
     return real_glUnmapNamedBuffer(buffer);
 }
@@ -549,18 +578,22 @@ void APIENTRY hook_glNamedFramebufferRenderbuffer(GLuint a, GLenum b, GLenum c, 
     if (WATCHING) stereo::on_attach(a, b, 0);
 }
 void APIENTRY hook_glTexStorage2D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTexStorage2D(a, b, c, d, e);
     if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTexStorage3D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e, GLsizei f) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTexStorage3D(a, b, c, d, e, f);
     if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTextureStorage2D(GLuint a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTextureStorage2D(a, b, c, d, e);
     if (WATCHING) stereo::on_texture_change(a);
 }
 void APIENTRY hook_glTexImage3D(GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLsizei f, GLint g, GLenum h, GLenum i, const void* j) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTexImage3D(a, b, c, d, e, f, g, h, i, j);
     if (WATCHING) stereo::on_bound_texture_change(a);
 }
@@ -598,6 +631,7 @@ void APIENTRY hook_glDisablei(GLenum cap, GLuint index) {
     if (WATCHING && index == 0) stereo::on_enable(cap, false);
 }
 void APIENTRY hook_glGenerateMipmap(GLenum target) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glGenerateMipmap(target);
     if (WATCHING) stereo::after_generate_mipmap(target);
 }
@@ -622,6 +656,33 @@ void APIENTRY hook_glClearTexSubImage(GLuint texture, GLint level, GLint x, GLin
     real_glClearTexSubImage(texture, level, x, y, z, width, height, depth, format, type, data);
     if (WATCHING) stereo::after_clear_texture_part(texture, level, x, y, z, width, height, depth, format, type, data);
 }
+
+// Only timed.
+#define HVR_TIMED(name, ret, kind, params, args) \
+    using PFN_##name = ret(APIENTRY*) params; \
+    PFN_##name real_##name = nullptr; \
+    ret APIENTRY hook_##name params { \
+        const CallTimer timer(stereo::CallKind::kind); \
+        return real_##name args; \
+    }
+HVR_TIMED(glCompileShader, void, Shader, (GLuint a), (a))
+HVR_TIMED(glGetShaderiv, void, Shader, (GLuint a, GLenum b, GLint* c), (a, b, c))
+HVR_TIMED(glGetProgramiv, void, Shader, (GLuint a, GLenum b, GLint* c), (a, b, c))
+HVR_TIMED(glClientWaitSync, GLenum, Wait, (void* a, GLbitfield b, uint64_t c), (a, b, c))
+HVR_TIMED(glGetBufferSubData, void, Wait, (GLenum a, GLintptr b, GLsizeiptr c, void* d), (a, b, c, d))
+HVR_TIMED(glFinish, void, Wait, (), ())
+HVR_TIMED(glReadPixels, void, Wait, (GLint a, GLint b, GLsizei c, GLsizei d, GLenum e, GLenum f, void* g), (a, b, c, d, e, f, g))
+HVR_TIMED(glGetTexImage, void, Wait, (GLenum a, GLint b, GLenum c, GLenum d, void* e), (a, b, c, d, e))
+HVR_TIMED(glTexSubImage2D, void, Upload,
+          (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei f, GLenum g, GLenum h, const void* i),
+          (a, b, c, d, e, f, g, h, i))
+HVR_TIMED(glTexSubImage3D, void, Upload,
+          (GLenum a, GLint b, GLint c, GLint d, GLint e, GLsizei f, GLsizei g, GLsizei h, GLenum i, GLenum j, const void* k),
+          (a, b, c, d, e, f, g, h, i, j, k))
+HVR_TIMED(glCompressedTexSubImage3D, void, Upload,
+          (GLenum a, GLint b, GLint c, GLint d, GLint e, GLsizei f, GLsizei g, GLsizei h, GLenum i, GLsizei j, const void* k),
+          (a, b, c, d, e, f, g, h, i, j, k))
+HVR_TIMED(glCopyBufferSubData, void, Upload, (GLenum a, GLenum b, GLintptr c, GLintptr d, GLsizeiptr e), (a, b, c, d, e))
 
 BOOL WINAPI hook_wglSwapIntervalEXT(int interval) {
     g_game_interval = interval;
@@ -733,6 +794,18 @@ const Hook kHooks[] = {
     HVR_HOOK(glClearBufferuiv),
     HVR_HOOK(glClearTexImage),
     HVR_HOOK(glClearTexSubImage),
+    HVR_HOOK(glCompileShader),
+    HVR_HOOK(glGetShaderiv),
+    HVR_HOOK(glGetProgramiv),
+    HVR_HOOK(glClientWaitSync),
+    HVR_HOOK(glGetBufferSubData),
+    HVR_HOOK(glFinish),
+    HVR_HOOK(glReadPixels),
+    HVR_HOOK(glGetTexImage),
+    HVR_HOOK(glTexSubImage2D),
+    HVR_HOOK(glTexSubImage3D),
+    HVR_HOOK(glCompressedTexSubImage3D),
+    HVR_HOOK(glCopyBufferSubData),
     HVR_HOOK(wglSwapIntervalEXT),
 };
 
@@ -820,6 +893,19 @@ Notice notice_for(const char* name) {
 }
 
 }  // namespace
+
+// Exports we only time: the plain hook table holds them too.
+void* timed_export(const char* name, void* real) {
+    for (const char* timed : {"glFinish", "glReadPixels", "glGetTexImage", "glTexSubImage2D"}) {
+        if (std::strcmp(timed, name) != 0) continue;
+        for (const Hook& hook : kHooks) {
+            if (std::strcmp(hook.name, name) != 0) continue;
+            *hook.real = real;
+            return hook.hook;
+        }
+    }
+    return real;
+}
 
 void* guard(void* real) { return guard_memory().make(real, kEndRun); }
 bool guards_ready() { return !guard_memory().failed; }
