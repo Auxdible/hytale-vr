@@ -31,6 +31,14 @@
   a dark cuff could stick up as a block on top of your wrist.
 - The hotbar on your hand hides while the inventory, a chest or another of
   Hytale's screens is open.
+- Going through a portal or joining a server no longer leaves the loading screen
+  broken in the headset, with the last world frozen in one eye and the cursor
+  smeared across it. The loading screen shows on the big screen, in front of
+  wherever you're facing.
+- A portal within the same world no longer shows one frame from the wrong place.
+- The log's "Stutters" line also says how long the slowest frame spent sending
+  textures and buffers, building shaders, waiting for the graphics card and
+  getting the next frame ready, to find what lags while a world loads.
 - Bows, crossbows and guns show how many shots are left, floating beside the
   hand that holds them: "5/24" is 5 loaded and 24 more arrows on you, a plain
   "24" is a weapon that shoots straight from your bag, and it turns red when

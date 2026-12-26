@@ -276,6 +276,7 @@ int g_main_w = 0, g_main_h = 0;    // Hytale's full-resolution 3D target size
 int g_window_w = 0, g_window_h = 0;
 bool g_composited = false;
 bool g_hud_since_composite = false;
+bool g_world_drawn = false;  // something was drawn with Hytale's camera into its 3D targets this frame
 int g_stereo_draws = 0, g_composites = 0;
 Mono g_mono;
 Eye g_eye[2];
@@ -827,6 +828,10 @@ Vec3 steady_offset(const Vec3& camera) {
     return offset;
 }
 
+// How far a view fixed to a spot in the world may be from Hytale's camera (world
+// units) before the camera must have been moved. Walking away catches up at 2.
+constexpr float kLockedReach = 4.0f;
+
 // gl_Position.z *= 0.55 in Hytale's first-person shaders.
 constexpr float kFirstPersonDepth = 0.55f;
 
@@ -834,7 +839,12 @@ void compute_eyes(const Mono& mono) {
     const float s = g_setup.world_scale;
     const Vec3 steady = steady_offset(mono.camera);
     // Uses this frame's camera, so a world-locked view doesn't trail the character.
-    const Vec3 body = g_setup.world_locked
+    // Through a portal the camera lands far from the spot the view was fixed to,
+    // which only moves along at the end of the frame.
+    const float away_x = g_setup.anchor.x - mono.camera.x, away_z = g_setup.anchor.z - mono.camera.z;
+    const bool moved_away = g_setup.world_locked && away_x * away_x + away_z * away_z > kLockedReach * kLockedReach;
+    const Vec3 body = moved_away ? Vec3{0, g_setup.lift, 0}
+                      : g_setup.world_locked
                           ? Vec3{g_setup.anchor.x - mono.camera.x, g_setup.lift, g_setup.anchor.z - mono.camera.z}
                           : Vec3{g_setup.anchor.x + steady.x, g_setup.lift + steady.y, g_setup.anchor.z + steady.z};
     g_view_offset = body;
@@ -1461,8 +1471,13 @@ void set_item_fixes(const std::string& fixes) {
 }
 
 
+namespace {
+void forget_deleted_textures();
+}
+
 FrameResult end_frame(int window_w, int window_h) {
     g_render_thread = GetCurrentThreadId();
+    forget_deleted_textures();
     FrameResult result;
     for (int i = 0; i < 2; ++i) g_item_sides_last[i] = g_item_sides[i], g_item_sides[i] = false;
     release_depth_clamp();
@@ -1517,6 +1532,7 @@ FrameResult end_frame(int window_w, int window_h) {
     g_failed_frame = false;
     g_composited = false;
     g_hud_since_composite = false;
+    g_world_drawn = false;
     g_stereo_draws = g_composites = 0;
     g_window_w = window_w;
     g_window_h = window_h;
@@ -1641,6 +1657,70 @@ void on_texture_change(GLuint texture) {
     if (!texture) return;
     std::lock_guard lock(g_watched_mutex);
     if (g_watched_textures.count(texture)) ++g_layout_epoch;
+}
+
+namespace {
+
+std::mutex g_deleted_mutex;
+std::vector<GLuint> g_deleted_elsewhere;  // textures deleted by other threads
+
+// OpenGL gives a deleted texture's name to the next new one. Without this, an
+// icon could inherit the right eye's copy of one of Hytale's old 3D targets,
+// and be taken for the world.
+void forget_texture(GLuint texture) {
+    if (!texture || texture >= g_textures.size()) return;
+    TextureInfo& info = g_textures[texture];
+    if (info.twin) {
+        settle_fb();
+        // Framebuffers keep a deleted texture alive, so their copies go too.
+        for (auto& [fb, fbo] : g_fbos) {
+            bool uses = false;
+            for (const Attachment& a : fbo.attachments)
+                if (a.type == static_cast<GLint>(gl::TEXTURE) && a.name == texture) uses = true;
+            if (!uses) continue;
+            if (fbo.twin && g_item_target.fbo[1] == fbo.twin) g_item_target.frame = -1;
+            destroy_twin_fbo(fbo);
+            fbo.stereo = false;
+            fbo.frame_checked = fbo.epoch_checked = -1;
+        }
+        glr.glDeleteTextures(1, &info.twin);
+    }
+    info = TextureInfo{};
+    std::lock_guard lock(g_watched_mutex);
+    g_watched_textures.erase(texture);
+}
+
+void forget_deleted_textures() {
+    std::vector<GLuint> names;
+    {
+        std::lock_guard lock(g_deleted_mutex);
+        names.swap(g_deleted_elsewhere);
+    }
+    for (GLuint texture : names) forget_texture(texture);
+}
+
+}  // namespace
+
+void on_delete_textures(GLsizei count, const GLuint* textures) {
+    if (count <= 0 || !textures) return;
+    for (GLsizei i = 0; i < count; ++i) on_texture_change(textures[i]);
+    if (!on_render_thread()) {
+        std::lock_guard lock(g_deleted_mutex);
+        g_deleted_elsewhere.insert(g_deleted_elsewhere.end(), textures, textures + count);
+        return;
+    }
+    for (GLsizei i = 0; i < count; ++i) {
+        const GLuint texture = textures[i];
+        if (!texture) continue;
+        forget_texture(texture);
+        // Deleting unbinds it.
+        for (int unit = 0; unit < kUnits; ++unit) {
+            if (t.tex2d[unit] == texture) t.tex2d[unit] = 0;
+            if (t.tex2d_array[unit] == texture) t.tex2d_array[unit] = 0;
+        }
+        for (ImageBinding& image : t.images)
+            if (image.texture == texture) image = ImageBinding{};
+    }
 }
 
 void on_bound_texture_change(GLenum target) {
@@ -2001,7 +2081,9 @@ bool draw_begin(GLenum mode, GLsizei count) {
         p.kind = Kind::Target;
     } else {
         const bool fullscreen = (mode == gl::TRIANGLES || mode == gl::TRIANGLE_STRIP) && count > 0 && count <= 6;
-        if (fullscreen && (!g_composited || !g_hud_since_composite) && samples_stereo_texture()) {
+        // Only a frame with the world in it has a final picture: a loading screen's
+        // own images aren't one, whatever textures they use.
+        if (g_world_drawn && fullscreen && (!g_composited || !g_hud_since_composite) && samples_stereo_texture()) {
             p.kind = Kind::Composite;
         } else if (g_composited) {
             p.kind = Kind::Hud;
@@ -2027,6 +2109,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
                 p.ubo_index = info.scene_binding;
                 bind_eye_ubo(p, p.first);
                 if (p.kind == Kind::Target) {
+                    g_world_drawn = true;
                     hold_depth_clamp();
                     note_world_depth();
                 }
@@ -2521,7 +2604,7 @@ void after_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0
         if (!draw) return;
         draw_twin = draw->twin;
     } else {
-        if (!read || !(mask & gl::COLOR_BUFFER_BIT)) return;
+        if (!read || !g_world_drawn || !(mask & gl::COLOR_BUFFER_BIT)) return;
         composite = true;
         begin_composite();
         draw_twin = g_eye_targets[1].fbo();
@@ -2676,6 +2759,13 @@ void add_draw_time(long long ticks) {
     g_shadow_draw = false;
     g_cost.shadow_ticks += ticks;
     ++g_cost.shadow_draws;
+}
+
+void add_call_time(CallKind kind, long long ticks) {
+    if (!on_render_thread()) return;
+    const int at = static_cast<int>(kind);
+    g_cost.call_ticks[at] += ticks;
+    ++g_cost.calls[at];
 }
 
 FrameCost take_frame_cost() {
