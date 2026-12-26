@@ -30,6 +30,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     private volatile boolean headFailed = false;
     /** A failing teleport is asked about many times a second; its cause is logged once. */
     private volatile boolean teleportWarned;
+    private volatile boolean moveWarned;
 
     public HytaleVrPlugin(JavaPluginInit init) {
         super(init);
@@ -137,6 +138,26 @@ public final class HytaleVrPlugin extends JavaPlugin {
                     result = teleport.jump() ? "no error" : "walk";
                 }
                 client.send(teleport.reply(result));
+            });
+            return;
+        }
+        if (line.startsWith("MOVE ")) {
+            final MoveMessage move = MoveMessage.parse(line);
+            if (move == null) return;
+            final PlayerRef player = vrPlayer();
+            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+            // No answer means nothing to hold on to.
+            if (world == null) return;
+            world.execute(() -> {
+                String result;
+                try {
+                    result = MoveHandler.handle(player, world, move);
+                } catch (RuntimeException | LinkageError e) {
+                    if (!moveWarned) getLogger().at(Level.WARNING).withCause(e).log("VR climbing or swimming failed");
+                    moveWarned = true;
+                    result = "0 lost 0";
+                }
+                client.send("MOVE " + move.id() + " " + result);
             });
             return;
         }

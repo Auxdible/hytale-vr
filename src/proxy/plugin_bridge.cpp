@@ -52,6 +52,17 @@ std::string format_teleport_message(bool jump, int id, const HandRay& ray, const
     return (jump ? "JUMP " : "ARC ") + std::to_string(id) + format_aim_message(ray, look).substr(3);
 }
 
+std::string format_move_message(int id, int climb, int hold, int hands, const float numbers[15]) {
+    std::string line = "MOVE " + std::to_string(id) + " " + std::to_string(climb) + " " + std::to_string(hold) + " " +
+                       std::to_string(hands);
+    for (int i = 0; i < 15; ++i) {
+        char text[32]{};
+        std::snprintf(text, sizeof(text), " %.4f", numbers[i]);
+        line += text;
+    }
+    return line + "\n";
+}
+
 std::string format_hello_message(const std::string& role) {
     return "HELLO " + role + " " + std::to_string(kPluginBridgeProtocol) + "\n";
 }

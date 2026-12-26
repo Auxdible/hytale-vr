@@ -30,6 +30,7 @@
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
 #include "../core/teleport.h"
+#include "../core/hand_moves.h"
 #include "../core/two_hands.h"
 #include "../core/view_cover.h"
 #include "avatar.h"
@@ -381,6 +382,16 @@ HandRay g_arc_ray;
 // Until when Hytale's camera may still be moving to where a jump landed.
 // Nothing smooths, anchors or learns from its motion meanwhile.
 uint64_t g_jump_settles_at = 0;
+// Climbing and swimming with your hands (see ClimbHands).
+ClimbHands g_climb;
+Vec3 g_strokes;             // what your strokes pushed since the last message, standing space
+uint64_t g_move_sent_at = 0;
+uint64_t g_leapt_at = 0;    // when you last let go of a wall
+// Your hands, water or a leap carry you: the view goes along with your
+// character, and no steps are taken after your head.
+bool carried_by_hands() {
+    return g_climb.moving() || g_climb.swim || (g_leapt_at && GetTickCount64() - g_leapt_at < 700);
+}
 bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 
 void poll_plugin() {
@@ -466,6 +477,14 @@ void poll_plugin() {
             g_arcs_asked.pop_front();
             continue;
         }
+        MoveAnswer move;
+        if (parse_move(line, move)) {
+            const bool swam = g_climb.swim, was_over = g_climb.over;
+            if (g_climb.take(move, GetTickCount64())) g_leapt_at = GetTickCount64();
+            if (g_climb.swim != swam) logf(g_climb.swim ? "Plugin: swimming" : "Plugin: not swimming");
+            if (g_climb.over && !was_over) logf("Climbing over a ledge");
+            continue;
+        }
         if (line.rfind("JUMP ", 0) == 0) {
             const bool ok = line.size() > 3 && line.compare(line.size() - 3, 3, " ok") == 0;
             // The camera moves around the time this arrives.
@@ -489,6 +508,7 @@ void poll_plugin() {
         g_held = {};
         g_damage = DamageBuzz{};
         g_teleport.forget_plugin(), g_arcs_asked.clear();
+        g_climb.forget_plugin(), g_strokes = {};
     }
 }
 
@@ -613,9 +633,79 @@ void send_head(const Settings& s) {
     }
     const Vec3 offset = transform_direction(rotation_y(g_yaw_offset), position_of(g_hmd) - g_neutral) * s.world_scale +
                         stereo::view_offset();
+    // Going over a ledge, your head may brush the edge for a moment.
+    if (g_climb.over) {
+        g_wall_fade.away = g_wall_fade.blocked = false;
+        return;
+    }
     if (!g_wall_fade.ask(length(offset), GetTickCount64())) return;
     const float from_eye[3] = {offset.x, offset.y, offset.z}, look_axes[3] = {look.x, look.y, look.z};
     plugin().send_line(format_head_message(from_eye, look_axes));
+}
+
+// Taking hold of blocks and swimming. Runs whatever else the controllers are
+// doing, so a menu or the keyboard doesn't drop you off a wall. free: whether
+// each grip may take hold. can_start: you're playing, not in a menu or chat.
+void move_by_hands(const Settings& s, const bool down[2], const bool free[2], bool can_start, float dt) {
+    const uint64_t now = GetTickCount64();
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    const bool ready = s.controller_input && plugin().connected() && g_world_frame && g_world_aligned && g_hmd_valid &&
+                       !g_mounted && !g_gliding && stereo::engine_camera(engine_view, look, engine_position);
+    const bool may[2] = {free[0] && can_start && g_view.hands[0].valid, free[1] && can_start && g_view.hands[1].valid};
+    const int before = g_climb.holder;
+    g_climb.step(down, may, ready && s.climb_mode > 0, now);
+    for (int hand = 0; hand < 2; ++hand)
+        if (g_climb.took[hand]) haptic(s, hand, 0.05f, 110.0f, 0.7f);
+    if (before >= 0 && g_climb.holder < 0) g_leapt_at = now;
+    if (!ready || (s.climb_mode == 0 && !s.swim_strokes)) {
+        g_strokes = {};
+        return;
+    }
+    const Vec3 facing = normalize(transform_direction(g_hmd, {0, 0, -1}));
+    if (g_climb.swim && s.swim_strokes && can_start && g_climb.holder < 0) {
+        static float buzz[2] = {};
+        for (int hand = 0; hand < 2; ++hand) {
+            // A hand that's using something, or on a bow, isn't swimming.
+            if (!g_view.hands[hand].valid || boolean(hand == 0 ? g_actions.secondary : g_actions.primary).down) continue;
+            const Vec3 push = stroke_push(g_hand_velocity[hand], facing, dt);
+            g_strokes = g_strokes + push;
+            if ((buzz[hand] -= dt) <= 0 && length(push) > 1.5f * dt) {
+                haptic(s, hand, 0.012f, 60.0f, std::clamp(g_hand_speed[hand] * 0.08f, 0.0f, 0.3f));
+                buzz[hand] = 0.05f;
+            }
+        }
+    } else {
+        g_strokes = {};
+    }
+    // Often enough to follow your hands while they move you, and now and then
+    // otherwise, to know what they could hold. Taking or leaving a hold goes at once.
+    const bool busy = g_climb.moving() || g_climb.swim;
+    if (before == g_climb.holder && now - g_move_sent_at < (busy ? 28u : 80u)) return;
+    g_move_sent_at = now;
+    const Mat4 turn = rotation_y(g_yaw_offset);
+    float numbers[15]{};
+    const auto put = [&](int at, const Vec3& v, float most) {
+        numbers[at] = std::clamp(v.x, -most, most);
+        numbers[at + 1] = std::clamp(v.y, -most, most);
+        numbers[at + 2] = std::clamp(v.z, -most, most);
+    };
+    put(0, look, 1);
+    int hands = 0;
+    for (int hand = 0; hand < 2; ++hand) {
+        if (!g_view.hands[hand].valid) continue;
+        const Vec3 palm = position_of(g_view.hands[hand].pose * translation(kPalm));
+        const Vec3 offset = transform_direction(turn, palm - g_neutral) * s.world_scale + stereo::view_offset();
+        if (length(offset) > 3.9f) continue;  // the plugin wouldn't take it
+        hands |= 1 << hand;
+        put(3 + hand * 3, offset, 4);
+    }
+    // Letting go, how the hand that let go was moving throws you.
+    const int puller = g_climb.holder >= 0 ? g_climb.holder : before;
+    if (puller >= 0) put(9, transform_direction(turn, g_hand_velocity[puller]) * s.world_scale, 39);
+    put(12, transform_direction(turn, g_strokes), 39);
+    if (plugin().send_line(format_move_message(g_climb.next_id(), s.climb_mode, g_climb.holder + 1, hands, numbers)))
+        g_strokes = {};
 }
 
 // The hand whose stick moves you.
@@ -986,8 +1076,15 @@ void controls(const FrameContext& context, float dt) {
     const int free_hand = 1 - item_hand(s);
     const bool grabbing = g_grab.step(boolean(free_hand == 0 ? g_actions.crouch : g_actions.hotbar_next).down,
                                       chord_world && g_two_hand_near);
-    const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0);
-    const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1);
+    // Either grip takes hold of a block that hand is at, and then does nothing
+    // else either. The item goes first.
+    {
+        const bool down[2] = {boolean(g_actions.crouch).down, boolean(g_actions.hotbar_next).down};
+        const bool free[2] = {!(grabbing && free_hand == 0), !(grabbing && free_hand == 1)};
+        move_by_hands(s, down, free, chord_world && !g_typing.up && !g_radial.open, dt);
+    }
+    const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0];
+    const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) && !g_climb.grip[1];
     const bool chord_grip = chord_world && right_grip;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
@@ -1153,7 +1250,12 @@ void controls(const FrameContext& context, float dt) {
                               (s.left_handed ? left_trigger.down : right_trigger.down);
         for (int hand = 0; hand < 2; ++hand) {
             if (hand != attack_hand && !stereo::offhand_item()) continue;
-            const float speed = g_hand_speed[hand];
+            float speed = g_hand_speed[hand];
+            // Reaching for the next hold, or a swim stroke, isn't a swing.
+            if (g_climb.moving() ||
+                (g_climb.swim && s.swim_strokes &&
+                 !swings_in_water(g_hand_velocity[hand], normalize(transform_direction(g_hmd, {0, 0, -1})))))
+                speed = 0;
             if (charging && hand == attack_hand) {
                 g_swing.armed[hand] = false;
                 g_swing.pending[hand] = false;
@@ -1394,11 +1496,11 @@ void controls(const FrameContext& context, float dt) {
         // Teleporting, a push forward aims an arc instead of walking. Riding
         // and gliding are always steered with the stick.
         const bool can_teleport = s.move_mode == 1 && play && !pointer_mode && g_world_frame && g_world_aligned &&
-                                  g_hmd_valid && g_plugin_connected && !g_mounted && !g_gliding &&
+                                  g_hmd_valid && g_plugin_connected && !g_mounted && !g_gliding && !g_climb.moving() &&
                                   moving_hand(s).valid;
         const TeleportStick::Out go = g_teleport.step(can_teleport, mx, my, s.deadzone, GetTickCount64());
         if (go.ask || go.jump) send_teleport(s, go.jump, go.id);
-        if (!go.walk) mx = my = 0;
+        if (!go.walk || g_climb.moving()) mx = my = 0;
     }
     {
         // In the world the stick walks where you look (or your other hand
@@ -2394,7 +2496,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     // in your room, and the character steps after your head. Stick movement,
     // falling and the like carry the view along with the character.
     const bool walk = s.room_walk && !s.seated && s.controller_input && have_engine && showed_world && g_context.game_relative &&
-                      !g_context.menu_open;
+                      !g_context.menu_open && !carried_by_hands();
     // So does a jump, however many frames Hytale takes over it.
     const bool lock = walk && !g_stick_moving && !jump_settling();
     if (lock && !g_room_locked) g_room_anchor = engine_position + g_body_offset;
@@ -2551,6 +2653,11 @@ void prepare_world(const Settings& s, bool showed_world) {
     find_places(s, setup, grip_hand);
     mark_spot(s, setup, grip_hand);
     two_hand_grip(s, setup, grip_hand);
+    // A hand lights up a little at a block it can take hold of.
+    for (int hand = 0; hand < 2; ++hand) {
+        if (g_climb.holder == hand) g_view.hands[hand].glow = 1;
+        else if (g_climb.touch & (1 << hand)) g_view.hands[hand].glow = std::fmax(g_view.hands[hand].glow, 0.3f);
+    }
     if (!g_gliding) draw_items(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {

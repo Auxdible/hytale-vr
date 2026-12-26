@@ -21,6 +21,7 @@
 #include "../src/core/stereo_math.h"
 #include "../src/core/text_entry.h"
 #include "../src/core/teleport.h"
+#include "../src/core/hand_moves.h"
 #include "../src/core/view_cover.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
@@ -1040,6 +1041,77 @@ void test_damage_buzz() {
     check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
 }
 
+void test_hand_moves() {
+    using namespace hvr;
+    MoveAnswer a;
+    check(parse_move("MOVE 4 3 hold 1", a) && a.id == 4 && a.touch == 3 && a.swim && a.state == MoveAnswer::State::Hold,
+          "a move answer");
+    check(!parse_move("MOVE 4 3 what 1", a) && !parse_move("MOVE 4", a) && !parse_move("AIM none none", a), "not others");
+
+    const auto answer = [](int id, int touch, MoveAnswer::State state, bool swim = false) {
+        MoveAnswer m;
+        m.id = id, m.touch = touch, m.state = state, m.swim = swim;
+        return m;
+    };
+    using State = MoveAnswer::State;
+    const bool none[2] = {false, false}, left[2] = {true, false}, right[2] = {false, true}, both[2] = {true, true};
+    {
+        ClimbHands c;
+        c.step(left, both, true, 1000);
+        check(c.holder == -1 && !c.grip[0], "a grip in the air holds nothing");
+        c.take(answer(c.next_id(), 1, State::None), 1010);
+        c.step(left, both, true, 1020);
+        check(c.holder == -1, "nor does one already held when it gets to a block");
+        c.step(none, both, true, 1030);
+        c.step(left, both, true, 1040);
+        check(c.holder == 0 && c.took[0] && c.grip[0], "pressed at a block it takes hold");
+        c.take(answer(1, 0, State::Lost), 1045);
+        check(c.holder == 0, "an answer from before doesn't let go");
+        c.take(answer(c.next_id(), 3, State::Hold), 1050);
+        c.step(both, both, true, 1060);
+        check(c.holder == 1 && c.grip[0], "the hand that took hold last pulls");
+        c.step(left, both, true, 1070);
+        check(c.holder == 0 && !c.grip[1], "and leaves you on the other");
+        check(c.take(answer(c.next_id(), 1, State::Lost), 1080) && c.holder == -1 && c.grip[0],
+              "a lost hold lets go, and that grip still does nothing else");
+        c.step(left, both, true, 1090);
+        check(c.holder == -1, "until it's pressed again");
+        c.step(none, both, true, 1100);
+        check(!c.grip[0], "let go");
+    }
+    {
+        ClimbHands c;
+        c.take(answer(1, 3, State::None, true), 1000);
+        check(c.swim, "swimming");
+        c.step(right, left, true, 1010);
+        check(c.holder == -1, "a grip that holds an item doesn't take a block");
+        c.step(none, both, true, 1500);
+        check(!c.swim && c.touch == 0, "old answers don't count");
+        c.take(answer(2, 3, State::None), 1510);
+        c.step(right, both, true, 1520);
+        c.step(right, both, false, 1530);
+        check(c.holder == -1, "off when it can't be used");
+    }
+    const Vec3 ahead{0, 0, -1};
+    Vec3 swum;
+    for (int i = 0; i < 45; ++i) swum = swum + stroke_push({0, 0, 1.5f}, ahead, 1 / 90.0f);
+    check(swum.z < -2 && swum.z > -4 && near(swum.y, 0), "pulling back swims ahead");
+    check(near(length(stroke_push({0, 0, -1.5f}, ahead, 0.01f)), 0), "reaching ahead doesn't swim back");
+    check(near(length(stroke_push({0, 0, 0.3f}, ahead, 0.01f)), 0), "nor do still hands");
+    check(stroke_push({0, -1.5f, 0}, ahead, 0.01f).y > 0, "pushing down goes up");
+    check(near(stroke_push({0, 1.5f, 0}, ahead, 0.01f).y, 0), "lifting your arms doesn't sink you");
+    check(stroke_push({0, 1.5f, 0}, normalize({0, -1, -0.5f}), 0.01f).y < 0, "looking down it dives");
+    check(near((stroke_push({1, 0, 1}, ahead, 0.01f) + stroke_push({-1, 0, 1}, ahead, 0.01f)).x, 0),
+          "a breaststroke goes straight");
+    check(swings_in_water({0, -1, -2}, ahead) && !swings_in_water({0, 0, 2}, ahead) && !swings_in_water({}, ahead),
+          "only a flick ahead swings in water");
+    Settings s;
+    check(s.climb_mode == 2 && s.swim_strokes, "climbing and strokes are on by default");
+    s.climb_mode = 1, s.swim_strokes = false;
+    const Settings read = parse_settings(format_settings(s));
+    check(read.climb_mode == 1 && !read.swim_strokes, "and are saved");
+}
+
 void test_teleport() {
     using namespace hvr;
     using Kind = ArcAnswer::Kind;
@@ -1619,6 +1691,7 @@ int main() {
     test_radial();
     test_damage_buzz();
     test_teleport();
+    test_hand_moves();
     test_comfort();
     test_window_fit();
     test_food_use();

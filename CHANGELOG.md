@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Climb with your hands: hold a grip with that hand on a block and pull yourself
+  along, hand over hand. Let go while pulling to leap, and pull a ledge down to
+  your chest to get up on it. "Climb with your hands" (World tab) allows any
+  block, only ladders and vines, or nothing. Doors, chests and benches still
+  open with the right grip. Needs the server plugin from the same build.
+- Swim with your arms: pull your hands back to swim where you look, or down to
+  go up. Only a flick ahead is a swing while you're in water. "Swim with your
+  arms" (World tab, on) turns it off. The stick still swims too.
 - High view distances draw less: far terrain hidden behind hills is skipped
   again. Hytale works it out from the last picture it drew, which in VR is your
   left eye's, so this used to be left out. "Draw hidden terrain too" still turns

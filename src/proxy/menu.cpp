@@ -337,6 +337,18 @@ void tab_world(Settings& s) {
     hint("Teleporting: push the stick forward to aim an arc from that hand, let go to land there, pull back to "
          "cancel. Needs the Hytale VR server plugin on the world; without it, and while you swim, climb, ride or "
          "glide, the stick walks.");
+    ImGui::TextUnformatted("Climb with your hands");
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("any block", &s.climb_mode, 2);
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("ladders and vines", &s.climb_mode, 1);
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("off##climb", &s.climb_mode, 0);
+    hint("Hold a grip with that hand on a block and pull yourself along. Let go while pulling to leap. Pull a "
+         "ledge down to your chest to get up on it. Doors, chests and benches still open. Needs the server plugin.");
+    changed |= ImGui::Checkbox("Swim with your arms", &s.swim_strokes);
+    hint("In water, pull your hands back to swim where you look, or down to go up. The stick swims too. Needs the "
+         "server plugin.");
     ImGui::TextUnformatted("The stick walks where");
     ImGui::SameLine();
     changed |= ImGui::RadioButton("you look", &s.move_with, 0);

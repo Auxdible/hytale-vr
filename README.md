@@ -85,6 +85,8 @@ puts it back.
 | Y (tap) | VR menu |
 | Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, next off hand item, creative tools, or a command |
 | Left grip | Crouch (or crouch for real) |
+| Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull a ledge down to your chest to get up on it |
+| In water, pull your hands back or down | Swim where you look, or up |
 | Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
@@ -105,6 +107,12 @@ puts it back.
 Bows, crossbows and guns show how many shots are left beside your hand: what's
 loaded, then the arrows on you ("5/24"), or just the arrows for a weapon that
 shoots straight from your bag. It needs the server plugin on the world.
+
+Climbing and arm strokes need the server plugin on the world, and don't work on
+servers without it. Your hand lights up a little at a block it can hold. Doors,
+chests and benches can't be held, so the right grip still opens them. "Climb
+with your hands" and "Swim with your arms" (World tab) limit climbing to ladders
+and vines, or turn either off.
 
 With "Swap the sticks" (Controls tab), the left and right stick trade places in
 this list, clicks and the right grip's pick and rotate included. "Left-handed"
