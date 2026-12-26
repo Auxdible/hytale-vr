@@ -25,6 +25,7 @@
 #include "../core/item_shape.h"
 #include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
+#include "../core/radial.h"
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
 #include "../core/teleport.h"
@@ -206,6 +207,16 @@ DWORD WINAPI start_worker(void*) {
     return 0;
 }
 
+// The controllers' radial menu (see RadialMenu).
+RadialMenu g_radial;
+std::atomic<uint64_t> g_open_chat{0};  // asked for from the VR menu: open it if you're playing by then (0 = no)
+// A key pressed from the radial menu, held for at least this long.
+struct RadialKey {
+    int key = 0;
+    int frames = 0;
+    float seconds = 0;
+} g_radial_key;
+
 // Typing with SteamVR's keyboard (render thread).
 TypingMode g_typing;
 TypeQueue g_type_queue;
@@ -223,6 +234,9 @@ void shutdown_now() {
     close_keyboard("VR is stopping");
     g_type_queue.clear(sdl::inject_key);
     g_typing = TypingMode{};
+    g_radial = RadialMenu{};
+    g_radial_key = RadialKey{};
+    g_open_chat = 0;
     sdl::set_keep_focus(false);
     sdl::stop_pointing();
     input::release_all();
@@ -812,8 +826,11 @@ void place_screen_now(const Settings& settings) {
     g_cinema_screen = g_view.screen;
 }
 
+uint64_t g_chat_check_at = 0;  // when to log whether Hytale opened its chat (0 = not waiting)
+
 // Shows SteamVR's keyboard, and opens Hytale's chat for it first if asked to.
-void open_keyboard(const Settings& s, bool chat) {
+// start: what the message begins with.
+void open_keyboard(const Settings& s, bool chat, const char* start = "") {
     // Whatever happens, the buttons that asked for it do nothing else.
     g_typing.close();
     ::vr::IVROverlay* overlay = ::vr::VROverlay();
@@ -835,7 +852,35 @@ void open_keyboard(const Settings& s, bool chat) {
     // Hytale's keys and buttons go up before anything is typed.
     input::release_all();
     if (chat && s.key_chat > 0) g_type_queue.add({{}, s.key_chat});
+    if (*start) g_type_queue.add({start, 0, 6});
+    g_chat_check_at = chat ? GetTickCount64() + 1000 : 0;
     logf("Keyboard opened%s", chat ? " with chat" : "");
+}
+
+// Opens chat to type in: with SteamVR's keyboard, or without it for a real one.
+void start_chat(const Settings& s, const char* start = "") {
+    if (s.vr_keyboard) {
+        open_keyboard(s, true, start);
+        return;
+    }
+    input::release_all();
+    if (s.key_chat > 0) g_type_queue.add({{}, s.key_chat});
+    if (*start) g_type_queue.add({start, 0, 6});
+}
+
+void radial_pick(const Settings& s, RadialAction action) {
+    logf("Radial menu: %s", kRadialLabels[static_cast<int>(action)]);
+    const auto press = [](int key, float seconds = 0) { g_radial_key = {key, 4, seconds}; };
+    switch (action) {
+        case RadialAction::Chat: start_chat(s); break;
+        case RadialAction::Command: start_chat(s, "/"); break;
+        case RadialAction::Map: press(s.key_map); break;
+        // Long enough to read, if the list only shows while the key is down.
+        case RadialAction::Players: press(s.key_players, 4.0f); break;
+        case RadialAction::Drop: press(s.key_drop); break;
+        case RadialAction::OffHand: switch_offhand(); break;
+        case RadialAction::Creative: press(s.key_creative); break;
+    }
 }
 
 void keyboard_event(const ::vr::VREvent_t& event) {
@@ -874,6 +919,7 @@ void drop_controller_state() {
     g_taps = Taps{};
     g_act = HandAction{};
     g_chord = GripChord{};
+    g_radial_key = RadialKey{};
     g_touch.key = g_offhand_frames = 0;
     g_plugin_click = g_reload_touched = g_crouch_key = g_stand_to_eat = false;
     g_sprinting = g_stick_moving = false;
@@ -899,6 +945,11 @@ void controls(const FrameContext& context, float dt) {
     poll_plugin();
     // Even once the keyboard is closed: the last Enter may still be on its way.
     g_type_queue.step(sdl::inject_text, sdl::inject_key);
+    if (g_chat_check_at && GetTickCount64() >= g_chat_check_at) {
+        g_chat_check_at = 0;
+        logf("A second after the chat key (scancode %d), Hytale %s", s.key_chat,
+             context.game_relative ? "still has mouse look on: chat may not have opened" : "shows a cursor");
+    }
     for (HandView& hand : g_view.hands) hand.laser = hand.hovering = false;
     g_view.character_arms = s.character_arms;
     g_view.arm_scale = s.arm_size / (32.0f * std::max(s.world_scale, 0.1f));
@@ -935,7 +986,6 @@ void controls(const FrameContext& context, float dt) {
     const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0);
     const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1);
     const bool chord_grip = chord_world && right_grip;
-    if (boolean(g_actions.vr_menu).pressed && !chord_grip) g_menu_button = true;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
     // While SteamVR's keyboard is up, the controllers type and do nothing else.
@@ -954,9 +1004,52 @@ void controls(const FrameContext& context, float dt) {
             logf("Keyboard closed (from the controllers or the VR menu)");
         }
         if (typing.muted) {
+            if (boolean(g_actions.vr_menu).pressed) g_menu_button = true;  // the VR menu closes the keyboard
             drop_controller_state();
             return;
         }
+    }
+
+    // Holding the VR menu button in the world opens the radial menu; a tap
+    // opens the VR menu. The slice is chosen with the right stick, since the
+    // left thumb is on the button.
+    {
+        float x, y;
+        stick(g_actions.look, x, y);
+        // Nor while an arrow you let go is still waiting for Hytale to draw as far as you did.
+        const bool busy = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_bow.drawn;
+        const RadialMenu::Out radial =
+            g_radial.step(s.radial_menu && chord_world && !chord_grip, busy, boolean(g_actions.vr_menu).down, x, y, dt);
+        if (radial.tap && !chord_grip) g_menu_button = true;
+        if (radial.opened) {
+            // Straight ahead of you, wherever the HUD had drifted to. Anyone
+            // crouching stays down.
+            const bool crouched = g_crouch_key;
+            drop_controller_state();
+            g_crouch_key = crouched;
+            input::key(s.key_crouch, crouched);
+            g_hud_placed = false;
+        }
+        if (radial.opened || radial.moved) haptic(s, 1, 0.015f, 160.0f, 0.35f);
+        if (radial.pick >= 0) {
+            haptic(s, 1, 0.03f, 140.0f, 0.6f);
+            radial_pick(s, static_cast<RadialAction>(radial.pick));
+        }
+        // Chat from the VR menu's button, now that the menu is out of the way.
+        if (g_open_chat && GetTickCount64() > g_open_chat) g_open_chat = 0;
+        if (chord_world && g_open_chat.exchange(0)) {
+            start_chat(s);
+            drop_controller_state();
+            return;
+        }
+        if (g_radial_key.key) {
+            const bool down = !context.menu_open && (g_radial_key.frames > 0 || g_radial_key.seconds > 0);
+            input::key(g_radial_key.key, down);
+            --g_radial_key.frames;
+            g_radial_key.seconds -= dt;
+            if (!down) g_radial_key = RadialKey{};
+        }
+        if (radial.muted) return;
     }
 
     // Laser pointer: drives the mouse whenever Hytale shows a cursor or our menu is open.
@@ -1519,6 +1612,8 @@ std::string headset_name() {
 
 void recenter() { g_recenter = true; }
 void force_world() { g_force_world = true; }
+void open_chat() { g_open_chat = GetTickCount64() + 1500; }
+Radial radial() { return {g_radial.open, g_radial.hover}; }
 bool take_menu_button() { return g_menu_button.exchange(false); }
 bool plugin_connected() { return g_plugin_connected; }
 int eye_pixels() { return g_gl_ready ? g_eye_pixels.load() : 0; }

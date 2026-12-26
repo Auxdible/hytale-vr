@@ -17,6 +17,7 @@
 #include "census.h"
 #include "gl_api.h"
 #include "log.h"
+#include "radial_view.h"
 #include "sdl_hooks.h"
 #include "stereo.h"
 #include "vr_runtime.h"
@@ -449,7 +450,14 @@ void tab_controls(Settings& s) {
     changed |= ImGui::Checkbox("Swap the sticks", &s.swap_sticks);
     hint("The right stick moves you and the left one turns, along with their clicks.");
     changed |= ImGui::Checkbox("Type with SteamVR's keyboard", &s.vr_keyboard);
-    hint("Click the stick you move with in a menu, or with the right grip in the world for chat. B closes it.");
+    hint("In a menu, click a text box, then the stick you move with. For chat, hold Y and pick Chat. B closes it.");
+    if (session::state() == session::State::Running && ImGui::Button("Open chat now")) {
+        session::open_chat();
+        app::set_menu_open(false);
+    }
+    changed |= ImGui::Checkbox("Hold Y for more actions", &s.radial_menu);
+    hint("Chat, commands, map, player list, drop, off hand item and creative tools: hold Y, push the right stick toward one, let go "
+         "of Y. A tap of Y still opens this menu.");
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
     changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
@@ -471,7 +479,7 @@ void tab_controls(Settings& s) {
         {"A", "Jump"},
         {"B", "Back (Esc)"},
         {"X", "Inventory"},
-        {"Y", "This VR menu"},
+        {"Y", "Tap: this VR menu. Hold: chat, map, drop and more"},
         {"Left grip", "Crouch"},
         {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
         {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
@@ -622,11 +630,7 @@ void draw_window() {
     ImGui::End();
 }
 
-}  // namespace
-
-void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_fbo, float framebuffer_scale,
-            unsigned extra_fbo) {
-    if (pixels_w <= 0 || pixels_h <= 0) return;
+void begin(int pixels_w, int pixels_h, float framebuffer_scale) {
     if (!g_ready) init(pixels_h);
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = {static_cast<float>(pixels_w), static_cast<float>(pixels_h)};
@@ -637,11 +641,9 @@ void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_
     float dt = static_cast<float>(now.QuadPart - g_last.QuadPart) / static_cast<float>(frequency.QuadPart);
     g_last = now;
     io.DeltaTime = dt > 0 && dt < 0.25f ? dt : 1.0f / 60.0f;
-    feed_input(points_to_pixels);
+}
 
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui::NewFrame();
-    draw_window();
+void finish(unsigned target_fbo, unsigned extra_fbo) {
     ImGui::Render();
     // The backend sets the viewport from DisplaySize * DisplayFramebufferScale.
     glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, target_fbo);
@@ -650,6 +652,30 @@ void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_
         glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, extra_fbo);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     }
+}
+
+}  // namespace
+
+void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_fbo, float framebuffer_scale,
+            unsigned extra_fbo) {
+    if (pixels_w <= 0 || pixels_h <= 0) return;
+    begin(pixels_w, pixels_h, framebuffer_scale);
+    feed_input(points_to_pixels);
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui::NewFrame();
+    draw_window();
+    finish(target_fbo, extra_fbo);
+}
+
+void render_radial(int pixels_w, int pixels_h, int hover, unsigned target_fbo, float framebuffer_scale,
+                   unsigned extra_fbo) {
+    if (pixels_w <= 0 || pixels_h <= 0) return;
+    begin(pixels_w, pixels_h, framebuffer_scale);
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui::NewFrame();
+    const float w = static_cast<float>(pixels_w), h = static_cast<float>(pixels_h), radius = 0.3f * h;
+    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, hover);
+    finish(target_fbo, extra_fbo);
 }
 
 }  // namespace hvr::menu

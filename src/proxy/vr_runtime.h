@@ -32,6 +32,13 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings);
 void recenter();
 void force_world();  // treat the current scene as a world now
 bool take_menu_button();  // the controller's menu button was pressed
+void open_chat();         // open Hytale's chat with the keyboard, once our menu is closed
+// The radial menu, for drawing: whether it's up, and the slice pointed at (-1 = none).
+struct Radial {
+    bool open = false;
+    int hover = -1;
+};
+Radial radial();
 bool plugin_connected();  // the Hytale VR server plugin is answering
 int eye_pixels();         // how many pixels SteamVR wants in each eye's image (0 until VR is running)
 

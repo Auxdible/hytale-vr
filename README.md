@@ -82,7 +82,8 @@ puts it back.
 | A | Jump |
 | B | Back (Esc) |
 | X | Inventory |
-| Y | VR menu |
+| Y (tap) | VR menu |
+| Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, next off hand item, creative tools, or a command |
 | Left grip | Crouch (or crouch for real) |
 | Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |

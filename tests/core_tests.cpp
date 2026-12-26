@@ -7,6 +7,7 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/radial.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/bow_draw.h"
@@ -804,6 +805,90 @@ void test_wall_fade() {
     check(!f.blocked && f.step(1, now + 703) == 0, "back at Hytale's camera is always clear");
 }
 
+void test_radial() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    const auto wait = [&](RadialMenu& m, float seconds, float x, float y) {
+        RadialMenu::Out last;
+        for (float t = 0; t < seconds; t += dt) {
+            const RadialMenu::Out out = m.step(true, false, true, x, y, dt);
+            if (out.opened) last.opened = true;
+            last.tap |= out.tap;
+        }
+        return last;
+    };
+    check(radial_slice(0, 1, kRadialSlices, -1) == 0, "up is the first slice");
+    check(radial_slice(-0.1f, 1, kRadialSlices, -1) == 0, "and so is a little left of it");
+    for (int i = 0; i < kRadialSlices; ++i) {
+        const float at = 2 * 3.14159265f * static_cast<float>(i) / kRadialSlices;
+        check(radial_slice(std::sin(at), std::cos(at), kRadialSlices, -1) == i, "each slice is where it's drawn");
+    }
+    check(static_cast<int>(RadialAction::Command) == kRadialSlices - 1, "every action has a slice");
+    {
+        const float edge = 3.14159265f / kRadialSlices + 0.05f;  // just past the first slice's edge
+        check(radial_slice(std::sin(edge), std::cos(edge), kRadialSlices, -1) == 1, "past the edge is the next slice");
+        check(radial_slice(std::sin(edge), std::cos(edge), kRadialSlices, 0) == 0, "unless you were in the first");
+        check(radial_slice(std::sin(-edge), std::cos(-edge), kRadialSlices, 0) == 0, "on either side");
+    }
+    {
+        RadialMenu m;
+        check(!wait(m, 0.1f, 0, 0).tap, "a press does nothing yet");
+        RadialMenu::Out out = m.step(true, false, false, 0, 0, dt);
+        check(out.tap && out.pick < 0 && !out.muted, "a short one is a tap when it's let go");
+    }
+    {
+        RadialMenu m;
+        check(wait(m, 0.3f, 0, 0).opened && m.open, "holding opens it");
+        check(m.step(true, false, true, 0, 1, dt).moved && m.hover == 0, "the stick points at a slice");
+        check(!m.step(true, false, true, 0, 1, dt).moved, "once");
+        m.step(true, false, true, 0, 0, dt);
+        RadialMenu::Out out = m.step(true, false, false, 0, 0, dt);
+        check(out.pick == 0 && !out.tap && !m.open, "letting go of the stick a moment early still picks");
+    }
+    {
+        RadialMenu m;
+        wait(m, 0.3f, 0, 0);
+        wait(m, 0.1f, 1, 0);
+        check(m.hover >= 0, "pointing at one");
+        wait(m, 0.3f, 0, 0);
+        check(m.hover < 0 && m.step(true, false, false, 0, 0, dt).pick < 0, "back in the middle picks nothing");
+    }
+    {
+        RadialMenu m;
+        wait(m, 0.3f, 1, 0);
+        check(m.step(true, false, false, 1, 0, dt).pick >= 0, "picked with the stick still pushed");
+        check(m.step(true, false, false, 1, 0, dt).muted, "that push doesn't turn you");
+        check(!m.step(true, false, false, 0, 0, dt).muted && !m.step(true, false, false, 1, 0, dt).muted,
+              "the next one does");
+    }
+    {
+        RadialMenu m;
+        bool opened = false;
+        for (int i = 0; i < 100; ++i) opened |= m.step(true, true, true, 0, 0, dt).opened;
+        check(!opened, "it doesn't open over a held trigger");
+    }
+    {
+        RadialMenu m;
+        check(m.step(false, false, true, 0, 0, dt).tap, "in menus the press acts at once");
+        check(!wait(m, 0.5f, 0, 0).opened, "and holding on doesn't open it once that menu closes");
+        m.step(true, false, false, 0, 0, dt);
+        wait(m, 0.3f, 1, 0);
+        check(m.step(false, false, true, 1, 0, dt).pick < 0 && !m.open, "a screen opening closes it, picking nothing");
+    }
+    {
+        TypeQueue q;
+        std::string typed;
+        int frames = 0;
+        q.add({{}, 40});
+        q.add({"/", 0, 6});
+        while (typed.empty() && frames < 50) {
+            ++frames;
+            q.step([&](const std::string& text) { typed += text; }, [](int, bool) {});
+        }
+        check(typed == "/" && frames >= 9, "text waits for chat to open");
+    }
+}
+
 void test_text_entry() {
     using namespace hvr;
     const auto split = [](const std::string& in) {
@@ -1316,6 +1401,7 @@ int main() {
 #endif
     test_wall_fade();
     test_text_entry();
+    test_radial();
     test_damage_buzz();
     test_teleport();
     test_comfort();

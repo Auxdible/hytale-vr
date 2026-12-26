@@ -92,6 +92,11 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_offhand", s.key_offhand);
     visit("key_chat", s.key_chat);
     visit("vr_keyboard", s.vr_keyboard);
+    visit("radial_menu", s.radial_menu);
+    visit("key_map", s.key_map);
+    visit("key_players", s.key_players);
+    visit("key_drop", s.key_drop);
+    visit("key_creative", s.key_creative);
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
@@ -187,6 +192,10 @@ void clamp(Settings& s) {
     s.key_rotate_block = clamp_key(s.key_rotate_block, defaults.key_rotate_block);
     s.key_offhand = s.key_offhand == 0 ? 0 : clamp_key(s.key_offhand, defaults.key_offhand);
     s.key_chat = s.key_chat == 0 ? 0 : clamp_key(s.key_chat, defaults.key_chat);
+    s.key_map = clamp_key(s.key_map, defaults.key_map);
+    s.key_players = clamp_key(s.key_players, defaults.key_players);
+    s.key_drop = clamp_key(s.key_drop, defaults.key_drop);
+    s.key_creative = clamp_key(s.key_creative, defaults.key_creative);
     s.menu_key = clamp_key(s.menu_key, defaults.menu_key);
 }
 
