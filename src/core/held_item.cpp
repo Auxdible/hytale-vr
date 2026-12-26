@@ -262,12 +262,17 @@ void find_places(HeldItem& item, float fist_unit, float size) {
             low = std::min({low, a->y, b->y, c->y}), high = std::max({high, a->y, b->y, c->y});
         }
         if (low <= high) item.bore.y = (low + high) * 0.5f;
-        // Under the front of the stock: where its underside is highest, clear
-        // of a magazine or trigger, and as far as it stays about that high.
+        // Under the front of the stock, about 0.6 of the way out, clear of a
+        // magazine or trigger hanging down, and as far as it stays about as
+        // high. Not the highest place itself: that's often the bare barrel.
         const auto under = [&](float z, float& y) { return underside(mesh, z, 1.0f, y); };
-        float best = 0, best_y = -1e30f, y = 0;
-        for (float z = 0.45f * item.reach; z <= 0.75f * item.reach; z += 1)
-            if (under(z, y) && y > best_y + 0.5f) best = z, best_y = y;
+        const float middle = 0.6f * item.reach, first = 0.45f * item.reach, last = 0.75f * item.reach;
+        float highest = -1e30f, best = 0, best_y = 0, y = 0;
+        for (float z = first; z <= last; z += 1)
+            if (under(z, y)) highest = std::max(highest, y);
+        for (float z = first; z <= last; z += 1)
+            if (under(z, y) && y > highest - 4.5f && (best <= 0 || std::fabs(z - middle) < std::fabs(best - middle)))
+                best = z, best_y = y;
         if (best > 0) {
             float from = best, to = best;
             while (from - 1 >= 0.35f * item.reach && under(from - 1, y) && std::fabs(y - best_y) < 3) from -= 1;

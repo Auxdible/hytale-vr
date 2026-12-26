@@ -1229,6 +1229,11 @@ void test_two_hands() {
               "a rifle's other hand is ahead of the magazine");
         check(near(rifle.second_from.y, 4 - 8), "just under it");
         check(near(rifle.bore.y, 8) && near(rifle.bore.z, 60), "and it shoots from the barrel's middle");
+        const held::HeldItem blunderbuss = make_item(
+            "gun", attachment("R-Attachment", {0, 0, 0},
+                              box_part("Wood", {0, 5, 21}, {0, 0, 0}, {6, 4, 36}) + "," +
+                                  box_part("Barrel", {0, 10, 30}, {0, 0, 0}, {6, 7, 54})));
+        check(blunderbuss.second_to.z <= 40 && near(blunderbuss.second_from.y, 3 - 8), "on the wood, not the barrel");
         held::HeldItem modded;
         check(modded.info.parse(
                   R"({"id":"M","kind":"gun","model":"m","vr":{"SecondHand":{"Position":[0,1,20],"Length":10},"ReloadSpot":[1,2,3]}})"),
