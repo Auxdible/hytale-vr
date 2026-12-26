@@ -18,6 +18,15 @@ class HeldKindsTest {
     }
 
     @Test
+    void ammoFlag() {
+        assertEquals("+ammo5/6+spare24", HeldKinds.ammoFlag(5f, 6f, 24, false));
+        assertEquals("+ammo0/6+spare*", HeldKinds.ammoFlag(0f, 6f, 0, true));
+        assertEquals("+spare24", HeldKinds.ammoFlag(0f, 0f, 24, false));
+        assertEquals("", HeldKinds.ammoFlag(0f, 0f, -1, true));
+        assertEquals("", HeldKinds.ammoFlag(Float.NaN, 6f, -1, false));
+    }
+
+    @Test
     void rangedWeapons() {
         assertEquals("bow", kind("Weapon_Shortbow_Vampire", "Bow", true, false));
         assertEquals("crossbow", kind("Weapon_Crossbow_Iron", "Crossbow", true, false));
