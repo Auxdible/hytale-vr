@@ -13,6 +13,7 @@
 #include "../src/core/bow_draw.h"
 #include "../src/core/item_fixes.h"
 #include "../src/core/two_hands.h"
+#include "../src/core/swing_trail.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
@@ -1390,7 +1391,41 @@ void test_bow() {
     check(!bow.nocked, "and it's taken only where it is");
 }
 
+void test_swing_trail() {
+    using namespace hvr;
+    const auto swing = [](SwingTrail& trail, float radians_per_second, int frames, float dt) {
+        for (int i = 0; i < frames; ++i) {
+            const float a = radians_per_second * dt * static_cast<float>(i);
+            const Vec3 way{std::sin(a), std::cos(a), 0};
+            trail.step(way * 0.4f, way, 2.8f, dt);
+        }
+    };
+    std::vector<TrailVertex> mesh;
+    SwingTrail trail;
+    swing(trail, 1.0f, 20, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "moving a blade slowly leaves nothing");
+    for (const float dt : {1 / 72.0f, 1 / 25.0f}) {
+        trail.clear();
+        swing(trail, 10, 8, dt);
+        trail.build(mesh);
+        check(!mesh.empty() && mesh.size() % 3 == 0, "a swing leaves a streak");
+        float worst = 0;
+        for (const TrailVertex& v : mesh)
+            if (v.across > 0.5f) worst = std::max(worst, std::fabs(length(Vec3{v.x, v.y, v.z}) - 1));
+        check(worst < 0.03f, "along the arc of the tip, at low frame rates too");
+    }
+    const Vec3 still{0, 1, 0};
+    for (int i = 0; i < 20; ++i) trail.step(still * 0.4f, still, 2.8f, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "and it's gone soon after");
+    trail.step({5, 0.4f, 0}, {5, 1, 0}, 2.8f, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "a jump in tracking leaves none");
+}
+
 int main() {
+    test_swing_trail();
     test_two_hands();
     test_bow();
     test_ammo();

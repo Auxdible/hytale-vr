@@ -47,6 +47,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hotbar_bottom", s.hotbar_bottom);
     visit("swing_to_hit", s.swing_to_hit);
     visit("swing_speed", s.swing_speed);
+    visit("swing_trail", s.swing_trail);
     visit("vignette", s.vignette);
     visit("vignette_carried", s.vignette_carried);
     visit("wall_fade", s.wall_fade);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Swinging a weapon or tool leaves a streak behind the blade again, along the
+  path you swung it, also when you hit nothing. Hytale only draws its own with
+  its swing animation, which a real swing doesn't play. "Streak behind a swung
+  blade" (World tab, on) turns it off.
 - Two-handed crossbows and guns shoot where the barrel points. Shots used to
   follow the main controller while the weapon followed both hands. Taking hold
   no longer makes the weapon jump, small trembles are steadied, and the camera

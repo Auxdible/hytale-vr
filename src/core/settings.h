@@ -81,6 +81,7 @@ struct Settings {
     bool aim_with_hand = false;     // Hytale aims (and breaks and places) where the right controller points
     bool swing_to_hit = true;       // a quick swing of the right controller attacks
     float swing_speed = 2.2f;       // meters per second
+    bool swing_trail = true;        // a streak behind a blade you swing
 
     // Screen
     float screen_distance = 2.6f;   // meters
