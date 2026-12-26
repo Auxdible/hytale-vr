@@ -7,7 +7,7 @@ namespace hvr {
 
 // Key values are SDL3 scancodes, which name physical keys on any layout.
 namespace scancode {
-constexpr int A = 4, D = 7, E = 8, F = 9, Q = 20, R = 21, S = 22, W = 26;
+constexpr int A = 4, B = 5, D = 7, E = 8, F = 9, G = 10, M = 16, P = 19, Q = 20, R = 21, S = 22, W = 26, Z = 29;
 constexpr int Return = 40, Escape = 41, Tab = 43, Space = 44;
 constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104;
 constexpr int LCtrl = 224, LShift = 225, LAlt = 226;
@@ -63,21 +63,25 @@ struct Settings {
     // Held items you turned around from the menu: "model:how" pairs, how being
     // 1 spun about the handle, 2 end to end, 3 both.
     std::string item_fixes;
+    // Items whose grip areas you moved from the menu (see grip_edit).
+    std::string item_grips;
     bool two_hand_grip = true;      // your other hand on a weapon or tool's handle steers it
     bool hands_share_depth = true;  // held items can be in front of your hands (Hytale's depth)
     bool character_arms = true;     // your character's forearms and hands from Hytale's files, not blocky hands
     bool aim_actions_by_hand = true;  // placing, using and shooting go where your hand points (needs the plugin for its target)
     bool target_line = true;        // a line from your hand to what you'll interact with (needs the plugin)
     float arm_size = 0.4f;          // of your character's size in the world
+    bool show_ammo = true;          // how many shots are left, beside a bow, crossbow or gun
     bool hotbar_on_hand = true;     // the hotbar floats over the left controller
-    float hotbar_width = 0.22f;     // meters
-    float hotbar_left = 0.31f;      // where the hotbar is in Hytale's HUD, as fractions of the window
+    float hotbar_width = 0.25f;     // meters
+    float hotbar_left = 0.2604f;     // where the hotbar is in Hytale's HUD, as fractions of the window
     float hotbar_right = 0.69f;
-    float hotbar_top = 0.88f;
+    float hotbar_top = 0.862f;
     float hotbar_bottom = 0.995f;
     bool aim_with_hand = false;     // Hytale aims (and breaks and places) where the right controller points
     bool swing_to_hit = true;       // a quick swing of the right controller attacks
     float swing_speed = 2.2f;       // meters per second
+    bool swing_trail = true;        // a streak behind a blade you swing
 
     // Screen
     float screen_distance = 2.6f;   // meters
@@ -113,7 +117,15 @@ struct Settings {
     int key_ability3 = scancode::R;
     int key_ability4 = scancode::F13;
     int key_rotate_block = scancode::R;
+    int key_offhand = scancode::Z;    // Hytale's Show Utility Slot Selector, tapped to switch the off hand (0 = none)
     int key_chat = scancode::Return;  // Hytale's Toggle Chat (0 = none)
+    // Holding the VR menu button in the world opens a radial menu of things
+    // without a button of their own. Their keys are Hytale's defaults.
+    bool radial_menu = true;
+    int key_map = scancode::M;
+    int key_players = scancode::P;
+    int key_drop = scancode::G;
+    int key_creative = scancode::B;
     bool vr_keyboard = true;        // the left stick's click opens SteamVR's keyboard in menus, and with the right grip, chat
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.

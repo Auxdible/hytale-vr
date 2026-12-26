@@ -19,6 +19,9 @@ struct HeldState {
     bool creative = false;   // playing in Creative mode
     bool reload = false;     // a crossbow with room for more arrows
     bool empty = false;      // and none loaded
+    int loaded = 0, max_loaded = 0;  // "ammo<loaded>/<max>": shots in the weapon, 0 and 0 when it isn't loaded
+    int spare = -1;                  // "spare<n>": shots left in your bag, -1 when the plugin doesn't say
+    bool endless = false;            // "spare*": it doesn't use them up (Creative)
     float health = -1;       // "hp<health>/<max>", or -1 and 0 when the plugin doesn't say
     float max_health = 0;
 };
@@ -38,6 +41,15 @@ inline HeldState parse_held(const std::string& text) {
         else if (flag == "creative") state.creative = true;
         else if (flag == "reload") state.reload = true;
         else if (flag == "empty") state.empty = true;
+        else if (flag == "spare*") state.endless = true;
+        else if (flag.rfind("spare", 0) == 0 && flag.size() > 5) state.spare = std::atoi(flag.c_str() + 5);
+        else if (flag.rfind("ammo", 0) == 0) {
+            const size_t slash = flag.find('/');
+            if (slash != std::string::npos && slash > 4) {
+                state.loaded = std::atoi(flag.c_str() + 4);
+                state.max_loaded = std::atoi(flag.c_str() + slash + 1);
+            }
+        }
         else if (flag.rfind("hp", 0) == 0) {
             const size_t slash = flag.find('/');
             if (slash != std::string::npos && slash > 2) {
@@ -150,7 +162,7 @@ struct FoodUse {
 // face buttons are Hytale's ability buttons (as its controller layout holds a
 // shoulder button for them), the turning stick's click (the right one's, unless
 // the sticks are swapped) picks the block you point at and a sideways push of
-// it rotates the block you're placing. The moving stick's click opens chat and
+// it rotates the block you're placing; a push up or down switches the off hand's item. The moving stick's click opens chat and
 // the keyboard. Interact goes on a tap of the grip, or once it's held a moment
 // without another button.
 struct GripChord {
@@ -165,14 +177,17 @@ struct GripChord {
         int ability = -1;       // 0..3: an ability button was pressed this frame
         bool pick_block = false;
         bool rotate_block = false;
+        bool offhand = false;  // the next item for the off hand
         bool keyboard = false;
         bool modifier = false;  // the grip is a modifier now: face buttons and stick are taken
     };
 
     // face: which of A, B, X, Y was pressed this frame (bits 0..3);
     // stick_click pressed this frame; stick_x the turning stick's sideways push;
+    // stick_y its push up or down;
     // move_click the moving stick's click pressed this frame.
-    Out step(bool grip, unsigned face, bool stick_click, float stick_x, float dt, bool move_click = false) {
+    Out step(bool grip, unsigned face, bool stick_click, float stick_x, float dt, bool move_click = false,
+             float stick_y = 0) {
         Out out;
         if (grip && !down) {
             down = true;
@@ -189,9 +204,10 @@ struct GripChord {
                 }
             if (stick_click) out.pick_block = chorded = true;
             if (move_click) out.keyboard = chorded = true;
-            if (stick_x > -0.35f && stick_x < 0.35f) stick_armed = true;
-            if ((stick_x > 0.7f || stick_x < -0.7f) && stick_armed) {
-                out.rotate_block = chorded = true;
+            const float side = stick_x < 0 ? -stick_x : stick_x, up = stick_y < 0 ? -stick_y : stick_y;
+            if (side < 0.35f && up < 0.35f) stick_armed = true;
+            if ((side > 0.7f || up > 0.7f) && stick_armed) {
+                (side >= up ? out.rotate_block : out.offhand) = chorded = true;
                 stick_armed = false;
             }
             // Held a moment on its own: interact is held, for anything Hytale holds it for.

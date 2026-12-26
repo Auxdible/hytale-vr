@@ -76,7 +76,9 @@ bool load_real_library() {
             ++missing;
         }
         // Anything Hytale calls ends an open run of draws first. Asking for errors changes nothing.
-        hvr_real_exports[i] = std::strcmp(kForwardedExportNames[i], "glGetError") == 0 ? proc : hvr::guard(proc, kForwardedExportNames[i]);
+        hvr_real_exports[i] = std::strcmp(kForwardedExportNames[i], "glGetError") == 0
+                                  ? proc
+                                  : hvr::guard(hvr::timed_export(kForwardedExportNames[i], proc), kForwardedExportNames[i]);
     }
     real_wglGetProcAddress = reinterpret_cast<PFN_wglGetProcAddress>(GetProcAddress(g_real, "wglGetProcAddress"));
     real_wglSwapBuffers = reinterpret_cast<PFN_wglSwapBuffers>(GetProcAddress(g_real, "wglSwapBuffers"));
@@ -196,15 +198,18 @@ void APIENTRY hvr_glReadBuffer(GLenum mode) {
 void APIENTRY hvr_glTexImage2D(GLenum target, GLint level, GLint internal_format, GLsizei width, GLsizei height,
                                GLint border, GLenum format, GLenum type, const void* pixels) {
     hvr::end_run_for_hytale("glTexImage2D");
+    LARGE_INTEGER start, end;
+    QueryPerformanceCounter(&start);
     real_glTexImage2D(target, level, internal_format, width, height, border, format, type, pixels);
+    QueryPerformanceCounter(&end);
+    if (!hvr::internal_call()) hvr::stereo::add_call_time(hvr::stereo::CallKind::Upload, end.QuadPart - start.QuadPart);
     if (!hvr::internal_call()) hvr::stereo::on_bound_texture_change(target);
 }
 
 void APIENTRY hvr_glDeleteTextures(GLsizei count, const GLuint* textures) {
     hvr::end_run_for_hytale("glDeleteTextures");
+    if (!hvr::internal_call()) hvr::stereo::on_delete_textures(count, textures);
     real_glDeleteTextures(count, textures);
-    if (hvr::internal_call() || !textures) return;
-    for (GLsizei i = 0; i < count; ++i) hvr::stereo::on_texture_change(textures[i]);
 }
 
 // Hytale asking what's bound should hear its own framebuffer, not our copy.

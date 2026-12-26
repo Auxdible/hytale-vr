@@ -19,5 +19,7 @@ void set_vsync_override(bool force_off);
 // Windows won't let us make any.
 void* guard(void* real, const char* name);
 bool guards_ready();
+// Stands in for a real export whose time goes in the log, or returns it as it is.
+void* timed_export(const char* name, void* real);
 
 }  // namespace hvr

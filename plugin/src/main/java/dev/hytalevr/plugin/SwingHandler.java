@@ -285,17 +285,27 @@ final class SwingHandler {
                 item.getTool() != null, item.isConsumable(), item.hasBlockType());
     }
 
+    /** Whether Hytale shows the off hand's item beside this one: a bow or a pickaxe takes both hands. */
+    private static boolean leavesOffHandFree(ItemStack held) {
+        if (ItemStack.isEmpty(held)) return true;
+        final Item item = held.getItem();
+        return item == null || item.getUtility() == null || item.getUtility().isCompatible();
+    }
+
     /**
      * The held kind with what the player is doing: "+mounted" while riding a
      * boat, mount or seat (the stick steers it), "+gliding" with a glider
-     * open, "+shield" with a shield in the utility (off-hand) slot, and
+     * open, "+shield" with a shield out in the utility (off-hand) slot, and
      * "+crouching" and "+creative", in which Hytale places food instead of
      * eating it. A crossbow with room for more arrows adds "+reload", and
-     * "+empty" with none loaded. Last comes the player's health (see
+     * "+empty" with none loaded. Bows, crossbows and guns say how many shots
+     * are left (see HeldKinds.ammoFlag). Last comes the player's health (see
      * HeldKinds.healthFlag).
      */
     static String heldState(Ref<EntityStore> player, Store<EntityStore> store) {
-        final StringBuilder state = new StringBuilder(heldKind(heldItem(player, store)));
+        final ItemStack held = heldItem(player, store);
+        final String kind = heldKind(held);
+        final StringBuilder state = new StringBuilder(kind);
         try {
             if (store.getComponent(player, MountedComponent.getComponentType()) != null) state.append("+mounted");
         } catch (RuntimeException | LinkageError e) {
@@ -310,12 +320,14 @@ final class SwingHandler {
             if ((states.mounting || states.passenger) && state.indexOf("+mounted") < 0) state.append("+mounted");
         }
         final Player character = store.getComponent(player, Player.getComponentType());
-        if (character != null && character.getGameMode() == GameMode.Creative) state.append("+creative");
+        final boolean creative = character != null && character.getGameMode() == GameMode.Creative;
+        if (creative) state.append("+creative");
         final InventoryComponent.Utility utility =
                 store.getComponent(player, InventoryComponent.Utility.getComponentType());
         if (utility != null) {
             final ItemStack offhand = utility.getActiveItem();
-            if (!ItemStack.isEmpty(offhand) && "shield".equals(heldKind(offhand))) state.append("+shield");
+            if (!ItemStack.isEmpty(offhand) && leavesOffHandFree(heldItem(player, store))
+                    && "shield".equals(heldKind(offhand))) state.append("+shield");
         }
         if (state.indexOf("crossbow") == 0) {
             final EntityStatMap stats = store.getComponent(player, EntityStatMap.getComponentType());
@@ -325,6 +337,8 @@ final class SwingHandler {
                 if (ammo.get() < 1) state.append("+empty");
             }
         }
+        if (kind.equals("crossbow") || kind.equals("gun") || kind.equals("bow"))
+            state.append(Ammo.flag(player, store, held.getItem(), kind, creative));
         try {
             final EntityStatMap stats = store.getComponent(player, EntityStatMap.getComponentType());
             final EntityStatValue health = stats != null ? stats.get(DefaultEntityStatTypes.getHealth()) : null;

@@ -120,6 +120,7 @@ void on_bind_texture(GLenum target, GLuint texture);
 void on_active_texture(GLenum unit);
 void on_bind_textures(GLuint first, GLsizei count, const GLuint* textures);
 void on_bind_texture_unit(GLuint unit, GLuint texture);
+void on_tex_buffer(GLuint buffer);  // for the buffer texture bound now
 void on_bind_image_texture(GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer, GLenum access,
                            GLenum format);
 void on_bind_framebuffer(GLenum target, GLuint framebuffer);
@@ -139,11 +140,13 @@ void on_unmap(GLuint buffer);
 GLuint buffer_bound(GLenum target);
 GLuint current_program();
 void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* value, int floats_each);
+void on_uniform_2i(GLint location, GLint y);  // in the program in use
 void on_draw_buffers(GLsizei count, const GLenum* buffers);
 void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers);
 // Hytale attached, resized or deleted a texture or framebuffer.
 void on_layout_change();                      // something was resized, no telling what
-void on_texture_change(GLuint texture);       // resized or deleted
+void on_texture_change(GLuint texture);       // resized
+void on_delete_textures(GLsizei count, const GLuint* textures);  // call before the real function
 void on_bound_texture_change(GLenum target);  // the same, for the texture bound to target
 void on_attach(GLuint framebuffer, GLenum point, GLuint texture);  // texture 0: anything else
 void on_attach_bound(GLenum target, GLenum point, GLuint texture);
@@ -152,8 +155,8 @@ void on_enable(GLenum cap, bool on);
 void on_blend_func(GLenum src_rgb, GLenum dst_rgb, GLenum src_alpha, GLenum dst_alpha);
 
 // Draw doubling. Returns true when the draw must run a second time: call
-// draw, second(), draw again, then finish(). When it returns false nothing
-// was changed.
+// draw, draw_second(), draw again while that and then draw_more() return true,
+// then draw_finish(). When it returns false nothing was changed.
 //
 // To halve the switching between the eyes' targets, the driver is left on the
 // eye drawn last (right eye's framebuffer and camera block), and the next draw
@@ -170,6 +173,9 @@ struct DrawElements {
     const void* indices = nullptr;    // offset into the element buffer
     GLint base_vertex = 0;
 };
+// elements is only for draws whose vertices may be picked apart (the HUD's).
+bool draw_second(GLenum mode = 0, GLsizei count = 0, const DrawElements& elements = {});
+bool draw_more();
 // Around each draw: moves a piece of Hytale's first person into the hand (or
 // hides it), and puts Hytale's own matrix back after. count is the draw's
 // index (or vertex) count.
@@ -179,7 +185,6 @@ void restore_first_person();
 bool skip_draw(GLenum mode);
 // After a draw that ran once: undoes what draw_begin changed for Hytale's culling pass.
 void restore_culling();
-void draw_second();
 void draw_finish();
 
 // Runs of draws (core/draw_batch.h). Instead of drawing for the second eye right
@@ -225,10 +230,17 @@ void add_draw_time(long long ticks);  // QueryPerformanceCounter ticks spent in 
 // One frame's draws, in QueryPerformanceCounter ticks: all of them, those into
 // shadow maps, and the time spent asking the driver about textures and
 // framebuffers (part of the draws' time when a draw needed it).
+//
+// And Hytale's other slow calls, which it makes the most of while a world loads:
+// sending textures and buffers, building shaders, and waiting for the GPU.
+enum class CallKind { Upload, Shader, Wait };
 struct FrameCost {
     long long draw_ticks = 0, shadow_ticks = 0, check_ticks = 0;
     int draws = 0, shadow_draws = 0, checks = 0;
+    long long call_ticks[3] = {};
+    int calls[3] = {};
 };
+void add_call_time(CallKind kind, long long ticks);
 FrameCost take_frame_cost();  // since the last call
 
 // Virtual back buffer: Hytale's window drawing goes to an offscreen buffer of

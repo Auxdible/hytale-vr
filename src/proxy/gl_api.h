@@ -176,6 +176,9 @@ constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02, SHADING_L
                                     GLsizei stride, const void* pointer))                                    \
     X(void, glEnableVertexAttribArray, (GLuint index))                                                       \
     X(void, glDrawArrays, (GLenum mode, GLint first, GLsizei count))                                       \
+    X(void, glDrawElements, (GLenum mode, GLsizei count, GLenum type, const void* indices))                  \
+    X(void, glVertexAttribIPointer, (GLuint index, GLint size, GLenum type, GLsizei stride,                  \
+                                     const void* pointer))                                                   \
     X(void, glDeleteBuffers, (GLsizei n, const GLuint* buffers))                                             \
     X(void, glBindBufferBase, (GLenum target, GLuint index, GLuint buffer))                                  \
     X(void, glBindBufferRange, (GLenum target, GLuint index, GLuint buffer, GLintptr offset,                 \

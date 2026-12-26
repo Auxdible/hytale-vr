@@ -19,6 +19,7 @@ namespace hvr {
 struct TypeStep {
     std::string text;
     int key = 0;
+    int wait = 0;  // frames to hold back first, while Hytale opens what it goes in
 };
 
 namespace type_key {
@@ -114,6 +115,10 @@ struct TypeQueue {
             return;
         }
         while (!waiting.empty() && !held) {
+            if (waiting.front().wait > 0) {
+                --waiting.front().wait;
+                return;
+            }
             const TypeStep next = std::move(waiting.front());
             waiting.pop_front();
             if (next.key) {

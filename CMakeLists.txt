@@ -67,6 +67,7 @@ add_library(hytalevr_proxy SHARED
     src/proxy/stereo.cpp
     src/proxy/vr_runtime.cpp
     src/proxy/vr_scene.cpp
+    src/proxy/world_ui.cpp
     src/proxy/generated/stubs.asm
     src/proxy/generated/opengl32.def
 )

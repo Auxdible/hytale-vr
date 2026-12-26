@@ -27,7 +27,8 @@ void main() {
 )";
 
 // Modes: 0 screen, 1 solid, 2 floor, 3 sky, 4 screen glow, 5 pointer dot, 6 HUD (premultiplied),
-// 7 vignette (vWorld.xy is the offset from the view's center in clip units), 8 character skin.
+// 7 vignette (vWorld.xy is the offset from the view's center in clip units), 8 character skin,
+// 9 a blade's streak (vUv.x how much it shows, vUv.y from the grip side to the tip).
 const char* kFragment = R"(#version 330 core
 in vec2 vUv;
 in vec3 vWorld;
@@ -39,8 +40,8 @@ uniform float uLight;
 uniform sampler2D uTex;
 out vec4 oColor;
 
-float roundedBox(vec2 p, vec2 half, float r) {
-    vec2 q = abs(p) - half + r;
+float roundedBox(vec2 p, vec2 extent, float r) {
+    vec2 q = abs(p) - extent + r;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
@@ -79,6 +80,10 @@ void main() {
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
         float light = 0.62 + 0.38 * abs(dot(n, normalize(vec3(0.35, 1.0, 0.45))));
         oColor = vec4(skin.rgb * light * uLight, 1.0);
+    } else if (uMode == 9) {
+        // Brightest near the tip, soft at both edges.
+        float body = smoothstep(0.0, 0.75, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
+        oColor = vec4(uColor.rgb * max(uLight, 0.35), uColor.a * vUv.x * body);
     } else if (uMode == 7) {
         float r = length(vWorld.xy);
         // uColor.g set: a spyglass lens of radius uColor.r with a sharp rim.
@@ -291,6 +296,9 @@ void Scene::destroy() {
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
     items_[0] = items_[1] = ItemBuffers{};
+    ammo_texture_ = 0;
+    ammo_image_ = 0;
+    trail_vao_ = trail_vbo_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
 }
@@ -389,6 +397,22 @@ void Scene::draw(int first, int count, const Mat4& view_projection, const Mat4& 
     glr.glDrawArrays(gl::TRIANGLES, first, count);
 }
 
+// Fills the bound texture. Hytale may have left its own row settings for uploads.
+static void upload_rgba(int width, int height, const uint8_t* rgba) {
+    GLint alignment = 4, row = 0, unpack = 0;
+    glr.glGetIntegerv(gl::UNPACK_ALIGNMENT, &alignment);
+    glr.glGetIntegerv(gl::UNPACK_ROW_LENGTH, &row);
+    glr.glGetIntegerv(gl::PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+    glr.glPixelStorei(gl::UNPACK_ALIGNMENT, 4);
+    glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, 0);
+    glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, 0);
+    glr.glTexImage2D(gl::TEXTURE_2D, 0, static_cast<GLint>(gl::RGBA8), width, height, 0, gl::RGBA, gl::UNSIGNED_BYTE,
+                     rgba);
+    glr.glPixelStorei(gl::UNPACK_ALIGNMENT, alignment);
+    glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, row);
+    glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
+}
+
 // The item in a hand, from its own model. Its mesh is sent again only when
 // it moved (a bow being drawn), once for both eyes.
 void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
@@ -413,19 +437,7 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
     glr.glBindTexture(gl::TEXTURE_2D, b.texture);
     if (b.image != item.texture_serial) {
         b.image = item.texture_serial;
-        // Hytale may have left its own row settings for uploads.
-        GLint alignment = 4, row = 0, unpack = 0;
-        glr.glGetIntegerv(gl::UNPACK_ALIGNMENT, &alignment);
-        glr.glGetIntegerv(gl::UNPACK_ROW_LENGTH, &row);
-        glr.glGetIntegerv(gl::PIXEL_UNPACK_BUFFER_BINDING, &unpack);
-        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, 4);
-        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, 0);
-        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, 0);
-        glr.glTexImage2D(gl::TEXTURE_2D, 0, static_cast<GLint>(gl::RGBA8), item.width, item.height, 0, gl::RGBA,
-                         gl::UNSIGNED_BYTE, item.rgba);
-        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, alignment);
-        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, row);
-        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
+        upload_rgba(item.width, item.height, item.rgba);
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<GLint>(gl::NEAREST));
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<GLint>(gl::NEAREST));
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<GLint>(gl::CLAMP_TO_EDGE));
@@ -443,6 +455,62 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
     draw(0, b.count, vp, item.model, 8, nullptr);
     glr.glBindVertexArray(vao_);
     glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
+}
+
+// The streaks behind swung blades, in the depth the hands are in.
+void Scene::draw_trails(const Mat4& vp, const SceneView& scene) {
+    if (scene.trails[0].empty() && scene.trails[1].empty()) return;
+    if (!trail_vao_) {
+        glr.glGenVertexArrays(1, &trail_vao_);
+        glr.glGenBuffers(1, &trail_vbo_);
+        glr.glBindVertexArray(trail_vao_);
+        glr.glBindBuffer(gl::ARRAY_BUFFER, trail_vbo_);
+        glr.glEnableVertexAttribArray(0);
+        glr.glVertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(TrailVertex), nullptr);
+        glr.glEnableVertexAttribArray(1);
+        glr.glVertexAttribPointer(1, 2, gl::FLOAT, gl::FALSE_, sizeof(TrailVertex),
+                                  reinterpret_cast<void*>(3 * sizeof(float)));
+    }
+    glr.glBindVertexArray(trail_vao_);
+    glr.glBindBuffer(gl::ARRAY_BUFFER, trail_vbo_);
+    glr.glEnable(gl::DEPTH_TEST);
+    glr.glDepthMask(0);
+    glr.glEnable(gl::BLEND);
+    glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    glr.glUniform1f(u_light_, scene.light);
+    const float white[4] = {1.0f, 1.0f, 1.0f, 0.65f};
+    for (const std::vector<TrailVertex>& trail : scene.trails) {
+        if (trail.empty()) continue;
+        glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(trail.size() * sizeof(TrailVertex)), trail.data(),
+                         0x88E0 /* STREAM_DRAW */);
+        draw(0, static_cast<int>(trail.size()), vp, Mat4{}, 9, white);
+    }
+    glr.glDepthMask(1);
+    glr.glBindVertexArray(vao_);
+}
+
+// One quad. Its picture is only sent when the count changed.
+void Scene::draw_ammo(const Mat4& vp, const SceneView& scene) {
+    if (!scene.ammo || !scene.ammo_picture || scene.ammo_picture->rgba.empty()) return;
+    const bool made = ammo_texture_ != 0;
+    if (!made) glr.glGenTextures(1, &ammo_texture_);
+    glr.glBindTexture(gl::TEXTURE_2D, ammo_texture_);
+    if (!made) {
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<GLint>(gl::LINEAR_MIPMAP_LINEAR));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<GLint>(gl::LINEAR));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+    }
+    if (ammo_image_ != scene.ammo_serial) {
+        ammo_image_ = scene.ammo_serial;
+        upload_rgba(scene.ammo_picture->width, scene.ammo_picture->height, scene.ammo_picture->rgba.data());
+        glr.glGenerateMipmap(gl::TEXTURE_2D);
+    }
+    // On top of the weapon it belongs to, wherever that's turned.
+    glr.glDisable(gl::DEPTH_TEST);
+    glr.glEnable(gl::BLEND);
+    glr.glBlendFuncSeparate(gl::ONE, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    draw(kQuadFirst, kQuadCount, vp, scene.ammo_model, 6, nullptr);
 }
 
 void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
@@ -523,8 +591,8 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
         glr.glDepthMask(1);
     }
     if (scene.target && scene.hands[scene.target_hand].valid) {
-        // A faint line from the hand to what you'll interact with, and a mark on it.
-        const Vec3 origin = position_of(scene.hands[scene.target_hand].pose * translation(kPalm + Vec3{0, 0, -0.06f}));
+        // A faint line from the hand (or barrel) to what you'll interact with, and a mark on it.
+        const Vec3 origin = scene.target_from;
         const Vec3 to = scene.target_point - origin;
         const float length = hvr::length(to);
         if (length > 0.05f) {
@@ -701,7 +769,11 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         glr.glGetIntegerv(gl::DEPTH_FUNC, &old_func);
         glr.glDepthFunc(static_cast<GLenum>(depth->depth_func));
     }
-    if (scene.scope < 0.5f) draw_hands(shared ? depth->view_projection : vp, scene, shared);
+    if (scene.scope < 0.5f) {
+        draw_hands(shared ? depth->view_projection : vp, scene, shared);
+        draw_trails(shared ? depth->view_projection : vp, scene);
+        draw_ammo(shared ? depth->view_projection : vp, scene);
+    }
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));
     if (scene.vignette > 0.01f || scene.scope > 0.01f) {
         // Centered on straight ahead, which isn't the middle of an off-center eye image.

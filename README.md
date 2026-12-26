@@ -82,21 +82,29 @@ puts it back.
 | A | Jump |
 | B | Back (Esc) |
 | X | Inventory |
-| Y | VR menu |
+| Y (tap) | VR menu |
+| Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, next off hand item, creative tools, or a command |
 | Left grip | Crouch (or crouch for real) |
+| Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
+| Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
 | Left grip + left trigger with food | Place it |
 | Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
 | Right grip + right stick left or right | Rotate the block you're placing |
+| Right grip + right stick up or down | Next item in your other hand (shield, torch), from the utility slots in your inventory |
 | Right grip + left stick click | Open chat and the keyboard; Enter sends |
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
-| Touch the hotbar | Pick that slot |
+| Touch the hotbar | Pick that slot, or the next off hand item on the slot at the left |
 | Right stick click | Recenter |
+
+Bows, crossbows and guns show how many shots are left beside your hand: what's
+loaded, then the arrows on you ("5/24"), or just the arrows for a weapon that
+shoots straight from your bag. It needs the server plugin on the world.
 
 With "Swap the sticks" (Controls tab), the left and right stick trade places in
 this list, clicks and the right grip's pick and rotate included. "Left-handed"
@@ -109,7 +117,9 @@ it to F13 in Hytale's settings (from the next time Hytale starts). If you've
 bound Ability 4 to a key yourself, that key is used instead. Walking slowly
 holds Hytale's Walk key, Left Alt: if you bound Walk to another key, set
 `key_walk` in `settings.ini` to its SDL scancode (0 for none), and keep Walk
-Behavior on Hold in Hytale's controls. While you ride a boat or mount, the left stick steers it as it is
+Behavior on Hold in Hytale's controls. Switching your other hand's item taps Z
+(`key_offhand`) with Hytale's Utility Quick Swap, which Hytale VR turns on from
+the next time Hytale starts. While you ride a boat or mount, the left stick steers it as it is
 (A and D turn) instead of walking where you look.
 
 ## How it works
@@ -161,7 +171,9 @@ and `.hytalevr.json` at the end (`Sword.hytalevr.json` for
   "Grip": { "Position": [0, 8, 0], "Rotation": [0, 0, 0] },
   "RestsOnHand": false,
   "Scale": 1.0,
-  "Kind": "weapon"
+  "Kind": "weapon",
+  "SecondHand": { "Position": [0, 4, 30], "Length": 12 },
+  "ReloadSpot": [0, 14, 20]
 }
 ```
 
@@ -172,6 +184,15 @@ and `.hytalevr.json` at the end (`Sword.hytalevr.json` for
 - `Scale`: its size in VR.
 - `Kind`: how the model is held. `crossbow` and `gun` point ahead; `weapon`,
   `tool`, `staff` and the like go through the fist.
+- `SecondHand`: the middle of the other hand's fist, in the model's units, and
+  how far that hand can slide along the item (0 for one spot). `false` keeps
+  the item one-handed. Without it, the other hand slides along a handle, or
+  goes under the front of what points ahead.
+- `ReloadSpot`: where the other hand reloads a crossbow. For a bow it's
+  `StringSpot`: where the other hand takes the string.
+
+Players can move all of these for any item from the VR menu, under "Set the
+grips of the item you're holding".
 
 ## Building
 
