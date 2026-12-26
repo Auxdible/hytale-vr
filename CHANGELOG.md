@@ -20,6 +20,17 @@
   you're holding" (World tab). It moves your grip, your other hand's place, a
   bow's string and a crossbow's reload spot, and keeps them for that item. Mods
   can set them as well ("SecondHand", "StringSpot" and "ReloadSpot" in the README).
+- Switch your other hand's item from the controllers: hold the right grip and
+  flick the right stick up or down for the next shield, torch or whatever is in
+  your utility slots. It uses Hytale's Utility Quick Swap, which is turned on
+  from the next time Hytale starts, so restart Hytale once after installing.
+- Raising your other hand only blocks while your shield is really out, not with
+  a bow or pickaxe that takes both hands. Install the server plugin from the
+  same build.
+- Sleeves and cuffs fit your character's arms in VR. They sat a little off, so
+  a dark cuff could stick up as a block on top of your wrist.
+- The hotbar on your hand hides while the inventory, a chest or another of
+  Hytale's screens is open.
 - Bows, crossbows and guns show how many shots are left, floating beside the
   hand that holds them: "5/24" is 5 loaded and 24 more arrows on you, a plain
   "24" is a weapon that shoots straight from your bag, and it turns red when

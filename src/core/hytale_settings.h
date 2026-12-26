@@ -48,7 +48,7 @@ inline void raise_field_of_view(std::string& json, std::vector<std::string>& cha
 
 // Sets each of Hytale's camera comfort settings that is present in its
 // settings JSON to its VR value: view bobbing, camera shake and the sprint
-// zoom off, and with field_of_view, the field of view raised. Keys that aren't
+// zoom off, the off hand's quick swap on, and with field_of_view, the field of view raised. Keys that aren't
 // there are left alone. Returns the keys it changed.
 inline std::vector<std::string> tune_hytale_settings(std::string& json, bool field_of_view = false) {
     struct Want {
@@ -62,6 +62,7 @@ inline std::vector<std::string> tune_hytale_settings(std::string& json, bool fie
         {"FirstPersonCameraShakeIntensity", "0"},
         {"ThirdPersonCameraShakeIntensity", "0"},
         {"SprintFovEffect", "false"},
+        {"EnableUtilityQuickSwap", "true"},  // tapping the off hand's key goes to its next item
     };
     std::vector<std::string> changed;
     for (const Want& want : wants) {
@@ -83,7 +84,7 @@ inline std::vector<std::string> tune_hytale_settings(std::string& json, bool fie
                 ++end;
             const std::string value = json.substr(p, end - p);
             const bool is_bool = value == "true" || value == "false";
-            const bool want_bool = std::string(want.value) == "false";
+            const bool want_bool = std::string(want.value) == "false" || std::string(want.value) == "true";
             const bool is_number = !value.empty() && (std::isdigit(static_cast<unsigned char>(value[0])) ||
                                                       value[0] == '-' || value[0] == '.');
             if ((want_bool ? is_bool : is_number) && value != want.value) {

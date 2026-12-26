@@ -100,6 +100,9 @@ void test_stick() {
                       "\"CameraShakeEffect\" : false, \"FirstPersonCameraShakeIntensity\": 0}, \"Other\": true}",
               "comfort settings rewritten in place");
         check(tune_hytale_settings(json).empty(), "already tuned settings stay as they are");
+        std::string swap = "{\"EnableUtilityQuickSwap\": false}";
+        check(tune_hytale_settings(swap).size() == 1 && swap == "{\"EnableUtilityQuickSwap\": true}",
+              "the off hand's quick swap is turned on");
         std::string fov = "{\"FieldOfView\": 70, \"SprintFovEffect\": true, \"SprintFieldOfView\": 80, \"fov\": 1.2}";
         check(tune_hytale_settings(fov, true).size() == 2, "field of view and sprint zoom changed");
         check(fov == "{\"FieldOfView\": 120, \"SprintFovEffect\": false, \"SprintFieldOfView\": 80, \"fov\": 1.2}",
@@ -591,6 +594,13 @@ void test_held_moves() {
         check(!g.step(true, 0, false, 0.9f, dt).rotate_block, "once per push");
         g.step(true, 0, false, 0, dt);
         check(g.step(true, 0, false, -0.9f, dt).rotate_block, "again after the stick comes back");
+        g.step(true, 0, false, 0, dt);
+        o = g.step(true, 0, false, 0.3f, dt, false, 0.9f);
+        check(o.offhand && !o.rotate_block, "grip and the stick up switches the off hand");
+        check(!g.step(true, 0, false, 0, dt, false, 0.9f).offhand, "once per push");
+        g.step(true, 0, false, 0, dt);
+        check(g.step(true, 0, false, 0, dt, false, -0.9f).offhand, "down does too");
+        check(!g.step(false, 0, false, 0, dt, false, 0).interact, "without interacting");
     }
 }
 

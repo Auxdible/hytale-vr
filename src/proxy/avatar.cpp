@@ -315,6 +315,13 @@ struct Node {
     const json* shape = nullptr;
 };
 
+// Children sit relative to the middle of their parent's shape, not to its pivot.
+Frame shape_middle(const Node& node) {
+    Frame middle = node.world;
+    if (node.shape) middle.p = middle.apply(vec(*node.shape, "offset"));
+    return middle;
+}
+
 void flatten(const json& nodes, int parent, const Frame& parent_world, std::vector<Node>& out) {
     if (!nodes.is_array()) return;
     for (const json& item : nodes) {
@@ -327,9 +334,7 @@ void flatten(const json& nodes, int parent, const Frame& parent_world, std::vect
         if (auto it = item.find("shape"); it != item.end() && it->is_object()) node.shape = &*it;
         out.push_back(node);
         const int index = static_cast<int>(out.size()) - 1;
-        // Children sit relative to the middle of their parent's shape, not to its pivot.
-        Frame middle = node.world;
-        if (node.shape) middle.p = middle.apply(vec(*node.shape, "offset"));
+        const Frame middle = shape_middle(node);
         if (auto it = item.find("children"); it != item.end()) flatten(*it, index, middle, out);
     }
 }
@@ -567,7 +572,9 @@ void add_arm_pieces(const std::vector<Node>& base, const ArmBones& bones, const 
             }
         }
         if (bone < 0) continue;
-        const Frame onto = base[bone].world * inverse(model[own].world);
+        // Clothes put a part's pivot elsewhere than the body does; it's the
+        // middles that belong together, as for any child of the part.
+        const Frame onto = shape_middle(base[bone]) * inverse(shape_middle(model[own]));
         emit_shape(*model[i].shape, onto * model[i].world, tex, out.points, out.uvs);
         out.on_hand.resize(out.points.size(), bones.hand >= 0 && inside(base, bone, bones.hand));
     }

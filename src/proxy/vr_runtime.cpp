@@ -777,6 +777,10 @@ struct Throw {
     Vec3 direction{0, 0, -1};
 } g_throw;
 GripChord g_chord;
+int g_offhand_frames = 0;  // frames left to hold the off hand's key
+// Goes to the next item in Hytale's utility slots for your other hand (see
+// tune_hytale_settings). A short tap: held longer, Hytale opens its wheel.
+void switch_offhand() { g_offhand_frames = 2; }
 
 // Crouching in your room: holds Hytale's crouch key, and lifts the view by
 // however far Hytale lowers its camera, since your own head already went down.
@@ -870,7 +874,7 @@ void drop_controller_state() {
     g_taps = Taps{};
     g_act = HandAction{};
     g_chord = GripChord{};
-    g_touch.key = 0;
+    g_touch.key = g_offhand_frames = 0;
     g_plugin_click = g_reload_touched = g_crouch_key = g_stand_to_eat = false;
     g_sprinting = g_stick_moving = false;
     g_scroll = 0;
@@ -1335,7 +1339,7 @@ void controls(const FrameContext& context, float dt) {
         const unsigned face = (jump_button.pressed ? 1u : 0u) | (back_button.pressed ? 2u : 0u) |
                               (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
         chord = g_chord.step(right_grip, face, boolean(turn_click).pressed, lx, dt,
-                             s.vr_keyboard && boolean(move_click).pressed);
+                             s.vr_keyboard && boolean(move_click).pressed, ly);
         if (chord.keyboard) {
             open_keyboard(s, true);
             drop_controller_state();
@@ -1373,6 +1377,9 @@ void controls(const FrameContext& context, float dt) {
     g_reload_touched = false;
     if (chord.rotate_block) rotate_frames = 4;
     if (chord.pick_block) pick_frames = 4;
+    if (chord.offhand) switch_offhand();
+    if (s.key_offhand > 0) input::key(s.key_offhand, play && g_offhand_frames > 0);
+    g_offhand_frames = std::max(0, g_offhand_frames - 1);
     {
         const int keys[5] = {s.key_ability1, s.key_ability2, s.key_ability3, s.key_ability4, s.key_rotate_block};
         const bool want[5] = {ability_frames[0] > 0, ability_frames[1] > 0, ability_frames[2] > 0,
@@ -1389,7 +1396,7 @@ void controls(const FrameContext& context, float dt) {
         input::mouse_button(2, play && pick_frames > 0);
         pick_frames = std::max(0, pick_frames - 1);
     }
-    if (chord.ability >= 0 || chord.pick_block || chord.rotate_block) {
+    if (chord.ability >= 0 || chord.pick_block || chord.rotate_block || chord.offhand) {
         const int hand = s.left_handed ? 0 : 1;
         haptic(s, hand, 0.02f, 160.0f, 0.4f);
     }
@@ -1586,8 +1593,14 @@ void submit_world(int eye, GLuint fbo, int width, int height) {
 // and turns to face you.
 void place_hotbar(const Settings& s) {
     const HandView& hand = g_view.hands[s.left_handed ? 1 : 0];
-    g_view.hotbar = s.hotbar_on_hand && hand.valid;
-    if (!g_view.hotbar) return;
+    // With the inventory, a chest or another of Hytale's screens open, that
+    // part of the HUD is a piece of the screen. Our own menu keeps it, to set it up by.
+    const bool screen_open = !g_context.game_relative && !g_context.menu_open;
+    g_view.hotbar = s.hotbar_on_hand && hand.valid && !screen_open;
+    if (!g_view.hotbar) {
+        g_touch.slot = -1;
+        return;
+    }
     const float u0 = s.hotbar_left, u1 = s.hotbar_right;
     const float v0 = 1.0f - s.hotbar_bottom, v1 = 1.0f - s.hotbar_top;  // the HUD texture's origin is its bottom
     g_view.hotbar_uv[0] = u0;

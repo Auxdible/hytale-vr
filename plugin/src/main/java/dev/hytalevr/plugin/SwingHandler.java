@@ -285,10 +285,17 @@ final class SwingHandler {
                 item.getTool() != null, item.isConsumable(), item.hasBlockType());
     }
 
+    /** Whether Hytale shows the off hand's item beside this one: a bow or a pickaxe takes both hands. */
+    private static boolean leavesOffHandFree(ItemStack held) {
+        if (ItemStack.isEmpty(held)) return true;
+        final Item item = held.getItem();
+        return item == null || item.getUtility() == null || item.getUtility().isCompatible();
+    }
+
     /**
      * The held kind with what the player is doing: "+mounted" while riding a
      * boat, mount or seat (the stick steers it), "+gliding" with a glider
-     * open, "+shield" with a shield in the utility (off-hand) slot, and
+     * open, "+shield" with a shield out in the utility (off-hand) slot, and
      * "+crouching" and "+creative", in which Hytale places food instead of
      * eating it. A crossbow with room for more arrows adds "+reload", and
      * "+empty" with none loaded. Bows, crossbows and guns say how many shots
@@ -319,7 +326,8 @@ final class SwingHandler {
                 store.getComponent(player, InventoryComponent.Utility.getComponentType());
         if (utility != null) {
             final ItemStack offhand = utility.getActiveItem();
-            if (!ItemStack.isEmpty(offhand) && "shield".equals(heldKind(offhand))) state.append("+shield");
+            if (!ItemStack.isEmpty(offhand) && leavesOffHandFree(heldItem(player, store))
+                    && "shield".equals(heldKind(offhand))) state.append("+shield");
         }
         if (state.indexOf("crossbow") == 0) {
             final EntityStatMap stats = store.getComponent(player, EntityStatMap.getComponentType());
