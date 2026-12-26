@@ -90,6 +90,7 @@ puts it back.
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
 | Right grip + right stick left or right | Rotate the block you're placing |
+| Right grip + right stick up or down | Next item in your other hand (shield, torch), from the utility slots in your inventory |
 | Right grip + left stick click | Open chat and the keyboard; Enter sends |
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
@@ -109,7 +110,9 @@ it to F13 in Hytale's settings (from the next time Hytale starts). If you've
 bound Ability 4 to a key yourself, that key is used instead. Walking slowly
 holds Hytale's Walk key, Left Alt: if you bound Walk to another key, set
 `key_walk` in `settings.ini` to its SDL scancode (0 for none), and keep Walk
-Behavior on Hold in Hytale's controls. While you ride a boat or mount, the left stick steers it as it is
+Behavior on Hold in Hytale's controls. Switching your other hand's item taps Z
+(`key_offhand`) with Hytale's Utility Quick Swap, which Hytale VR turns on from
+the next time Hytale starts. While you ride a boat or mount, the left stick steers it as it is
 (A and D turn) instead of walking where you look.
 
 ## How it works

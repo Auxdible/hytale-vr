@@ -417,6 +417,8 @@ void tab_controls(Settings& s) {
         {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
         {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},
+        {swap ? "Right grip + left stick up or down" : "Right grip + right stick up or down",
+         "Next item in your other hand (shield, torch)"},
         {swap ? "Right grip + right stick click" : "Right grip + left stick click", "Chat, with the keyboard"},
         {swap ? "Left stick up / down" : "Right stick up / down", "Previous or next hotbar slot"},
         {swap ? "Left stick click" : "Right stick click", "Recenter"},
