@@ -33,6 +33,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hands_share_depth", s.hands_share_depth);
     visit("two_hand_grip", s.two_hand_grip);
     visit("item_fixes", s.item_fixes);
+    visit("item_grips", s.item_grips);
     visit("character_arms", s.character_arms);
     visit("target_line", s.target_line);
     visit("aim_actions_by_hand", s.aim_actions_by_hand);

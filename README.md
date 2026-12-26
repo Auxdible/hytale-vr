@@ -84,6 +84,8 @@ puts it back.
 | X | Inventory |
 | Y | VR menu |
 | Left grip | Crouch (or crouch for real) |
+| Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
+| Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
 | Left grip + left trigger with food | Place it |
 | Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
@@ -165,7 +167,9 @@ and `.hytalevr.json` at the end (`Sword.hytalevr.json` for
   "Grip": { "Position": [0, 8, 0], "Rotation": [0, 0, 0] },
   "RestsOnHand": false,
   "Scale": 1.0,
-  "Kind": "weapon"
+  "Kind": "weapon",
+  "SecondHand": { "Position": [0, 4, 30], "Length": 12 },
+  "ReloadSpot": [0, 14, 20]
 }
 ```
 
@@ -176,6 +180,15 @@ and `.hytalevr.json` at the end (`Sword.hytalevr.json` for
 - `Scale`: its size in VR.
 - `Kind`: how the model is held. `crossbow` and `gun` point ahead; `weapon`,
   `tool`, `staff` and the like go through the fist.
+- `SecondHand`: the middle of the other hand's fist, in the model's units, and
+  how far that hand can slide along the item (0 for one spot). `false` keeps
+  the item one-handed. Without it, the other hand slides along a handle, or
+  goes under the front of what points ahead.
+- `ReloadSpot`: where the other hand reloads a crossbow. For a bow it's
+  `StringSpot`: where the other hand takes the string.
+
+Players can move all of these for any item from the VR menu, under "Set the
+grips of the item you're holding".
 
 ## Building
 

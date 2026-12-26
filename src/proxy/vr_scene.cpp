@@ -553,8 +553,8 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
         glr.glDepthMask(1);
     }
     if (scene.target && scene.hands[scene.target_hand].valid) {
-        // A faint line from the hand to what you'll interact with, and a mark on it.
-        const Vec3 origin = position_of(scene.hands[scene.target_hand].pose * translation(kPalm + Vec3{0, 0, -0.06f}));
+        // A faint line from the hand (or barrel) to what you'll interact with, and a mark on it.
+        const Vec3 origin = scene.target_from;
         const Vec3 to = scene.target_point - origin;
         const float length = hvr::length(to);
         if (length > 0.05f) {

@@ -63,6 +63,8 @@ struct Settings {
     // Held items you turned around from the menu: "model:how" pairs, how being
     // 1 spun about the handle, 2 end to end, 3 both.
     std::string item_fixes;
+    // Items whose grip areas you moved from the menu (see grip_edit).
+    std::string item_grips;
     bool two_hand_grip = true;      // your other hand on a weapon or tool's handle steers it
     bool hands_share_depth = true;  // held items can be in front of your hands (Hytale's depth)
     bool character_arms = true;     // your character's forearms and hands from Hytale's files, not blocky hands

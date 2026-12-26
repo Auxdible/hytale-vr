@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "../core/item_fixes.h"
+#include "../core/two_hands.h"
 #include "../core/comfort.h"
 #include "app.h"
 #include "census.h"
@@ -214,6 +215,62 @@ bool slider(const char* label, float* value, float min, float max, const char* f
     return ImGui::SliderFloat(id.c_str(), value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
 }
 
+// Moves where your hands go on the item you're holding, kept for that item.
+bool grip_areas(Settings& s) {
+    static bool open = false;
+    ImGui::Checkbox("Set the grips of the item you're holding", &open);
+    hint("For any item, also from mods. The yellow areas show while this is on; the changes stay with that item.");
+    if (!open) return false;
+    const session::HeldGrips held = session::held_grips();
+    if (held.key <= 0) {
+        hint("Hold an item in a world, then open this menu.");
+        return false;
+    }
+    session::show_grip_areas();
+    if (!held.name.empty()) hint(held.name.c_str());
+    GripEdit edit = grip_edit(s.item_grips, held.key);
+    bool changed = false;
+    const auto place = [&](const char* id, Vec3& at, float most) {
+        ImGui::PushID(id);
+        changed |= slider("Forward or back", &at.z, -most, most, "%.1f cm");
+        changed |= slider("Up or down", &at.y, -most, most, "%.1f cm");
+        changed |= slider("Side to side", &at.x, -most, most, "%.1f cm");
+        ImGui::PopID();
+    };
+    const auto here = [&](const char* label, Vec3& at, Vec3 base) {
+        if (!held.other_hand) return;
+        if (ImGui::Button(label)) at = held.other_at - base, changed = true;
+    };
+    ImGui::TextUnformatted("Your hand on the item");
+    place("grip", edit.grip, 60);
+    changed |= slider("Tip up or down", &edit.tilt, -90.0f, 90.0f, "%.0f deg");
+    if (!held.bow) {
+        ImGui::TextUnformatted("Your other hand");
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("by itself", &edit.second, GripEdit::Auto);
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("always", &edit.second, GripEdit::Always);
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("never", &edit.second, GripEdit::Never);
+        if (held.two_handed) {
+            here("Put it where my other hand is", edit.second_at, held.second_at);
+            place("second", edit.second_at, 100);
+            changed |= slider("Longer", &edit.second_longer, 0.0f, 80.0f, "%.0f cm");
+        } else {
+            hint("This item is held with one hand. Always lets your other hand hold it too.");
+        }
+    }
+    if (held.bow || held.crossbow) {
+        ImGui::TextUnformatted(held.bow ? "The string" : "Where you reload it");
+        here(held.bow ? "Put the string where my other hand is" : "Put it where my other hand is##spot", edit.spot,
+             held.spot_at);
+        place("spot", edit.spot, 60);
+    }
+    if (ImGui::Button("Put this item's grips back")) edit = GripEdit{}, changed = true;
+    if (changed) set_grip_edit(s.item_grips, held.key, edit);
+    return changed;
+}
+
 void tab_world(Settings& s) {
     bool changed = false;
     changed |= ImGui::Checkbox("See the world in 3D", &s.world_view);
@@ -314,7 +371,8 @@ void tab_world(Settings& s) {
         changed |= ImGui::Checkbox("Blocks and items hide your hands", &s.hands_share_depth);
         hint("Hands go behind blocks, and your hand and the item cover each other as they really would. Turn off if hands go missing.");
         changed |= ImGui::Checkbox("Hold weapons and tools with both hands", &s.two_hand_grip);
-        hint("Put your other hand on the handle and the item points along both hands.");
+        hint("Put your other hand on the yellow area, hold its grip button, and both hands point the item.");
+        changed |= grip_areas(s);
         if (s.character_arms) {
             changed |= slider("Item lean", &s.grip_tilt, -90.0f, 90.0f, "%.0f deg");
             changed |= slider("Item turn", &s.grip_turn, -180.0f, 180.0f, "%.0f deg");
@@ -415,6 +473,8 @@ void tab_controls(Settings& s) {
         {"X", "Inventory"},
         {"Y", "This VR menu"},
         {"Left grip", "Crouch"},
+        {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
+        {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
         {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
         {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},

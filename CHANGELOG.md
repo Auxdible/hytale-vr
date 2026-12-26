@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Two-handed crossbows and guns shoot where the barrel points. Shots used to
+  follow the main controller while the weapon followed both hands. Taking hold
+  no longer makes the weapon jump, small trembles are steadied, and the camera
+  stays on the target until the shot has left.
+- Hold a weapon or tool with both hands by holding your other hand's grip button
+  on the yellow area, instead of its trigger. That grip doesn't crouch or
+  interact while it holds the weapon, and the trigger does its usual work. For
+  crossbows and guns the area sits under the front of the stock.
+- A bow pulled all the way shoots at full strength. Hytale goes by how long the
+  bow is drawn, so its draw starts as soon as you pull, and an arrow let go
+  before Hytale has caught up leaves a moment later, at the strength you pulled,
+  along the line you let go on. The limbs bend and both hands click as the
+  strength is really reached.
+- A bow's string is marked yellow as your hand comes near it.
+- Set where your hands go on any item, from mods too: "Set the grips of the item
+  you're holding" (World tab). It moves your grip, your other hand's place, a
+  bow's string and a crossbow's reload spot, and keeps them for that item. Mods
+  can set them as well ("SecondHand", "StringSpot" and "ReloadSpot" in the README).
 - Bows, crossbows and guns show how many shots are left, floating beside the
   hand that holds them: "5/24" is 5 loaded and 24 more arrows on you, a plain
   "24" is a weapon that shoots straight from your bag, and it turns red when

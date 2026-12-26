@@ -9,7 +9,9 @@
 #include "../src/core/held_moves.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
+#include "../src/core/bow_draw.h"
 #include "../src/core/item_fixes.h"
+#include "../src/core/two_hands.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
@@ -1155,7 +1157,142 @@ void test_ammo() {
     check(finite && length(transform_direction(odd, {1, 0, 0})) > 0.01f, "never collapses");
 }
 
+void test_two_hands() {
+    using namespace hvr;
+    // Taking hold where the item already points doesn't move it; from there it
+    // follows the other hand about the main one.
+    {
+        const Vec3 fist{0, 0, 0}, held{0, -0.05f, 0.3f};
+        const Mat4 item = translation({1, 1, 1}) * rotation_y(0.4f);
+        const Vec3 other = transform_point(item, held);
+        const Mat4 same = point_with_both(item, fist, held, other, 1);
+        check(near(length(transform_direction(same, {0, 0, 1}) - transform_direction(item, {0, 0, 1})), 0),
+              "taking hold doesn't turn the item");
+        const Vec3 moved = other + Vec3{0.05f, 0.1f, 0};
+        const Mat4 turned = point_with_both(item, fist, held, moved, 1);
+        const Vec3 to = normalize(moved - Vec3{1, 1, 1}), at = normalize(transform_point(turned, held) - Vec3{1, 1, 1});
+        check(dot(to, at) > 0.99999f, "both hands point it");
+        check(near(length(position_of(turned) - Vec3{1, 1, 1}), 0), "and it stays in the main hand");
+        const Mat4 left = point_with_both(item, fist, held, moved, 0);
+        check(near(length(transform_direction(left, {0, 0, 1}) - transform_direction(item, {0, 0, 1})), 0), "or not at all");
+    }
+    check(two_hand_weight(0.05f) == 0 && two_hand_weight(0.2f) == 1, "hands side by side don't steer");
+    // A tremble is smaller after steadying, and a real turn gets there.
+    {
+        SteadyAim aim;
+        float most = 0;
+        for (int i = 0; i < 200; ++i) {
+            const float shake = (i % 2 ? 0.004f : -0.004f);
+            const Vec3 out = aim.step(normalize({shake, 0, 1}), 1.0f / 72);
+            if (i > 50) most = std::max(most, std::fabs(out.x));
+        }
+        check(most < 0.0025f, "a tremble is steadied");
+        const Vec3 far = normalize({1, 0, 1});
+        for (int i = 0; i < 15; ++i) aim.step(far, 1.0f / 72);
+        check(dot(aim.way, far) > 0.9999f, "a turn isn't held back");
+    }
+    // The grip button belongs to the item from the press until it's let go.
+    {
+        GrabButton grab;
+        check(!grab.step(true, false) && !grab.step(true, true), "a grip held before it got there still crouches");
+        grab.step(false, true);
+        check(grab.step(true, true) && grab.took, "a press on the item takes hold");
+        check(grab.step(true, false) && !grab.took, "and keeps the button");
+        check(!grab.step(false, false), "until it's let go");
+    }
+    // Each item keeps its own places.
+    {
+        std::string edits;
+        GripEdit a, b;
+        a.grip = {0, 1.5f, -2}, a.tilt = 12, a.second = GripEdit::Always, a.second_at = {1, 2, 3}, a.second_longer = 4;
+        b.spot = {0, 0, -5};
+        set_grip_edit(edits, 1234, a), set_grip_edit(edits, 234, b);
+        const GripEdit back = grip_edit(edits, 1234), other = grip_edit(edits, 234);
+        check(near(back.grip.z, -2) && near(back.tilt, 12) && back.second == GripEdit::Always && near(back.second_at.y, 2) &&
+                  near(back.second_longer, 4),
+              "an item's grips are kept");
+        check(near(other.spot.z, -5) && other.second == GripEdit::Auto, "apart from another's");
+        check(grip_edit(edits, 34).empty() && grip_edit("junk,5:", 5).empty(), "and others have none");
+        Settings s;
+        s.item_grips = edits;
+        check(parse_settings(format_settings(s)).item_grips == edits, "and are saved");
+        set_grip_edit(edits, 1234, GripEdit{});
+        check(grip_edit(edits, 1234).empty() && !grip_edit(edits, 234).empty(), "putting one back leaves the rest");
+    }
+    // The other hand goes under a gun's front, clear of its magazine.
+    {
+        const std::string gun = attachment("R-Attachment", {0, 0, 0},
+                                           box_part("Body", {0, 8, 25}, {0, 0, 0}, {6, 8, 70}) + "," +
+                                               box_part("Magazine", {0, -5, 24}, {0, 0, 0}, {5, 18, 12}));
+        const held::HeldItem rifle = make_item("gun", gun);
+        check(rifle.has_second && rifle.second_from.z >= 30 && rifle.second_to.z <= 0.85f * rifle.reach + 1,
+              "a rifle's other hand is ahead of the magazine");
+        check(near(rifle.second_from.y, 4 - 8), "just under it");
+        check(near(rifle.bore.y, 8) && near(rifle.bore.z, 60), "and it shoots from the barrel's middle");
+        held::HeldItem modded;
+        check(modded.info.parse(
+                  R"({"id":"M","kind":"gun","model":"m","vr":{"SecondHand":{"Position":[0,1,20],"Length":10},"ReloadSpot":[1,2,3]}})"),
+              "a mod's places read");
+        check(read_model(modded.model, R"({"nodes":[)" + gun + "]}"), "and its gun");
+        modded.settle(8.0f / 7.0f);
+        check(near(modded.second_from.z, 15) && near(modded.second_to.z, 25) && modded.has_spot && near(modded.spot.z, 3),
+              "and are used");
+        held::ItemInfo one;
+        check(one.parse(R"({"id":"M","vr":{"SecondHand":false}})") && one.vr.second == 0, "or none");
+    }
+    // A bow: the string's middle is where your hand takes it.
+    {
+        const held::HeldItem bow = make_item(
+            "bow", attachment("R-Attachment", {0, 0, 0},
+                              box_part("Rope-Top", {0, 10, -14}, {0, 0, 0}, {1, 20, 1}) + "," +
+                                  box_part("Rope-Bot", {0, -10, -14}, {0, 0, 0}, {1, 20, 1})));
+        check(bow.bow && bow.has_spot && near(bow.spot.z, -14) && near(bow.spot.y, 0), "a bow's string is found");
+    }
+}
+
+// Draws a bow for a while at a pull, lets go, and says after how long Hytale's
+// button came up and what it had counted by then.
+void shoot(float pull, float seconds, float dt, float& late, float& counted) {
+    hvr::BowDraw bow;
+    float t = 0;
+    counted = late = 0;
+    bow.step_draw(true, true, true, true, 0.1f, false, true, dt);
+    for (; t < seconds; t += dt) {
+        const float now = t < 0.25f ? 0.1f + (pull - 0.1f) * t / 0.25f : pull;
+        bow.step_draw(true, true, false, false, now, bow.drawn, true, dt);
+        if (bow.drawn) counted += dt;
+    }
+    while (bow.drawn && late < 5) {
+        bow.step_draw(true, false, false, false, 0.1f, true, true, dt);
+        if (bow.drawn) counted += dt, late += dt;
+    }
+    counted -= 0.1f + 2 * dt;  // the arrow, and the press on its way
+}
+
+void test_bow() {
+    using namespace hvr;
+    check(bow_strength(0.05f) == 1 && bow_strength(0.45f) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.3f) == 3,
+          "a longer pull asks for a stronger shot");
+    for (const float dt : {1 / 90.0f, 1 / 25.0f}) {
+        float late, counted;
+        shoot(0.55f, 0.4f, dt, late, counted);
+        check(counted + dt >= 1.2f && late < 1.3f, "a full pull let go early still shoots at full strength");
+        shoot(0.55f, 2.0f, dt, late, counted);
+        check(late == 0, "one held long enough shoots at once");
+        shoot(0.16f, 0.35f, dt, late, counted);
+        check(late < 0.3f && counted < 0.6f, "a small pull stays a small shot");
+    }
+    BowDraw bow;
+    bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
+    bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);
+    check(!bow.drawn && !bow.nocked, "touching the string without pulling shoots nothing");
+    bow.step_draw(true, true, true, false, 0.4f, false, true, 0.01f);
+    check(!bow.nocked, "and it's taken only where it is");
+}
+
 int main() {
+    test_two_hands();
+    test_bow();
     test_ammo();
     test_item_models();
     test_draw_batch();

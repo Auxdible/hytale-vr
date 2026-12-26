@@ -64,7 +64,7 @@ struct SceneView {
     // its handle (standing space, a unit cube scaled to size). 0 hides it.
     float grip_area = 0;  // 0..1: how strongly it shows
     Mat4 grip_area_model;
-    // Where your other hand goes to reload a crossbow, marked the same way.
+    // Where your other hand goes to reload a crossbow or take a bow's string, marked the same way.
     float reload_area = 0;
     Mat4 reload_area_model;
     // How many shots are left, on a small panel beside the weapon.
@@ -75,7 +75,7 @@ struct SceneView {
     // A line from the item hand to what Hytale will interact with.
     bool target = false;
     int target_hand = 1;
-    Vec3 target_point;
+    Vec3 target_from, target_point;  // from the palm, or the front of something pointed
     // The teleport arc (standing space), and the ring where you'd land.
     static constexpr int kArcDots = 18;
     bool arc = false;
