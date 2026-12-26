@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sleeves and cuffs fit your character's arms in VR. They sat a little off, so
+  a dark cuff could stick up as a block on top of your wrist.
+- The hotbar on your hand hides while the inventory, a chest or another of
+  Hytale's screens is open.
 - What you hold is a real object in your hand now. The server plugin says which
   item it is, and it's drawn from its own model, by the grip Hytale's artists
   gave it, instead of moving Hytale's first-person drawing around. Your fingers

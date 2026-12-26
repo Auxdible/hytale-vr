@@ -1523,8 +1523,14 @@ void submit_world(int eye, GLuint fbo, int width, int height) {
 // and turns to face you.
 void place_hotbar(const Settings& s) {
     const HandView& hand = g_view.hands[s.left_handed ? 1 : 0];
-    g_view.hotbar = s.hotbar_on_hand && hand.valid;
-    if (!g_view.hotbar) return;
+    // With the inventory, a chest or another of Hytale's screens open, that
+    // part of the HUD is a piece of the screen. Our own menu keeps it, to set it up by.
+    const bool screen_open = !g_context.game_relative && !g_context.menu_open;
+    g_view.hotbar = s.hotbar_on_hand && hand.valid && !screen_open;
+    if (!g_view.hotbar) {
+        g_touch.slot = -1;
+        return;
+    }
     const float u0 = s.hotbar_left, u1 = s.hotbar_right;
     const float v0 = 1.0f - s.hotbar_bottom, v1 = 1.0f - s.hotbar_top;  // the HUD texture's origin is its bottom
     g_view.hotbar_uv[0] = u0;
