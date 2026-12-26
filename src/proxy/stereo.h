@@ -140,7 +140,7 @@ void on_unmap(GLuint buffer);
 GLuint buffer_bound(GLenum target);
 GLuint current_program();
 void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* value, int floats_each);
-void on_uniform_2i(GLint location, GLint y);  // in the program in use
+void on_uniform_2i(GLuint program, GLint location, GLint y);
 void on_draw_buffers(GLsizei count, const GLenum* buffers);
 void on_delete_framebuffers(GLsizei count, const GLuint* framebuffers);
 // Hytale attached, resized or deleted a texture or framebuffer.

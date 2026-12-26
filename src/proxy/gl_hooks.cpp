@@ -531,7 +531,7 @@ HVR_UNIFORM_V(glUniform4iv, UniformKind::I4, GLint)
 void APIENTRY hook_glUniform2iv(GLint location, GLsizei count, const GLint* value) {
     if (WATCHING) stereo::before_uniform(stereo::current_program(), location, count, UniformKind::I2, value);
     real_glUniform2iv(location, count, value);
-    if (WATCHING && stereo::wanted() && count == 1 && value) stereo::on_uniform_2i(location, value[1]);
+    if (WATCHING && stereo::wanted() && count == 1 && value) stereo::on_uniform_2i(stereo::current_program(), location, value[1]);
 }
 template <typename T, size_t N>
 void one_uniform(GLint location, UniformKind kind, const T (&value)[N]) {
@@ -560,7 +560,7 @@ void APIENTRY hook_glUniform1i(GLint location, GLint x) {
 void APIENTRY hook_glUniform2i(GLint location, GLint x, GLint y) {
     one_uniform(location, UniformKind::I2, {x, y});
     real_glUniform2i(location, x, y);
-    if (WATCHING && stereo::wanted()) stereo::on_uniform_2i(location, y);
+    if (WATCHING && stereo::wanted()) stereo::on_uniform_2i(stereo::current_program(), location, y);
 }
 void APIENTRY hook_glUniform3i(GLint location, GLint x, GLint y, GLint z) {
     one_uniform(location, UniformKind::I3, {x, y, z});
@@ -609,6 +609,7 @@ void APIENTRY hook_glProgramUniform1i(GLuint program, GLint location, GLint x) {
 void APIENTRY hook_glProgramUniform2i(GLuint program, GLint location, GLint x, GLint y) {
     one_program_uniform(program, location, UniformKind::I2, {x, y});
     real_glProgramUniform2i(program, location, x, y);
+    if (WATCHING && stereo::wanted()) stereo::on_uniform_2i(program, location, y);
 }
 void APIENTRY hook_glProgramUniform3i(GLuint program, GLint location, GLint x, GLint y, GLint z) {
     one_program_uniform(program, location, UniformKind::I3, {x, y, z});

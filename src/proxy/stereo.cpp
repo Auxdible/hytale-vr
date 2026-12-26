@@ -1968,9 +1968,9 @@ void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* va
     }
 }
 
-void on_uniform_2i(GLint location, GLint y) {
-    if (location < 0 || !on_render_thread() || !t.program) return;
-    if (program_info(t.program).draw_id == location) world_ui::on_draw_id(g_frame, y);
+void on_uniform_2i(GLuint program, GLint location, GLint y) {
+    if (location < 0 || !on_render_thread() || !program) return;
+    if (program_info(program).draw_id == location) world_ui::on_draw_id(g_frame, y);
 }
 
 void on_draw_buffers(GLsizei count, const GLenum* buffers) {
