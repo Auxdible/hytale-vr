@@ -99,7 +99,7 @@ puts it back.
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
-| Touch the hotbar | Pick that slot |
+| Touch the hotbar | Pick that slot, or the next off hand item on the slot at the left |
 | Right stick click | Recenter |
 
 Bows, crossbows and guns show how many shots are left beside your hand: what's

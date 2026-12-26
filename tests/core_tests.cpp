@@ -7,6 +7,7 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/hotbar.h"
 #include "../src/core/radial.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
@@ -221,6 +222,25 @@ void test_settings_round_trip() {
     check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");
     check(near(parse_settings(format_settings(old_hands)).arm_size, 0.4f), "but only once");
     check(near(parse_settings("hand_scale = 0.6\nhand_size = 0.8\n").arm_size, 0.6f), "the new size wins over the old");
+
+    const Settings fresh;
+    const Settings old_bar = parse_settings(
+        "hotbar_width = 0.22\nhotbar_left = 0.31\nhotbar_right = 0.69\nhotbar_top = 0.88\nhotbar_bottom = 0.995\n");
+    check(near(old_bar.hotbar_left, fresh.hotbar_left) && near(old_bar.hotbar_top, fresh.hotbar_top),
+          "a saved hotbar place takes in the off hand and the hearts");
+    check(near(old_bar.hotbar_width / (old_bar.hotbar_right - old_bar.hotbar_left), 0.22f / 0.38f, 1e-3f),
+          "with slots as big as before");
+    check(near(parse_settings(format_settings(old_bar)).hotbar_width, old_bar.hotbar_width), "and grows only once");
+    check(near(parse_settings("hotbar_left = 0.3\nhotbar_top = 0.88\n").hotbar_left, 0.3f), "a place set by hand stays");
+
+    const auto slot_at = [&](float x) {  // x in Hytale's 1920 wide layout
+        return hotbar_slot((x / 1920.0f - fresh.hotbar_left) / (fresh.hotbar_right - fresh.hotbar_left));
+    };
+    check(slot_at(546) == kOffhandSlot && slot_at(597) == -1, "the off hand's slot, and the gap beside it");
+    bool all = true;
+    for (int i = 0; i < 9; ++i) all = all && slot_at(609.0f + 78.0f * (i + 0.5f)) == i;
+    check(all, "the middle of each hotbar slot picks it");
+    check(hotbar_slot(-0.1f) == -1 && hotbar_slot(1.1f) == -1, "nothing beside the hotbar");
 }
 
 void test_stereo_math() {

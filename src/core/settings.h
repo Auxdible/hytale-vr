@@ -73,10 +73,10 @@ struct Settings {
     float arm_size = 0.4f;          // of your character's size in the world
     bool show_ammo = true;          // how many shots are left, beside a bow, crossbow or gun
     bool hotbar_on_hand = true;     // the hotbar floats over the left controller
-    float hotbar_width = 0.22f;     // meters
-    float hotbar_left = 0.31f;      // where the hotbar is in Hytale's HUD, as fractions of the window
+    float hotbar_width = 0.25f;     // meters
+    float hotbar_left = 0.2604f;     // where the hotbar is in Hytale's HUD, as fractions of the window
     float hotbar_right = 0.69f;
-    float hotbar_top = 0.88f;
+    float hotbar_top = 0.862f;
     float hotbar_bottom = 0.995f;
     bool aim_with_hand = false;     // Hytale aims (and breaks and places) where the right controller points
     bool swing_to_hit = true;       // a quick swing of the right controller attacks

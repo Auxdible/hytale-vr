@@ -221,6 +221,15 @@ Settings parse_settings(const std::string& text) {
     // Hands were twice too big: settings saved before that changed get half
     // the size they had.
     if (!has_hand_scale && old_hand_size > 0) s.arm_size = old_hand_size * 0.5f;
+    // The hotbar's piece of the HUD used to leave out the off hand's slot and the
+    // top of the hearts. Where it wasn't changed by hand it takes the new place,
+    // with the slots as big as they were.
+    if (s.hotbar_left == 0.31f && s.hotbar_right == 0.69f && s.hotbar_top == 0.88f && s.hotbar_bottom == 0.995f) {
+        const Settings defaults;
+        s.hotbar_left = defaults.hotbar_left;
+        s.hotbar_top = defaults.hotbar_top;
+        s.hotbar_width *= (defaults.hotbar_right - defaults.hotbar_left) / 0.38f;
+    }
     clamp(s);
     return s;
 }
