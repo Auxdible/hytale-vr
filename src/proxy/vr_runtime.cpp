@@ -292,6 +292,7 @@ std::string g_held_kind = "none";
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
 bool g_hytale_crouched = false, g_creative = false;
 bool g_can_reload = false, g_unloaded = false;  // a crossbow with room for arrows, and with none loaded
+HeldState g_held;  // all of the plugin's latest answer
 DamageBuzz g_damage;
 float g_hurt = 0;  // 0..1: a hit the controllers have yet to buzz for
 FoodUse g_food;
@@ -417,6 +418,7 @@ void poll_plugin() {
             g_creative = state.creative;
             g_can_reload = state.reload;
             g_unloaded = state.empty;
+            g_held = state;
             g_hurt = std::fmax(g_hurt, g_damage.step(state.health, state.max_health, GetTickCount64()));
             g_aim_at = GetTickCount64();
             if (!g_aim_asked_along.empty()) {
@@ -471,6 +473,7 @@ void poll_plugin() {
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
+        g_held = {};
         g_damage = DamageBuzz{};
         g_teleport.forget_plugin(), g_arcs_asked.clear();
     }
@@ -1519,6 +1522,10 @@ void submit_world(int eye, GLuint fbo, int width, int height) {
     submit(eye, target.texture());
 }
 
+// Crossbows, guns, the hookshot and the like: pointed where your hand points
+// and fired with the trigger, not drawn like a bow.
+bool aimed_kind() { return g_held_kind == "crossbow" || g_held_kind == "gun"; }
+
 // The hotbar, cut from the HUD, floats just above the hand that doesn't attack
 // and turns to face you.
 void place_hotbar(const Settings& s) {
@@ -1567,6 +1574,33 @@ void place_hotbar(const Settings& s) {
     g_touch.slot = slot;
 }
 
+// How many shots are left, beside the bow, crossbow or gun in your hand. The
+// picture is only drawn again when the count changes.
+void place_ammo(const Settings& s) {
+    static AmmoPicture picture;
+    static std::string shown;
+    static uint64_t serial = 0;
+    const int main = item_hand(s);
+    const HandView& hand = g_view.hands[main];
+    g_view.ammo = false;
+    if (!s.show_ammo || !hand.valid || g_gliding) return;
+    const std::string text = ammo_text(g_held);
+    if (text.empty()) return;
+    if (const std::string key = text + (ammo_out(g_held) ? "!" : ""); key != shown) {
+        shown = key;
+        picture = draw_ammo(text, ammo_out(g_held));
+        ++serial;
+    }
+    // Along the weapon itself, which both hands may be steering; a bow faces where its hand does.
+    const Vec3 ahead = aimed_kind() && g_grip_pose_valid[main] ? transform_direction(g_grip_pose[main], {0, 0, 1})
+                                                               : transform_direction(hand.pose, {0, 0, -1});
+    g_view.ammo = true;
+    g_view.ammo_picture = &picture;
+    g_view.ammo_serial = serial;
+    g_view.ammo_model = ammo_place(position_of(hand.pose * translation(kPalm)), ahead,
+                                   transform_direction(hand.pose, {0, 1, 0}), main == 1, g_view.eye, picture);
+}
+
 // The HUD floats ahead of you and catches up when you look well away.
 void place_hud(const Settings& s, bool force) {
     const Vec3 head = position_of(g_hmd);
@@ -1589,9 +1623,6 @@ void place_hud(const Settings& s, bool force) {
     }
 }
 
-// Crossbows, guns, the hookshot and the like: pointed where your hand points
-// and fired with the trigger, not drawn like a bow.
-bool aimed_kind() { return g_held_kind == "crossbow" || g_held_kind == "gun"; }
 
 
 // A yellow mark over a crossbow's stock where your other hand goes to reload
@@ -2355,6 +2386,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.floor = false;
         g_view.eye = position_of(g_hmd);
         place_hotbar(settings);
+        place_ammo(settings);
         // Comfort: the edges darken while the stick moves or turns you.
         const float target = settings.vignette * std::fmax(g_motion, settings.vignette_carried ? g_carried : 0.0f);
         g_vignette += (target - g_vignette) * std::fmin(1.0f, (target > g_vignette ? 6.0f : 3.0f) * g_frame_dt);
@@ -2404,7 +2436,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_world_frame = false;
         g_wall_fade = {};
         g_view.light = 1;
-        g_view.target = g_view.arc = false;
+        g_view.target = g_view.arc = g_view.ammo = false;
         g_view.grip_area = g_view.reload_area = 0;
         for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());

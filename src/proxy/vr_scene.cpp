@@ -39,8 +39,8 @@ uniform float uLight;
 uniform sampler2D uTex;
 out vec4 oColor;
 
-float roundedBox(vec2 p, vec2 half, float r) {
-    vec2 q = abs(p) - half + r;
+float roundedBox(vec2 p, vec2 extent, float r) {
+    vec2 q = abs(p) - extent + r;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
@@ -291,6 +291,8 @@ void Scene::destroy() {
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
     items_[0] = items_[1] = ItemBuffers{};
+    ammo_texture_ = 0;
+    ammo_image_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
 }
@@ -389,6 +391,22 @@ void Scene::draw(int first, int count, const Mat4& view_projection, const Mat4& 
     glr.glDrawArrays(gl::TRIANGLES, first, count);
 }
 
+// Fills the bound texture. Hytale may have left its own row settings for uploads.
+static void upload_rgba(int width, int height, const uint8_t* rgba) {
+    GLint alignment = 4, row = 0, unpack = 0;
+    glr.glGetIntegerv(gl::UNPACK_ALIGNMENT, &alignment);
+    glr.glGetIntegerv(gl::UNPACK_ROW_LENGTH, &row);
+    glr.glGetIntegerv(gl::PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+    glr.glPixelStorei(gl::UNPACK_ALIGNMENT, 4);
+    glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, 0);
+    glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, 0);
+    glr.glTexImage2D(gl::TEXTURE_2D, 0, static_cast<GLint>(gl::RGBA8), width, height, 0, gl::RGBA, gl::UNSIGNED_BYTE,
+                     rgba);
+    glr.glPixelStorei(gl::UNPACK_ALIGNMENT, alignment);
+    glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, row);
+    glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
+}
+
 // The item in a hand, from its own model. Its mesh is sent again only when
 // it moved (a bow being drawn), once for both eyes.
 void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
@@ -413,19 +431,7 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
     glr.glBindTexture(gl::TEXTURE_2D, b.texture);
     if (b.image != item.texture_serial) {
         b.image = item.texture_serial;
-        // Hytale may have left its own row settings for uploads.
-        GLint alignment = 4, row = 0, unpack = 0;
-        glr.glGetIntegerv(gl::UNPACK_ALIGNMENT, &alignment);
-        glr.glGetIntegerv(gl::UNPACK_ROW_LENGTH, &row);
-        glr.glGetIntegerv(gl::PIXEL_UNPACK_BUFFER_BINDING, &unpack);
-        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, 4);
-        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, 0);
-        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, 0);
-        glr.glTexImage2D(gl::TEXTURE_2D, 0, static_cast<GLint>(gl::RGBA8), item.width, item.height, 0, gl::RGBA,
-                         gl::UNSIGNED_BYTE, item.rgba);
-        glr.glPixelStorei(gl::UNPACK_ALIGNMENT, alignment);
-        glr.glPixelStorei(gl::UNPACK_ROW_LENGTH, row);
-        glr.glBindBuffer(gl::PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
+        upload_rgba(item.width, item.height, item.rgba);
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<GLint>(gl::NEAREST));
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<GLint>(gl::NEAREST));
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<GLint>(gl::CLAMP_TO_EDGE));
@@ -443,6 +449,30 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
     draw(0, b.count, vp, item.model, 8, nullptr);
     glr.glBindVertexArray(vao_);
     glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
+}
+
+// One quad. Its picture is only sent when the count changed.
+void Scene::draw_ammo(const Mat4& vp, const SceneView& scene) {
+    if (!scene.ammo || !scene.ammo_picture || scene.ammo_picture->rgba.empty()) return;
+    const bool made = ammo_texture_ != 0;
+    if (!made) glr.glGenTextures(1, &ammo_texture_);
+    glr.glBindTexture(gl::TEXTURE_2D, ammo_texture_);
+    if (!made) {
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<GLint>(gl::LINEAR_MIPMAP_LINEAR));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<GLint>(gl::LINEAR));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+        glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<GLint>(gl::CLAMP_TO_EDGE));
+    }
+    if (ammo_image_ != scene.ammo_serial) {
+        ammo_image_ = scene.ammo_serial;
+        upload_rgba(scene.ammo_picture->width, scene.ammo_picture->height, scene.ammo_picture->rgba.data());
+        glr.glGenerateMipmap(gl::TEXTURE_2D);
+    }
+    // On top of the weapon it belongs to, wherever that's turned.
+    glr.glDisable(gl::DEPTH_TEST);
+    glr.glEnable(gl::BLEND);
+    glr.glBlendFuncSeparate(gl::ONE, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    draw(kQuadFirst, kQuadCount, vp, scene.ammo_model, 6, nullptr);
 }
 
 void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
@@ -701,7 +731,10 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         glr.glGetIntegerv(gl::DEPTH_FUNC, &old_func);
         glr.glDepthFunc(static_cast<GLenum>(depth->depth_func));
     }
-    if (scene.scope < 0.5f) draw_hands(shared ? depth->view_projection : vp, scene, shared);
+    if (scene.scope < 0.5f) {
+        draw_hands(shared ? depth->view_projection : vp, scene, shared);
+        draw_ammo(shared ? depth->view_projection : vp, scene);
+    }
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));
     if (scene.vignette > 0.01f || scene.scope > 0.01f) {
         // Centered on straight ahead, which isn't the middle of an off-center eye image.

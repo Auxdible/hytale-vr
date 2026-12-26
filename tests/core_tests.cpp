@@ -1,4 +1,5 @@
 // Tests for the platform-free parts of the VR runtime.
+#include "../src/core/ammo_label.h"
 #include "../src/core/call_guard.h"
 #include "../src/core/draw_batch.h"
 #include "../src/core/comfort.h"
@@ -1108,7 +1109,54 @@ void test_item_models() {
     check(item_fix(fixes, key) == 0 && item_fix(fixes, 1234) == 1, "and can go back");
 }
 
+void test_ammo() {
+    using namespace hvr;
+    const auto text = [](const char* held) { return ammo_text(parse_held(held)); };
+    check(text("crossbow+reload+ammo5/6+spare24+hp10.00/100.00") == "5/24", "loaded, then what's in your bag");
+    check(text("crossbow+creative+ammo5/6+spare*") == "5/*", "endless in Creative");
+    check(text("crossbow+ammo5/6") == "5/6", "loaded out of its most when nothing else is known");
+    check(text("bow+spare24") == "24" && text("gun+spare0") == "0" && text("gun+creative+spare*") == "*",
+          "bows and rifles shoot from your bag");
+    check(text("gun").empty() && text("crossbow+reload").empty() && text("bow+spare+ammo+ammo/6").empty(),
+          "no count from an older plugin or a broken flag");
+    check(parse_held("bow+spare24+hp5.00/10.00").max_health == 10, "health still comes through");
+    const auto out = [](const char* held) { return ammo_out(parse_held(held)); };
+    check(out("crossbow+ammo0/6+spare24") && out("gun+spare0"), "red when it can't shoot");
+    check(!out("crossbow+ammo1/6+spare0") && !out("gun+spare*") && !out("gun+spare1"), "not while it can");
+
+    const AmmoPicture one = draw_ammo("1", false), more = draw_ammo("5/24", false), red = draw_ammo("1", true);
+    check(one.width == 7 * 6 && one.height == 9 * 6 && more.width > one.width && more.height == one.height,
+          "the picture is as wide as its text");
+    check(draw_ammo("", false).rgba.empty(), "no text, no picture");
+    // The foot of a 1 is its second cell row from the bottom: bottom row first.
+    const auto at = [](const AmmoPicture& p, int cell_x, int cell_y) {
+        return &p.rgba[static_cast<size_t>(((cell_y * 6 + 3) * p.width + cell_x * 6 + 3) * 4)];
+    };
+    check(at(one, 2, 1)[0] == 255 && at(one, 2, 7)[0] < 255, "the right way up");
+    check(at(one, 2, 1)[2] == 255 && at(red, 2, 1)[2] < 100, "red when out");
+    bool premultiplied = true;
+    for (size_t i = 0; i < more.rgba.size(); i += 4)
+        for (int c = 0; c < 3; ++c) premultiplied = premultiplied && more.rgba[i + c] <= more.rgba[i + 3];
+    check(premultiplied, "premultiplied");
+
+    // Held out ahead at chest height, in either hand.
+    const Vec3 palm{0.2f, 1.2f, -0.4f}, eye{0, 1.6f, 0};
+    for (bool right : {true, false}) {
+        const Mat4 m = ammo_place(palm, {0, 0, -1}, {0, 1, 0}, right, eye, more);
+        const Vec3 center = position_of(m);
+        check(right ? center.x < palm.x - 0.05f : center.x > palm.x + 0.05f, "on your body's side of the hand");
+        check(near(dot(normalize(transform_direction(m, {0, 0, 1})), normalize(eye - center)), 1), "faces you");
+        check(transform_direction(m, {0, 1, 0}).y > 0, "upright");
+    }
+    // Straight up at your eye, and up along the weapon: still a proper panel.
+    const Mat4 odd = ammo_place(palm, {0, 1, 0}, {0, 1, 0}, true, palm + Vec3{-0.075f, 1.0f, 0}, more);
+    bool finite = true;
+    for (float value : odd.m) finite = finite && std::isfinite(value);
+    check(finite && length(transform_direction(odd, {1, 0, 0})) > 0.01f, "never collapses");
+}
+
 int main() {
+    test_ammo();
     test_item_models();
     test_draw_batch();
 #ifdef TEST_CALL_GUARD
