@@ -179,7 +179,21 @@ void test_stick() {
                 check(near(x, ray.x, 1e-3f) && near(y, ray.y, 1e-3f), "contact shadows sample where the pixel is");
             }
         }
+        std::string corners = "uniform sampler2D uSSAOCacheTexture;\n    outColor.r = ao;\n";
+        check(add_corner_switch(corners) &&
+                  corners == "uniform float hvrFlatCorners;\nuniform sampler2D uSSAOCacheTexture;\n    outColor.r = max(ao, hvrFlatCorners);\n",
+              "corner shading can be left out");
+        check(!add_corner_switch(corners), "corner switch only once");
         check(!add_water_fix(plain) && !add_ripple_fix(plain) && !add_occlusion_fix(plain), "no water in other shaders");
+        // Far terrain is hidden by last frame's depth, which is the left eye's.
+        const Mat4 camera_before = inverse_rigid(rotation_y(0.4f) * rotation_x(-0.2f));
+        const Mat4 camera_now = inverse_rigid(rotation_y(0.45f) * rotation_x(-0.18f));
+        const Mat4 eye_before = inverse_rigid(translation({-0.03f, 0.05f, 0}) * rotation_y(0.38f) * rotation_z(0.1f));
+        const Vec3 moved{0.1f, 0, 0.05f}, block{8, -3, -40};  // seen from the camera before
+        const Mat4 hytale = camera_now * translation(moved * -1.0f) * inverse_rigid(camera_before);
+        const Vec3 there = transform_point(reproject_from_eye(hytale, camera_before, eye_before),
+                                           transform_point(eye_before, block));
+        check(length(there - transform_point(camera_now, block - moved)) < 1e-3f, "the eye's depth lands where the camera sees it");
         check(!add_light_fix(plain) && plain == "#version 410 core\nvoid main() {}\n", "other shaders untouched");
     }
     MoveKeys idle = stick_to_keys(0.05f, 0.1f, 0.18f);

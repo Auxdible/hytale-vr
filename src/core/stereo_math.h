@@ -240,4 +240,11 @@ inline float pitch_of(Vec3 forward) {
     return l > 1e-6f ? std::asin(std::fmax(-1.0f, std::fmin(1.0f, forward.y / l))) : 0.0f;
 }
 
+// Hytale carries last frame's depth over to this frame with `reproject`, from its
+// camera's view then to its picture now. That depth is really an eye's: this
+// takes it from the eye's view instead. Views are last frame's.
+inline Mat4 reproject_from_eye(const Mat4& reproject, const Mat4& camera_view, const Mat4& eye_view) {
+    return reproject * camera_view * inverse_rigid(eye_view);
+}
+
 }  // namespace hvr

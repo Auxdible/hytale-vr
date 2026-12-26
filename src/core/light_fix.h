@@ -97,6 +97,16 @@ inline bool add_occlusion_fix(std::string& source) {
     return x || y;
 }
 
+// Lets the darkening in corners be turned off: hvrFlatCorners 1 leaves it out.
+inline bool add_corner_switch(std::string& source) {
+    const char* map = "uniform sampler2D uSSAOCacheTexture;";
+    const size_t at = source.find(map);
+    if (at == std::string::npos || source.find("hvrFlatCorners") != std::string::npos) return false;
+    if (!replace_all(source, "outColor.r = ao;", "outColor.r = max(ao, hvrFlatCorners);")) return false;
+    source.insert(at, "uniform float hvrFlatCorners;\n");
+    return true;
+}
+
 // Hytale's block shaders drop faces that point away from its camera. Lean past
 // the edge of a block and your eye is in front of a face its camera is behind:
 // the face was dropped, and you looked into the block through the hole. This

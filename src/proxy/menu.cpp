@@ -289,6 +289,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Faster drawing", &s.batch_draws);
     hint("Draws many things for one eye, then for the other, instead of switching for each one. Turn off if "
          "something looks different in one eye.");
+    changed |= ImGui::Checkbox("Shadows where blocks meet", &s.corner_shading);
+    hint("Hytale darkens corners and the edges between blocks. Turn off if you see dark outlines around blocks.");
     ImGui::Spacing();
     ImGui::TextUnformatted("Comfort");
     ImGui::SameLine(150 * g_scale);

@@ -195,7 +195,7 @@ std::unordered_map<GLuint, FboInfo> g_fbos;
 enum class PatchKind {
     Projection, InvProjection, View, Reproject, ViewProjection, Corners,
     // Our own light-fix uniforms (see core/light_fix.h).
-    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter,
+    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter, FlatCorners,
 };
 
 struct UniformPatch {
@@ -297,6 +297,7 @@ bool g_eye_valid = false;
 int g_eye_frame = -1;
 struct Previous {
     Mat4 projection, view;
+    Mat4 mono_view;  // Hytale's own
     Vec3 camera;
     bool valid = false;
 } g_previous[2];
@@ -749,6 +750,7 @@ ProgramInfo& program_info(GLuint program) {
             {"uSunMVPMatrix", PatchKind::ViewProjection, gl::FLOAT_MAT4, 1},
             {"uFarCorners", PatchKind::Corners, gl::FLOAT_VEC3, 4},
             {"hvrLightFix", PatchKind::LightFix, gl::FLOAT, 1},
+            {"hvrFlatCorners", PatchKind::FlatCorners, gl::FLOAT, 1},
             {"hvrEyeToCamera", PatchKind::EyeToCamera, gl::FLOAT_MAT4, 1},
             {"hvrEyeProjection", PatchKind::EyeProjection, gl::FLOAT_MAT4, 1},
             {"hvrCameraProjection", PatchKind::CameraProjection, gl::FLOAT_MAT4, 1},
@@ -816,15 +818,18 @@ constexpr float kSteadyReach = 0.12f;
 struct Steady {
     bool valid = false;
     int frame = -1;
-    Vec3 level, velocity;
+    Vec3 level, velocity, offset;
     LARGE_INTEGER at{};
 } g_steady;
 
-Vec3 steady_offset(const Vec3& camera) {
+Vec3 steady_offset(const Vec3& camera, bool current) {
     if (!g_setup.steady || g_setup.world_locked) {
         g_steady.valid = false;
+        g_steady.offset = {};
         return {};
     }
+    // Until this frame's camera is known, stay where last frame left off.
+    if (!current && g_steady.frame != g_frame) return g_steady.offset;
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
@@ -855,6 +860,7 @@ Vec3 steady_offset(const Vec3& camera) {
         offset = offset * (kSteadyReach / away);
         g_steady.level = camera + offset;
     }
+    g_steady.offset = offset;
     return offset;
 }
 
@@ -865,9 +871,10 @@ constexpr float kLockedReach = 4.0f;
 // gl_Position.z *= 0.55 in Hytale's first-person shaders.
 constexpr float kFirstPersonDepth = 0.55f;
 
-void compute_eyes(const Mono& mono) {
+// `current`: with this frame's camera, not last frame's.
+void compute_eyes(const Mono& mono, bool current) {
     const float s = g_setup.world_scale;
-    const Vec3 steady = steady_offset(mono.camera);
+    const Vec3 steady = steady_offset(mono.camera, current);
     // Uses this frame's camera, so a world-locked view doesn't trail the character.
     // Through a portal the camera lands far from the spot the view was fixed to,
     // which only moves along at the end of the frame.
@@ -980,7 +987,7 @@ EyeUbo* refresh_scene(GLuint buffer, GLintptr offset, GLsizeiptr size) {
         return nullptr;
     }
     g_mono = mono;
-    compute_eyes(mono);
+    compute_eyes(mono, true);
 
     if (ubo.size != size) {
         settle_ubo();
@@ -1081,6 +1088,10 @@ void set_patches(ProgramInfo& info, int eye) {
         }
         if (patch.kind == PatchKind::LightFix) {
             glr.glUniform1f(patch.location, 1.0f);
+            continue;
+        }
+        if (patch.kind == PatchKind::FlatCorners) {
+            glr.glUniform1f(patch.location, g_setup.corner_shading ? 0.0f : 1.0f);
             continue;
         }
         if (patch.kind == PatchKind::EyePosition) {
@@ -1421,7 +1432,7 @@ void set_eyes(const EyeSetup& setup) {
     g_wanted = true;
     follow_uniforms(setup.batch_draws && guards_ready());
     // Fresh poses for loose uniforms even before this frame's camera block shows up.
-    if (g_mono.valid) compute_eyes(g_mono);
+    if (g_mono.valid) compute_eyes(g_mono, false);
 }
 
 void disable() {
@@ -1588,6 +1599,7 @@ FrameResult end_frame(int window_w, int window_h) {
         for (int e = 0; e < 2; ++e) {
             g_previous[e].projection = g_eye[e].projection;
             g_previous[e].view = g_eye[e].view;
+            g_previous[e].mono_view = g_mono.view;
             g_previous[e].camera = g_eye[e].camera;
             g_previous[e].valid = true;
         }
@@ -2071,7 +2083,9 @@ void relax_culling() {
     g_cull_location = location;
 }
 
+void restore_reprojection();
 void restore_culling() {
+    restore_reprojection();
     if (g_cull_location < 0) return;
     glr.glUniform3f(g_cull_location, 0, 0, 0);
     g_cull_location = -1;
@@ -2087,6 +2101,34 @@ void hold_depth_clamp() {
     g_depth_clamp = true;
 }
 
+// Hytale marks far terrain (16 blocks and on) as hidden behind what it drew last
+// frame: it moves that frame's depth to where its camera is now, a point per
+// texel. What it drew last is the left eye's picture, so the depth has to be
+// moved from there. False when it can't be.
+ProgramInfo* g_reprojecting = nullptr;
+bool reproject_from_left_eye() {
+    const Previous& left = g_previous[0];
+    if (g_setup.no_occlusion || !left.valid || !eyes_near_camera()) return false;
+    ProgramInfo& info = program_info(t.program);
+    const UniformPatch *projection = nullptr, *reproject = nullptr;
+    for (UniformPatch& patch : info.patches) {
+        if (!patch.have_mono) fetch_mono(t.program, patch);
+        if (patch.kind == PatchKind::Projection) projection = &patch;
+        if (patch.kind == PatchKind::Reproject) reproject = &patch;
+    }
+    if (!projection || !reproject) return false;
+    const Mat4 from_eye = reproject_from_eye(mat_at(reproject->mono), left.mono_view, left.view);
+    glr.glUniformMatrix4fv(projection->location, 1, gl::FALSE_, left.projection.m);
+    glr.glUniformMatrix4fv(reproject->location, 1, gl::FALSE_, from_eye.m);
+    g_reprojecting = &info;
+    return true;
+}
+
+void restore_reprojection() {
+    if (g_reprojecting) restore_patches(*g_reprojecting);
+    g_reprojecting = nullptr;
+}
+
 bool skip_draw(GLenum mode) {
     if ((mode != gl::TRIANGLES && mode != gl::POINTS) || !active() || t.draw_fb == 0 || !t.program)
         return false;
@@ -2095,15 +2137,13 @@ bool skip_draw(GLenum mode) {
     if (!info.occluder) return false;
     static bool logged[2] = {};
     if (mode == gl::POINTS) {
-        // Last frame's depth, reprojected into the occlusion map one point per
-        // texel. That depth came from the eyes, not Hytale's camera, so it hides
-        // chunks that are really in view.
         if (cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) return false;
-        if (!logged[1]) {
+        const bool moved = reproject_from_left_eye();
+        if (moved && !logged[1]) {
             logged[1] = true;
-            logf("Stereo: skipping Hytale's reprojected occlusion depth");
+            logf("Stereo: hiding far terrain by what the left eye saw last frame");
         }
-        return true;
+        return !moved;
     }
     // Occluders hide what's behind them from where Hytale's camera is. That's
     // right for your eyes too unless you've leaned well away from it. Without

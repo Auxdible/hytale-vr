@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- High view distances draw less: far terrain hidden behind hills is skipped
+  again. Hytale works it out from the last picture it drew, which in VR is your
+  left eye's, so this used to be left out. "Draw hidden terrain too" still turns
+  all of it off.
+- New switch "Shadows where blocks meet", on by default. Turn it off if you see
+  dark outlines around blocks.
+- The view no longer trails a step behind, or jumps with the frame rate, while
+  you walk.
 - Attacking, mining or using something away from where you look no longer blanks
   out part of your view. Hytale's camera turns to what your hand points at so
   the hit lands there, and Hytale only draws what its camera faces. The missing
