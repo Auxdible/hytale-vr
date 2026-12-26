@@ -322,6 +322,9 @@ void before_swap(HDC dc) {
         if (g_menu_open)
             menu::render(view.width, view.height, points_to_pixels, stereo::virtual_backbuffer(), sharp,
                          stereo::hud_fbo_this_frame());
+        else if (const session::Radial radial = session::radial(); radial.open)
+            menu::render_radial(view.width, view.height, radial.hover, stereo::virtual_backbuffer(), sharp,
+                                stereo::hud_fbo_this_frame());
         session::end_frame(frame_w, frame_h, g_settings);
     }
     if (g_sharp.width || vr_active) {

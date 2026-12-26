@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Hold Y in the world for a radial menu of things that had no button: chat, a
+  command, the map, the player list, dropping an item and the creative tools.
+  Push the right stick toward one and let go of Y; let go with the stick in the
+  middle to pick nothing. A tap of Y still opens the VR menu. "Hold Y for more
+  actions" (Controls tab, on) turns it off, and `key_map`, `key_players`,
+  `key_drop` and `key_creative` in the settings file are for keys you moved in
+  Hytale.
+- Chat is easier to find: pick Chat in the radial menu, or press "Open chat now"
+  in the VR menu's Controls tab. The keyboard comes up with it, and Enter sends.
+  Command starts the message with "/" for you.
 - Bows, crossbows and guns show how many shots are left, floating beside the
   hand that holds them: "5/24" is 5 loaded and 24 more arrows on you, a plain
   "24" is a weapon that shoots straight from your bag, and it turns red when

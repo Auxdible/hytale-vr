@@ -82,7 +82,8 @@ puts it back.
 | A | Jump |
 | B | Back (Esc) |
 | X | Inventory |
-| Y | VR menu |
+| Y (tap) | VR menu |
+| Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, creative tools, or a command |
 | Left grip | Crouch (or crouch for real) |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
 | Left grip + left trigger with food | Place it |
