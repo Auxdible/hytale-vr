@@ -21,6 +21,7 @@
 #include "../src/core/teleport.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
+#include "../src/core/world_ui.h"
 
 #include <cmath>
 #include <cstdio>
@@ -1390,7 +1391,87 @@ void test_bow() {
     check(!bow.nocked, "and it's taken only where it is");
 }
 
+// Health bars and damage numbers, picked out of the HUD and put over their mobs.
+void test_world_ui() {
+    using namespace hvr;
+    using namespace hvr::world_ui;
+    const auto image = [](float x, float y, float w, float h, float tw, float th) {
+        Quad q;
+        q.rect = {x, y, x + w, y + h};
+        q.texels_w = tw, q.texels_h = th;
+        return q;
+    };
+    const auto glyph = [](float x, float y, float outline_alpha, float outline_red = 0) {
+        Quad q;
+        q.rect = {x, y, x + 20, y + 30};
+        q.glyph = true;
+        q.outline[0] = outline_red, q.outline[3] = outline_alpha;
+        return q;
+    };
+    std::vector<Quad> hud{
+        image(0, 0, 300, 40, 300, 40),       // something of the HUD's
+        image(400, 200, 82, 6, 164, 12),     // a bar at half size
+        image(402, 201, 40, 4, 80, 8),       // half full
+        image(700, 300, 164, 12, 164, 12),   // an empty one
+        glyph(500, 100, 0.8f), glyph(521, 100, 0.8f),  // "12"
+        glyph(900, 100, 0.8f),                         // "3" on another mob
+        glyph(100, 1000, 0),                           // the HUD's own text
+        glyph(130, 1000, 1, 0.05f),
+        image(50, 900, 158, 8, 158, 8),  // a fill with no bar around it
+    };
+    const std::vector<Element> found = find_elements(hud);
+    check(found.size() == 4, "finds the bars and numbers and nothing else");
+    if (found.size() == 4) {
+        check(found[0].first == 1 && found[0].count == 2 && !found[0].text, "a bar comes with its fill");
+        check(found[1].first == 3 && found[1].count == 1, "an empty bar is only its frame");
+        check(found[2].first == 4 && found[2].count == 2 && found[2].text, "digits side by side are one number");
+        check(found[3].first == 6 && found[3].count == 1, "a number elsewhere is another");
+    }
+    check(find_elements({hud[2]}, {hud[3].rect, hud[1].rect}).size() == 1, "a fill can come in the next draw");
+    check(find_elements({hud[2]}, {hud[3].rect}).empty(), "but only inside a bar");
+
+    // Hytale's camera looking a little down and to the side, two mobs ahead.
+    Mat4 projection = projection_from_tangents(-1.2f, 1.2f, -0.7f, 0.7f, 0.1f, 1000);
+    const Mat4 view = rotation_x(0.2f) * rotation_y(0.4f);
+    const Mat4 vp = projection * view;
+    const auto ndc = [](const Mat4& m, Vec3 p, float& w) {
+        w = m.at(3, 0) * p.x + m.at(3, 1) * p.y + m.at(3, 2) * p.z + m.at(3, 3);
+        const Vec3 c = transform_point(m, p);
+        return Vec3{c.x / w, c.y / w, c.z / w};
+    };
+    const Mat4 back = inverse_rigid(view);
+    const auto ahead = [&](Vec3 p) { return transform_direction(back, p); };
+    std::vector<Body> bodies{{ahead({0.5f, -0.5f, -5}), 1.8f}, {ahead({6, 0, -12}), 1.8f}, {{0, -1.6f, 0}, 1.8f}};
+    for (int i = 0; i < 2; ++i) {
+        float w = 0;
+        const Vec3 at = ndc(vp, bodies[static_cast<size_t>(i)].feet + Vec3{0, 2.1f, 0}, w);
+        const Placed placed = find_body(at.x, at.y, false, projection, view, bodies);
+        check(placed.found && near(placed.depth, w, 0.02f), "a bar goes as far as the mob under it");
+        const Placed number = find_body(at.x + 0.05f, at.y + 0.08f, true, projection, view, bodies);
+        check(number.found && std::fabs(number.depth - w) < 0.4f, "a number beside a mob too");
+    }
+    check(!find_body(-0.8f, 0.5f, false, projection, view, bodies).found, "a bar over nothing has no mob");
+
+    // Where the middle of a bar lands for an eye off to the side: on the mob's line.
+    Mat4 ui;
+    ui.at(0, 0) = 2.0f / 1920, ui.at(1, 1) = -2.0f / 1080, ui.at(0, 3) = -1, ui.at(1, 3) = 1, ui.at(2, 3) = -0.05f;
+    const Vec3 over = bodies[0].feet + Vec3{0, 2.1f, 0};
+    float w = 0;
+    const Vec3 mono = ndc(vp, over, w);
+    const Vec3 pixel{(mono.x + 1) * 960, (1 - mono.y) * 540, 0};
+    for (const float side : {-0.4f, 0.4f}) {
+        const Mat4 eye = projection_from_tangents(side - 1, side + 1, -1.1f, 0.9f, 0.1f, 1000) * translation({side, -0.1f, 0.05f}) *
+                         rotation_z(0.1f) * view;
+        const Mat4 matrix = place(ui, projection, eye * inverse(vp), w);
+        float want_w = 0, got_w = 0;
+        const Vec3 want = ndc(eye, over, want_w), got = ndc(matrix, pixel, got_w);
+        check(near(got.x, want.x, 1e-3f) && near(got.y, want.y, 1e-3f) && near(got_w, want_w, 1e-2f),
+              "a bar lands over its mob in each eye");
+    }
+}
+
 int main() {
+    test_world_ui();
     test_two_hands();
     test_bow();
     test_ammo();

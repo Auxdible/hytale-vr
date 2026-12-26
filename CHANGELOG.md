@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Enemy health bars and damage numbers sit over the enemy, at its distance, in
+  both eyes. They used to float on the HUD panel, away from what they belong to.
 - Two-handed crossbows and guns shoot where the barrel points. Shots used to
   follow the main controller while the weapon followed both hands. Taking hold
   no longer makes the weapon jump, small trembles are steadied, and the camera

@@ -66,6 +66,7 @@ HVR_REAL(glMultiDrawElementsIndirect, void, (GLenum, GLenum, const void*, GLsize
 HVR_REAL(glActiveTexture, void, (GLenum))
 HVR_REAL(glBindTextures, void, (GLuint, GLsizei, const GLuint*))
 HVR_REAL(glBindTextureUnit, void, (GLuint, GLuint))
+HVR_REAL(glTexBuffer, void, (GLenum, GLenum, GLuint))
 HVR_REAL(glBindImageTexture, void, (GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum))
 HVR_REAL(glUniformBlockBinding, void, (GLuint, GLuint, GLuint))
 HVR_REAL(glBindBuffer, void, (GLenum, GLuint))
@@ -373,6 +374,11 @@ void APIENTRY hook_glUniformBlockBinding(GLuint program, GLuint index, GLuint bi
     real_glUniformBlockBinding(program, index, binding);
     if (WATCHING) stereo::on_uniform_block_binding(program, index, binding);
 }
+void APIENTRY hook_glTexBuffer(GLenum target, GLenum format, GLuint buffer) {
+    if (WATCHING) stereo::end_run();
+    real_glTexBuffer(target, format, buffer);
+    if (WATCHING) stereo::on_tex_buffer(buffer);
+}
 void APIENTRY hook_glBindBuffer(GLenum target, GLuint buffer) {
     // These two don't change what a draw uses.
     if (target != gl::ARRAY_BUFFER && target != gl::UNIFORM_BUFFER) stereo::end_run();
@@ -495,10 +501,14 @@ HVR_UNIFORM_V(glUniform1fv, UniformKind::F1, GLfloat)
 HVR_UNIFORM_V(glUniform2fv, UniformKind::F2, GLfloat)
 HVR_UNIFORM_V(glUniform4fv, UniformKind::F4, GLfloat)
 HVR_UNIFORM_V(glUniform1iv, UniformKind::I1, GLint)
-HVR_UNIFORM_V(glUniform2iv, UniformKind::I2, GLint)
 HVR_UNIFORM_V(glUniform3iv, UniformKind::I3, GLint)
 HVR_UNIFORM_V(glUniform4iv, UniformKind::I4, GLint)
 #undef HVR_UNIFORM_V
+void APIENTRY hook_glUniform2iv(GLint location, GLsizei count, const GLint* value) {
+    if (WATCHING) stereo::before_uniform(location, count, UniformKind::I2, value);
+    real_glUniform2iv(location, count, value);
+    if (WATCHING && stereo::wanted() && count == 1 && value) stereo::on_uniform_2i(location, value[1]);
+}
 template <typename T, size_t N>
 void one_uniform(GLint location, UniformKind kind, const T (&value)[N]) {
     if (WATCHING) stereo::before_uniform(location, 1, kind, value);
@@ -526,6 +536,7 @@ void APIENTRY hook_glUniform1i(GLint location, GLint x) {
 void APIENTRY hook_glUniform2i(GLint location, GLint x, GLint y) {
     one_uniform(location, UniformKind::I2, {x, y});
     real_glUniform2i(location, x, y);
+    if (WATCHING && stereo::wanted()) stereo::on_uniform_2i(location, y);
 }
 void APIENTRY hook_glUniform3i(GLint location, GLint x, GLint y, GLint z) {
     one_uniform(location, UniformKind::I3, {x, y, z});
@@ -735,6 +746,7 @@ const Hook kHooks[] = {
     HVR_HOOK(glBindTextureUnit),
     HVR_HOOK(glBindImageTexture),
     HVR_HOOK(glUniformBlockBinding),
+    HVR_HOOK(glTexBuffer),
     HVR_HOOK(glBindBuffer),
     HVR_HOOK(glBufferData),
     HVR_HOOK(glBufferStorage),

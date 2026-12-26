@@ -23,6 +23,7 @@
 #include "gl_hooks.h"
 #include "log.h"
 #include "vr_scene.h"
+#include "world_ui.h"
 
 namespace hvr::stereo {
 
@@ -67,6 +68,7 @@ struct Track {
     int active_unit = 0;
     GLuint tex2d[kUnits] = {};
     GLuint tex2d_array[kUnits] = {};
+    GLuint tex_buffer[kUnits] = {};
     ImageBinding images[kImageUnits];
     UboBinding ubo[kUboIndices];
     GLuint buffers[kBufferTargetCount] = {};
@@ -207,6 +209,10 @@ struct ProgramInfo {
     GLint scene_binding = -1;
     GLint scene_size = 0;
     bool images = false;  // reads or writes textures as images
+    GLint draw_id = -1;      // uDrawId: which of uEntityDataBuffer's bodies a draw is
+    GLint bodies_unit = -1;  // and that buffer texture's unit
+    GLint ui_matrix = -1;    // uMVPMatrix, in the program that draws the HUD
+    bool world_text = false; // names over players and the like
     GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
     std::vector<UniformPatch> patches;
 };
@@ -318,7 +324,8 @@ void settle_ubo() {
 }
 
 // The draw in flight.
-enum class Kind { Mono, Target, Composite, Hud };
+// WorldText is a name drawn over the finished picture, with Hytale's camera.
+enum class Kind { Mono, Target, Composite, Hud, WorldText };
 struct Pending {
     Kind kind = Kind::Mono;
     ProgramInfo* program = nullptr;
@@ -331,6 +338,7 @@ struct Pending {
     int restore_image_count = 0;
     GLint blend[4] = {};
     bool blend_changed = false;
+    int again = 0;  // draws left after the second
 } g_pending;
 
 struct Stats {
@@ -689,6 +697,19 @@ ProgramInfo& program_info(GLuint program) {
         info.first_person = g_fp_programs.count(program) > 0;
         info.cull = glr.glGetUniformLocation(program, "hvrCull");
         if (info.first_person) info.model_matrix = glr.glGetUniformLocation(program, "uModelMatrix");
+    }
+    info.draw_id = glr.glGetUniformLocation(program, "uDrawId");
+    const GLint bodies = glr.glGetUniformLocation(program, "uEntityDataBuffer");
+    if (bodies >= 0 && info.draw_id >= 0) {
+        GLfloat unit = -1;
+        glr.glGetUniformfv(program, bodies, &unit);
+        info.bodies_unit = static_cast<GLint>(unit);
+    }
+    if (glr.glGetUniformLocation(program, "uFontTexture") >= 0) {
+        if (glr.glGetUniformLocation(program, "uMaskTexture") >= 0)
+            info.ui_matrix = glr.glGetUniformLocation(program, "uMVPMatrix");
+        else
+            info.world_text = glr.glGetUniformLocation(program, "uFogParams") >= 0;
     }
     GLint uniforms = 0;
     glr.glGetProgramiv(program, gl::ACTIVE_UNIFORMS, &uniforms);
@@ -1553,6 +1574,12 @@ void on_bind_texture(GLenum target, GLuint texture) {
     if (t.active_unit < 0 || t.active_unit >= kUnits) return;
     if (target == gl::TEXTURE_2D) t.tex2d[t.active_unit] = texture;
     else if (target == gl::TEXTURE_2D_ARRAY) t.tex2d_array[t.active_unit] = texture;
+    else if (target == 0x8C2A /* TEXTURE_BUFFER */) t.tex_buffer[t.active_unit] = texture;
+}
+
+void on_tex_buffer(GLuint buffer) {
+    if (t.active_unit >= 0 && t.active_unit < kUnits && t.tex_buffer[t.active_unit])
+        world_ui::on_tex_buffer(t.tex_buffer[t.active_unit], buffer);
 }
 
 void on_active_texture(GLenum unit) {
@@ -1655,6 +1682,7 @@ void on_layout_change() { ++g_layout_epoch; }
 
 void on_texture_change(GLuint texture) {
     if (!texture) return;
+    world_ui::on_texture_change(texture);
     std::lock_guard lock(g_watched_mutex);
     if (g_watched_textures.count(texture)) ++g_layout_epoch;
 }
@@ -1822,6 +1850,7 @@ GLuint buffer_bound(GLenum target) {
 }
 
 void on_buffer_data(GLuint buffer, GLsizeiptr size, const void* data) {
+    world_ui::on_buffer_data(buffer, size, data);
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end() || size < 0 || size > (1 << 22)) return;
@@ -1835,6 +1864,7 @@ void on_buffer_data(GLuint buffer, GLsizeiptr size, const void* data) {
 }
 
 void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const void* data) {
+    world_ui::on_buffer_sub_data(buffer, offset, size, data);
     if (!data || offset < 0 || size <= 0) return;
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
@@ -1849,6 +1879,7 @@ void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const v
 }
 
 void on_map(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access, void* pointer) {
+    world_ui::on_map(buffer, offset, length, pointer);
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end() || !pointer) return;
@@ -1875,6 +1906,7 @@ void on_flush(GLuint buffer, GLintptr offset, GLsizeiptr length) {
 }
 
 void on_unmap(GLuint buffer) {
+    world_ui::on_unmap(buffer);
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end()) return;
@@ -1904,6 +1936,11 @@ void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* va
         if (first == 0 && n == patch.count) patch.have_mono = true;
         else if (!patch.have_mono) fetch_mono(program, patch);
     }
+}
+
+void on_uniform_2i(GLint location, GLint y) {
+    if (location < 0 || !on_render_thread() || !t.program) return;
+    if (program_info(t.program).draw_id == location) world_ui::on_draw_id(g_frame, y);
 }
 
 void on_draw_buffers(GLsizei count, const GLenum* buffers) {
@@ -2096,7 +2133,18 @@ bool draw_begin(GLenum mode, GLsizei count) {
     if (t.program) {
         ProgramInfo& info = program_info(t.program);
         p.program = &info;
-        if (p.kind != Kind::Hud && info.scene_binding >= 0 && info.scene_binding < kUboIndices &&
+        if (info.world_text && p.kind == Kind::Hud && g_eye_frame == g_frame) {
+            for (UniformPatch& patch : info.patches) {
+                if (patch.kind != PatchKind::ViewProjection) continue;
+                if (!patch.have_mono) fetch_mono(t.program, patch);
+                if (is_perspective(mat_at(patch.mono))) p.kind = Kind::WorldText;
+            }
+        }
+        if (info.bodies_unit >= 0 && info.bodies_unit < kUnits && p.kind == Kind::Target)
+            world_ui::on_bodies(g_frame, t.tex_buffer[info.bodies_unit]);
+        if (p.kind == Kind::WorldText) {
+            // Hytale's own draw stays as it is.
+        } else if (p.kind != Kind::Hud && info.scene_binding >= 0 && info.scene_binding < kUboIndices &&
             info.scene_size >= sd::kBlockSize && t.ubo[info.scene_binding].buffer) {
             const UboBinding& b = t.ubo[info.scene_binding];
             p.eye_ubo = refresh_scene(b.buffer, b.offset, info.scene_size);
@@ -2122,7 +2170,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
             g_pending = Pending{};
             return false;
         }
-        if (p.kind != Kind::Hud && !info.patches.empty()) set_patches(info, p.first);
+        if (p.kind != Kind::Hud && p.kind != Kind::WorldText && !info.patches.empty()) set_patches(info, p.first);
     }
     if (p.first == 1) remap_textures(p);
     if (p.kind == Kind::Composite) begin_composite();
@@ -2510,8 +2558,77 @@ void restore_first_person() {
     g_fp_moved_location = -1;
 }
 
-void draw_second() {
+namespace {
+
+// Keeps what's drawn over an eye's finished picture from changing its alpha.
+void blend_over_eye(Pending& p) {
+    if (!cap_enabled(gl::BLEND)) return;
+    if (!p.blend_changed) blend_funcs(p.blend);
+    glr.glBlendFuncSeparate(p.blend[0], p.blend[1], 0 /* ZERO */, gl::ONE);
+    p.blend_changed = true;
+}
+
+void blend_on_hud(Pending& p) {
+    if (!cap_enabled(gl::BLEND)) return;
+    if (!p.blend_changed) blend_funcs(p.blend);
+    // Keep the panel's alpha meaningful: coverage accumulates.
+    glr.glBlendFuncSeparate(p.blend[0], p.blend[1], gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    p.blend_changed = true;
+}
+
+// Health bars and damage numbers in a draw of the HUD go over their mobs, and
+// the rest of it on the panel. False when there are none in it.
+bool draw_world_ui(Pending& p, GLenum mode, GLsizei count, const DrawElements& elements) {
+    if (!p.program || p.program->ui_matrix < 0 || mode != gl::TRIANGLES || !elements.indexed || elements.base_vertex ||
+        !g_mono.valid || !g_eye_valid || g_eye_frame != g_frame)
+        return false;
+    world_ui::HudDraw draw;
+    for (UniformPatch& patch : p.program->patches) {
+        if (patch.location != p.program->ui_matrix) continue;
+        if (!patch.have_mono) fetch_mono(t.program, patch);
+        draw.matrix_location = patch.location;
+        draw.matrix = mat_at(patch.mono);
+    }
+    if (t.vao < 0) glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &t.vao);
+    draw.frame = g_frame;
+    draw.program = t.program;
+    draw.vao = t.vao;
+    draw.array_buffer = t.buffers[buffer_slot(gl::ARRAY_BUFFER)];
+    draw.tex2d = t.tex2d;
+    draw.tex2d_array = t.tex2d_array;
+    draw.units = kUnits;
+    draw.count = count;
+    draw.type = elements.type;
+    draw.indices = elements.indices;
+    draw.width = g_window_w;
+    draw.height = g_window_h;
+    draw.projection = g_mono.projection;
+    draw.view = g_mono.view;
+    for (int e = 0; e < 2; ++e) {
+        draw.eye_from_mono[e] = g_eye[e].mvp_fix;
+        draw.eye_fbo[e] = g_eye_targets[e].fbo();
+    }
+    draw.hud_fbo = g_hud.fbo();
+    if (!world_ui::find(draw)) return false;
+    blend_over_eye(p);
+    world_ui::draw_in_eyes(draw);
+    blend_on_hud(p);
+    world_ui::draw_rest(draw);
+    return true;
+}
+
+}  // namespace
+
+bool draw_second(GLenum mode, GLsizei count, const DrawElements& elements) {
     Pending& p = g_pending;
+    if (p.kind == Kind::Hud && draw_world_ui(p, mode, count, elements)) return false;
+    if (p.kind == Kind::WorldText) {
+        blend_over_eye(p);
+        glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, g_eye_targets[0].fbo());
+        set_patches(*p.program, 0);
+        p.again = 1;
+        return true;
+    }
     switch (p.kind) {
         case Kind::Target: {
             if (p.first == 1) {
@@ -2530,18 +2647,23 @@ void draw_second() {
             break;
         case Kind::Hud:
             glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, g_hud.fbo());
-            if (cap_enabled(gl::BLEND)) {
-                blend_funcs(p.blend);
-                // Keep the panel's alpha meaningful: coverage accumulates.
-                glr.glBlendFuncSeparate(p.blend[0], p.blend[1], gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-                p.blend_changed = true;
-            }
+            blend_on_hud(p);
             break;
         default:
             break;
     }
     if (p.ubo_index >= 0) bind_eye_ubo(p, 1 - p.first);
     if (p.program && p.kind != Kind::Hud && !p.program->patches.empty()) set_patches(*p.program, 1 - p.first);
+    return true;
+}
+
+bool draw_more() {
+    Pending& p = g_pending;
+    if (p.again <= 0) return false;
+    --p.again;
+    glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, g_eye_targets[1].fbo());
+    set_patches(*p.program, 1);
+    return true;
 }
 
 void draw_finish() {
@@ -2556,7 +2678,7 @@ void draw_finish() {
     if (p.blend_changed) glr.glBlendFuncSeparate(p.blend[0], p.blend[1], p.blend[2], p.blend[3]);
     if (p.program && p.kind != Kind::Hud && !p.program->patches.empty()) restore_patches(*p.program);
     if (p.kind == Kind::Composite) copy_left_eye();
-    if (p.kind == Kind::Hud) g_hud_since_composite = true;
+    if (p.kind == Kind::Hud || p.kind == Kind::WorldText) g_hud_since_composite = true;
     g_pending = Pending{};
 }
 
