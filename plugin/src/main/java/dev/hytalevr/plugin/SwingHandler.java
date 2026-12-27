@@ -51,7 +51,8 @@ final class SwingHandler {
      * from this one. A wrong guess (looking straight down or along an axis)
      * would mirror the target and turn the client's camera away from it.
      */
-    private static AxisMapping axes(double[] clientLook, double[] serverLook) {
+    static AxisMapping axes(double[] clientLook, double[] serverLook) {
+        if (serverLook == null) return null;
         final AxisMapping known = HeadCheck.AXES.note(clientLook, serverLook);
         return known != null ? known : AxisMapping.find(clientLook, serverLook);
     }
@@ -325,7 +326,8 @@ final class SwingHandler {
      * open, "+shield" with a shield out in the utility (off-hand) slot, and
      * "+crouching" and "+creative", in which Hytale places food instead of
      * eating it. A crossbow with room for more arrows adds "+reload", and
-     * "+empty" with none loaded. Bows, crossbows and guns say how many shots
+     * "+empty" with none loaded. What can be thrown by hand (see Throwing)
+     * adds "+throws". Bows, crossbows and guns say how many shots
      * are left (see HeldKinds.ammoFlag). Last comes the player's health (see
      * HeldKinds.healthFlag).
      */
@@ -364,6 +366,7 @@ final class SwingHandler {
                 if (ammo.get() < 1) state.append("+empty");
             }
         }
+        if (held != null && Throwing.canThrow(player, store, held.getItem(), kind)) state.append("+throws");
         if (kind.equals("crossbow") || kind.equals("gun") || kind.equals("bow"))
             state.append(Ammo.flag(player, store, held.getItem(), kind, creative));
         try {

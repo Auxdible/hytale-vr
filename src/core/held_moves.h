@@ -19,6 +19,7 @@ struct HeldState {
     bool creative = false;   // playing in Creative mode
     bool reload = false;     // a crossbow with room for more arrows
     bool empty = false;      // and none loaded
+    bool throws = false;     // the plugin can throw it from your hand
     int loaded = 0, max_loaded = 0;  // "ammo<loaded>/<max>": shots in the weapon, 0 and 0 when it isn't loaded
     int spare = -1;                  // "spare<n>": shots left in your bag, -1 when the plugin doesn't say
     bool endless = false;            // "spare*": it doesn't use them up (Creative)
@@ -51,6 +52,7 @@ inline HeldState parse_held(const std::string& text) {
         else if (flag == "creative") state.creative = true;
         else if (flag == "reload") state.reload = true;
         else if (flag == "empty") state.empty = true;
+        else if (flag == "throws") state.throws = true;
         else if (flag == "spare*") state.endless = true;
         else if (flag.rfind("spare", 0) == 0 && flag.size() > 5) state.spare = std::atoi(flag.c_str() + 5);
         else if (flag.rfind("ammo", 0) == 0) {

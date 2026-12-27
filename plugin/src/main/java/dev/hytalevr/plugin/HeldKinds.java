@@ -107,6 +107,19 @@ final class HeldKinds {
         return false;
     }
 
+    /**
+     * Whether an item that launches something when used is thrown by hand, not
+     * shot, cast or set up. Rubble, eggs and barrels are blocks or plain items.
+     */
+    static boolean throwsByHand(String id, String kind) {
+        final String name = lower(id);
+        if (name.startsWith("tool_") || name.startsWith("rune_") || name.startsWith("weapon_deployable")) return false;
+        return switch (kind) {
+            case "spear", "throw", "item", "block", "food" -> true;
+            default -> false;
+        };
+    }
+
     static boolean isFarming(String name) {
         for (String word : new String[] {"hoe", "sickle", "shears", "watering", "feedbag", "fertilizer"})
             if (name.equals(word) || name.startsWith("tool_" + word) || name.equals(word + "_can"))

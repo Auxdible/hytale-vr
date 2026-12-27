@@ -151,6 +151,13 @@ struct Settings {
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.
     bool swing_releases_charge = true;
+    // A spear, a bomb and the like leave your hand the way and as fast as you
+    // threw them. Needs the server plugin.
+    bool throw_by_hand = true;
+    float throw_strength = 1.0f;  // how hard your throws count
+    bool catch_thrown = true;     // an empty hand's grip grabs what flies past it
+    bool parry = true;            // moving your weapon or shield into a blow stops it
+    bool back_arrows = true;      // the trigger over your shoulder takes an arrow, with a bow out
     bool trigger_strikes = true;  // a pull of the trigger strikes at once with a weapon; held on, it charges
     // Raising your other hand in front of you with a shield there blocks.
     bool raise_shield = true;

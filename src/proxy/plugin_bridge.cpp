@@ -63,6 +63,31 @@ std::string format_move_message(int id, int climb, int hold, int hands, const fl
     return line + "\n";
 }
 
+std::string format_throw_message(int id, const HandRay& ray, float power, bool pointed, const float look[3]) {
+    char text[320]{};
+    std::snprintf(text, sizeof(text), "THROW %d %.4f %.4f %.4f %.5f %.5f %.5f %.3f %s %.5f %.5f %.5f\n", id, ray.origin[0],
+                  ray.origin[1], ray.origin[2], ray.direction[0], ray.direction[1], ray.direction[2], power,
+                  pointed ? "point" : "arm", look[0], look[1], look[2]);
+    return text;
+}
+
+std::string format_catch_message(int hand, const float palm[3], const float look[3]) {
+    char text[200]{};
+    std::snprintf(text, sizeof(text), "CATCH %d %.4f %.4f %.4f %.5f %.5f %.5f\n", hand, palm[0], palm[1], palm[2],
+                  look[0], look[1], look[2]);
+    return text;
+}
+
+std::string format_guard_message(int hand, const HandRay& ray, float reach, float width, const float motion[3],
+                                 const float look[3]) {
+    char text[400]{};
+    std::snprintf(text, sizeof(text),
+                  "GUARD %d %.4f %.4f %.4f %.5f %.5f %.5f %.3f %.3f %.3f %.3f %.3f %.5f %.5f %.5f\n", hand,
+                  ray.origin[0], ray.origin[1], ray.origin[2], ray.direction[0], ray.direction[1], ray.direction[2],
+                  reach, width, motion[0], motion[1], motion[2], look[0], look[1], look[2]);
+    return text;
+}
+
 std::string format_hello_message(const std::string& role) {
     return "HELLO " + role + " " + std::to_string(kPluginBridgeProtocol) + "\n";
 }

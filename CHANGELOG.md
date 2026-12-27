@@ -10,6 +10,23 @@
 - The hotbar and health bar are no longer on the HUD in front of you as well when
   they're on your hand. "Leave the hotbar off the HUD in front of you" (VR menu)
   turns that off.
+- Throwing goes by your arm: hold the trigger, throw, and let go. A spear, bomb,
+  kunai, dart or stone leaves your hand, the way and as fast as the hand moved,
+  where it used to start at your eyes and always fly as hard. Spears no longer
+  need a full second of charging first, bombs no longer leave before your arm
+  does, and a wind-up doesn't set the throw off. A tap of the trigger throws
+  where you point, or stabs with a spear; holding it and letting go with a still
+  hand keeps the item. Needs the server plugin. Not tried in a headset yet.
+- Parry by moving: swing or push your weapon or shield into a blow to stop it,
+  with a spark and a buzz, and no stamina spent. One blow at a time. Holding it
+  still in front of you is Hytale's own block, as before. Needs the server
+  plugin. Not tried in a headset yet.
+- Arrows from your back: with a bow out, pull the trigger behind your shoulder,
+  keep it down and bring the arrow to the string. Taking the string itself still
+  works. Not tried in a headset yet.
+- Catch what's thrown: squeeze the grip of an empty hand as a spear, axe, bomb or
+  stone flies past it. It goes in your hand, or your bag when that's full. Arrows
+  are too quick. Needs the server plugin. Not tried in a headset yet.
 - Grab items off your body: squeeze a grip with your hand behind your right
   shoulder for your sword, or behind the left one for your bow, gun or staff.
   Tools hang at your hips: squeeze the right grip there and pull your hand away.

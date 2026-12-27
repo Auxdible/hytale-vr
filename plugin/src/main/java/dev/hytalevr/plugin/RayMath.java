@@ -114,4 +114,17 @@ public final class RayMath {
         if (!(length > 1e-6) || !Double.isFinite(length)) return null;
         return new double[] {x / length, y / length, z / length};
     }
+
+    /** How close something flying passes to a point, from this long ago until this far ahead (seconds). */
+    public static double passes(double[] at, double[] velocity, double[] point, double behind, double ahead) {
+        final double speed2 = velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2];
+        double t = 0;
+        if (speed2 > 1e-9)
+            t = ((point[0] - at[0]) * velocity[0] + (point[1] - at[1]) * velocity[1]
+                    + (point[2] - at[2]) * velocity[2]) / speed2;
+        t = Math.clamp(t, -behind, ahead);
+        final double dx = at[0] + velocity[0] * t - point[0], dy = at[1] + velocity[1] * t - point[1],
+                dz = at[2] + velocity[2] * t - point[2];
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
 }

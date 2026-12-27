@@ -91,6 +91,7 @@ puts it back.
 | Gliding, tip both hands down or up | Dive, or slow down |
 | Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
+| Right trigger behind a shoulder, with a bow out | Take an arrow; keep the trigger down and bring it to the string |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
 | Left grip + left trigger with food | Place it |
 | Either grip, with that hand behind a shoulder | Take out what hangs there: your sword over the right one, a bow, gun or staff over the left. The same grab again puts it back and takes out what you held before |
@@ -101,7 +102,10 @@ puts it back.
 | Right grip + right stick left or right | Rotate the block you're placing |
 | Right grip + right stick up or down | Next item in your other hand (shield, torch), from the utility slots in your inventory |
 | Right grip + left stick click | Open chat and the keyboard; Enter sends |
-| Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust (after its first strike), a spear, bomb or kunai throw, a staff's cast |
+| Hold right trigger, throw, let go | Throw a spear, bomb, kunai or stone the way and as fast as your hand moved. A tap throws where you point, or stabs with a spear |
+| Hold right trigger, then swing | Let go of a charged move: a sword's thrust (after its first strike), a staff's cast |
+| Move your weapon or shield into a blow | Parry it, without spending stamina |
+| Grip of an empty hand, as something thrown flies past it | Catch it |
 | Raise your other hand with a shield | Block; the shield turns to face ahead |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Turn the back of your other wrist to your eyes | Health, stamina and the time of day show on it, like a watch, and the hotbar over that hand makes way. Reach for the hotbar to bring it back |
