@@ -1055,8 +1055,7 @@ struct Crouch {
 } g_crouch;
 Vec3 body_offset() { return {g_body_offset.x, g_crouch.lift, g_body_offset.z}; }
 
-// Touching a hotbar slot with the other hand picks it (number keys 1-9), and
-// touching the off hand's opens its radial.
+// Touching a hotbar slot with the other hand picks it (number keys 1-9).
 struct HotbarTouch {
     SlotTouch finger;
     int key = 0;          // the number key being pressed for it
@@ -2106,20 +2105,17 @@ void place_hotbar(const Settings& s) {
         const Vec3 local = transform_point(inverse(g_view.hotbar_model), position_of(finger.pose));
         if (std::fabs(local.z) < 0.04f && std::fabs(local.x) <= 0.5f && std::fabs(local.y) <= 0.8f)
             slot = hotbar_slot(local.x + 0.5f);
+        // The off hand's only shows what's in it. Hands brush past it all the
+        // time, and its menu takes over the stick; the radial menu opens that.
+        if (slot == kOffhandSlot) slot = -1;
     }
     // With both hands on a weapon or a bow's string, the hotbar only gets in the way.
     const bool hands_full = g_two_hands || g_bow.nocked || g_bow.drawn || g_offhand_radial.open || g_radial.open;
     slot = g_touch.finger.step(slot, hands_full, g_frame_dt);
     if (slot >= 0) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
-        g_touch.key = 0;
-        if (slot == kOffhandSlot) {
-            open_offhand();
-            if (g_offhand_radial.open) make_way_for_radial(s);
-        } else {
-            g_touch.key = 30 + slot;  // SDL scancodes for 1-9
-            g_touch.press_frames = 3;
-        }
+        g_touch.key = 30 + slot;  // SDL scancodes for 1-9
+        g_touch.press_frames = 3;
         haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
 }

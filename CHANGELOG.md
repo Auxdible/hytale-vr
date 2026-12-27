@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Touching the off hand's slot on the hand's hotbar no longer opens its menu, as
+  it kept opening by accident. Hold Y and choose "Off hand", or hold the right
+  grip and flick the right stick.
 - Both eyes get their own shadows and corner shading again. At some shading
   settings the right eye was given the left eye's, so shadows looked like dark
   or gray blobs floating close to your face.
@@ -45,7 +48,7 @@
 - Swimming with your arms works: a stroke with both arms takes you about three
   blocks, and you don't sink while you keep swimming. Hytale slowed each stroke down before it could show.
 - Pick your off hand's item from its own radial menu: hold Y and choose "Off
-  hand", or touch its slot on the hand's hotbar. Push the right stick toward an
+  hand". Push the right stick toward an
   item and let the stick go, or choose "Nothing" to put it away. The right grip
   with a flick of the right stick still goes to the next one.
 - Switching the off hand no longer flashes Hytale's item wheel. The server
