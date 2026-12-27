@@ -2632,7 +2632,7 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (item.bow && hand == main) {
             const HandView& string = g_view.hands[1 - hand];
             const Vec3 grip = position_of(axes);
-            const Vec3 fingers = drawn_string(grip, hand_point(s, 1 - hand));
+            const Vec3 fingers = hand_point(s, 1 - hand);
             in.state.nocked = g_bow.nocked && string.valid;
             if (in.state.nocked) {
                 // The arrow points from your fingers past the bow hand. A
