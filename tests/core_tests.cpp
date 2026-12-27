@@ -27,6 +27,7 @@
 #include "../src/core/text_entry.h"
 #include "../src/core/teleport.h"
 #include "../src/core/hand_moves.h"
+#include "../src/core/glider.h"
 #include "../src/core/view_cover.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
@@ -1185,6 +1186,51 @@ void test_damage_buzz() {
     check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
 }
 
+void test_glider() {
+    using namespace hvr;
+    const float dt = 1 / 72.0f;
+    const Vec3 gaze{0, 0, -1}, level{0, 0.2f, -1};
+    const auto fly = [&](GliderSteer& g, Vec3 left, Vec3 right, Vec3 way, Vec3 look, float seconds) {
+        GliderSteer::Out out;
+        for (float t = 0; t < seconds; t += dt) out = g.step(left, right, normalize(way), normalize(way), look, dt);
+        return out;
+    };
+    const Vec3 l{-0.25f, 1.7f, -0.3f}, r{0.25f, 1.7f, -0.3f};
+    GliderSteer g;
+    GliderSteer::Out out = fly(g, l, r, level, gaze, 2.5f);
+    check(near(out.turn, 0) && !out.dive && !out.brake && out.ahead.z < -0.99f, "held level it flies straight on");
+    out = fly(g, l, r, level, {1, 0, -0.5f}, 1);
+    check(out.ahead.z < -0.99f, "looking aside doesn't steer it");
+    check(fly(g, l, r - Vec3{0, 0.4f, 0}, level, gaze, 1).turn > 0.9f, "the right hand lower turns right");
+    check(fly(g, l - Vec3{0, 0.4f, 0}, r, level, gaze, 1).turn < -0.9f, "the left one left");
+    check(near(fly(g, l, r - Vec3{0, 0.05f, 0}, level, gaze, 1).turn, 0, 0.01f), "a little uneven is still level");
+    check(fly(g, l, r, {0, -0.4f, -1}, gaze, 1).dive, "tipped down it dives");
+    out = fly(g, l, r, level, gaze, 1);
+    check(!out.dive && !out.brake, "and levels out");
+    check(fly(g, l, r, {0, 1.2f, -1}, gaze, 1).brake, "tipped up it slows down");
+    check(fly(g, {0, 1.7f, -0.55f}, {0, 1.7f, -0.05f}, level, {1, 0, 0}, 1).ahead.x > 0.99f, "turning your body turns it");
+    check(fly(g, r, l, level, gaze, 1).ahead.z < -0.99f, "crossed hands leave it to where you look");
+    GliderSteer steep;
+    out = fly(steep, l, r, {0, 0.7f, -1}, gaze, 3);
+    check(!out.dive && !out.brake, "how you hold it at first is level");
+
+    for (const float turn : {0.0f, 0.3f, -0.6f, 1.2f, 2.9f}) {
+        KeyBlend blend;
+        float x = 0, y = 0;
+        for (int i = 0; i < 720; ++i) {
+            const MoveKeys k = blend.step(turn, dt);
+            const float kx = (k.right ? 1.0f : 0.0f) - (k.left ? 1.0f : 0.0f);
+            const float ky = (k.forward ? 1.0f : 0.0f) - (k.back ? 1.0f : 0.0f);
+            const float size = std::sqrt(kx * kx + ky * ky);
+            if (size > 0) x += kx / size, y += ky / size;
+        }
+        float want_x, want_y;
+        rotate_stick(0, 1, turn, want_x, want_y);
+        const float went = std::sqrt(x * x + y * y);
+        check(went > 0 && (x * want_x + y * want_y) / went > 0.999f, "the keys average out to the way it faces");
+    }
+}
+
 void test_hand_moves() {
     using namespace hvr;
     MoveAnswer a;
@@ -1988,6 +2034,7 @@ int main() {
     test_damage_buzz();
     test_teleport();
     test_hand_moves();
+    test_glider();
     test_comfort();
     test_window_fit();
     test_food_use();

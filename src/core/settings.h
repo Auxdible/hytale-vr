@@ -44,6 +44,7 @@ struct Settings {
     int move_mode = 0;              // the stick moves you by 0 walking or 1 teleporting (needs the plugin)
     int climb_mode = 2;             // a grip at a block takes hold: 0 off, 1 ladders and vines, 2 any block (needs the plugin)
     bool swim_strokes = true;       // your arms swim (needs the plugin)
+    bool glider_lean = true;        // a glider flies the way you hold and tip it (needs the plugin)
     int move_with = 0;              // the stick walks where 0 your head or 1 your other hand points
     bool seated = false;            // playing sitting down: no crouching or walking by moving your head
     bool real_crouch = true;        // crouching in your room crouches your character

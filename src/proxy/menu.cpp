@@ -357,6 +357,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Swim with your arms", &s.swim_strokes);
     hint("In water, pull your hands back to swim where you look, or down to go up. The stick swims too. Needs the "
          "server plugin.");
+    changed |= ImGui::Checkbox("Fly gliders with your body", &s.glider_lean);
+    hint("Lower one hand to turn that way, tip your hands down to dive and up to slow down. Off, the stick flies them.");
     ImGui::TextUnformatted("The stick walks where");
     ImGui::SameLine();
     changed |= ImGui::RadioButton("you look", &s.move_with, 0);
