@@ -21,7 +21,9 @@
 #include "../core/hand_moves.h"
 #include "../core/item_shape.h"
 #include "../core/stereo_math.h"
+#include "../core/view_cover.h"
 #include "census.h"
+#include "gaze_cull.h"
 #include "gl_hooks.h"
 #include "log.h"
 #include "vr_scene.h"
@@ -357,6 +359,7 @@ struct Stats {
     int frames = 0, wanted = 0, stale_setup = 0, failed = 0, no_targets = 0, composited = 0, stereo = 0, no_draws = 0;
     long long draw_ticks = 0, draws = 0, doubled = 0, runs = 0, in_runs = 0;
     float smoothed_max = 0;  // the most the steady view sat off Hytale's camera
+    int at_gaze = 0;         // frames Hytale drew what's where you look, not what its camera faces
     float turned_max = 0;    // the most Hytale's camera was turned from your gaze, radians
     int filled = 0;          // frames with part of your view filled in (see view_fill.h)
 } g_stats;
@@ -1465,10 +1468,12 @@ void set_eyes(const EyeSetup& setup) {
     follow_uniforms(setup.batch_draws && guards_ready());
     // Fresh poses for loose uniforms even before this frame's camera block shows up.
     if (g_mono.valid) compute_eyes(g_mono, false);
+    gaze_cull::set(setup.draw_at_gaze && g_mono.valid, setup.head, g_mono.projection);
 }
 
 void disable() {
     g_wanted = false;
+    gaze_cull::set(false, g_setup.head, g_mono.projection);
     follow_uniforms(false);
 }
 bool wanted() { return g_wanted; }
@@ -1568,10 +1573,16 @@ namespace {
 void forget_deleted_textures();
 }
 
+// Hytale drew what's where the head points last frame, wherever its camera faced.
+static bool g_drawn_at_gaze = false;
+
 // Puts back what Hytale left out of your view while its camera is turned to
 // your hand's target.
 static void fill_view(const FrameResult& result) {
-    if (!g_eye_valid || g_eye_frame != g_frame || !g_mono.valid) return;
+    if (!g_eye_valid || g_eye_frame != g_frame || !g_mono.valid) {
+        g_drawn_at_gaze = false;
+        return;
+    }
     view_fill::Frame frame;
     frame.number = g_frame;
     frame.width = result.width;
@@ -1588,7 +1599,11 @@ static void fill_view(const FrameResult& result) {
     const Vec3 forward{-g_mono.view.at(2, 0), -g_mono.view.at(2, 1), -g_mono.view.at(2, 2)};
     frame.turned = std::acos(std::clamp(dot(normalize(gaze), normalize(forward)), -1.0f, 1.0f));
     g_stats.turned_max = std::fmax(g_stats.turned_max, frame.turned);
-    if (view_fill::step(frame)) ++g_stats.filled;
+    // Hytale already drew what's where you look: nothing to fill in.
+    const int faced = gaze_cull::take_turned();
+    g_drawn_at_gaze = faced > 0;
+    if (faced > 0) ++g_stats.at_gaze;
+    else if (view_fill::step(frame)) ++g_stats.filled;
     static bool logged = false;
     if (!logged) {
         logged = true;
@@ -2130,7 +2145,11 @@ void relax_culling() {
     const float nearest = (eye_reach() + 0.03f) / kPast;
     const Mat4& p = g_mono.projection;
     const float depth = (p.at(2, 3) / nearest - p.at(2, 2)) * 0.5f + 0.5f;
-    glr.glUniform3f(location, kPast * p.at(0, 0) * 0.5f, kPast * p.at(1, 1) * 0.5f, depth);
+    // Its depth map only covers what its camera faces. Where your view goes past
+    // that, it says nothing about what's hidden: nothing is.
+    const Mat4 projections[2] = {g_eye[0].projection, g_eye[1].projection}, views[2] = {g_eye[0].view, g_eye[1].view};
+    const bool past = g_drawn_at_gaze && view_past_edge(p, g_mono.view, projections, views) > -0.1f;
+    glr.glUniform3f(location, kPast * p.at(0, 0) * 0.5f, kPast * p.at(1, 1) * 0.5f, past ? 1e9f : depth);
     g_cull_location = location;
 }
 
@@ -3085,14 +3104,14 @@ std::string take_frame_stats() {
                   "%d frames: %d wanted 3D, %d per eye, %d composited, %d no doubled draws, %d late setup, %d camera "
                   "failed, %d no targets; %.1f ms and %lld draws (%lld doubled, %lld of them in %lld runs) per 3D frame in our "
                   "draw hooks; steady view up to "
-                  "%.3f off the camera; camera turned up to %.0f degrees from your gaze, view filled in on %d frames",
+                  "%.3f off the camera; camera turned up to %.0f degrees from your gaze, view filled in on %d frames, drawn at your gaze on %d",
                   g_stats.frames, g_stats.wanted, g_stats.stereo, g_stats.composited, g_stats.no_draws,
                   g_stats.stale_setup, g_stats.failed, g_stats.no_targets, ms,
                   g_stats.stereo > 0 ? g_stats.draws / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.in_runs / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max,
-                  g_stats.turned_max * 57.29578f, g_stats.filled);
+                  g_stats.turned_max * 57.29578f, g_stats.filled, g_stats.at_gaze);
     g_stats = Stats{};
     const std::string ends = take_run_ends();
     return ends.empty() ? text : text + std::string("; runs ended by ") + ends;

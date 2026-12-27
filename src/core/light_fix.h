@@ -167,7 +167,8 @@ inline bool add_face_fix(std::string& source) {
 // depth map drawn from its camera. An eye beside the camera sees a little past
 // the edges of whatever is near, so things it could see were skipped. hvrCull.xy
 // widens what each box is compared with, and depths nearer than hvrCull.z, where
-// the eye sees past the edges by more than that, hide nothing.
+// the eye sees past the edges by more than that, hide nothing. A hvrCull.z past 1
+// hides nothing at all, not even what's behind the camera.
 inline bool add_culling_fix(std::string& source) {
     const char* map = "uniform sampler2D uHiZBuffer;";
     const char* clamp = "boundingRect[0].x = clamp(";
@@ -177,7 +178,7 @@ inline bool add_culling_fix(std::string& source) {
     if (map_at == std::string::npos || clamp_at == std::string::npos || farthest_at == std::string::npos ||
         clamp_at < map_at || farthest_at < clamp_at)
         return false;
-    replace_all(source, farthest, "maxDepth = max(depth < hvrCull.z ? 1.0 : depth, maxDepth);");
+    replace_all(source, farthest, "maxDepth = max(depth < hvrCull.z ? max(1.0, hvrCull.z) : depth, maxDepth);");
     source.insert(clamp_at, "boundingRect[0] -= hvrCull.xy;\n    boundingRect[1] += hvrCull.xy;\n    ");
     // Zero by default, so the shader is unchanged until we set it.
     source.insert(map_at, "uniform vec3 hvrCull;\n");

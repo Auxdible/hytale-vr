@@ -8,6 +8,7 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/gaze_cull.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
@@ -159,7 +160,7 @@ void test_stick() {
                   culling == "uniform vec3 hvrCull;\nuniform sampler2D uHiZBuffer;\n"
                              "boundingRect[0] -= hvrCull.xy;\n    boundingRect[1] += hvrCull.xy;\n    "
                              "boundingRect[0].x = clamp(boundingRect[0].x, 0, 1);\n"
-                             "maxDepth = max(depth < hvrCull.z ? 1.0 : depth, maxDepth);\n",
+                             "maxDepth = max(depth < hvrCull.z ? max(1.0, hvrCull.z) : depth, maxDepth);\n",
               "hidden things tested for both eyes");
         check(!add_culling_fix(culling), "culling fix only once");
         std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
@@ -383,6 +384,30 @@ void test_stereo_math() {
             if (std::fabs(yaw - target) > 0.01f) slowest = std::max(slowest, since);
         }
         check(past < 0.03f && slowest <= late + 1 && follow.lag == late, "the camera turns to attacks without overshooting");
+    }
+    {
+        // Hytale's camera turned away to an attack, what it draws turned back.
+        const Mat4 projection = projection_from_tangents(-3.08f, 3.08f, -1.73f, 1.73f, 0.1f, 1000);
+        const Mat4 head = rotation_y(2.4f) * rotation_x(-0.5f) * rotation_z(0.3f);
+        const Vec3 spot{-325.3f, 117.6f, 815.1f};
+        const auto camera = [&](const Mat4& turn) { return projection * inverse_rigid(translation(spot) * turn); };
+        const Mat4 away = camera(rotation_y(-0.7f) * rotation_x(-1.1f)), wanted = camera(head);
+        const CameraFacing facing = camera_facing(away);
+        check(facing.ok && near(static_cast<float>(facing.scale_x), projection.at(0, 0)) &&
+                  near(static_cast<float>(facing.scale_y), projection.at(1, 1)) &&
+                  std::fabs(facing.position[2] - spot.z) < 0.01,
+              "a camera's facing and place are read from its matrix");
+        float got[6][4], want[6][4], worst = 0;
+        view_sides(face_like_head(away, facing, head), got);
+        view_sides(wanted, want);
+        for (int i = 0; i < 6; ++i)
+            for (int j = 0; j < 4; ++j)
+                worst = std::fmax(worst, std::fabs(got[i][j] - want[i][j]) / (j < 3 ? 1.0f : 1000.0f));
+        check(worst < 1e-3f, "what's drawn is what a camera facing like the head sees");
+        view_sides(projection, got);
+        check(got[0][2] > 0.99f && got[2][0] < 0 && got[3][0] > 0, "the sides point outward, like Hytale's");
+        Mat4 flat;
+        check(!camera_facing(flat).ok, "a flat camera (shadows) is left alone");
     }
     {
         HeldAim held;

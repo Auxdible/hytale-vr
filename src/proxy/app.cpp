@@ -12,6 +12,7 @@
 #include "../core/hytale_settings.h"
 #include "../core/window_fit.h"
 #include "census.h"
+#include "gaze_cull.h"
 #include "gl_api.h"
 #include "gl_state.h"
 #include "input.h"
@@ -279,6 +280,7 @@ void before_swap(HDC dc) {
 
     HWND hwnd = WindowFromDC(dc);
     sdl::install();
+    if (g_settings.draw_at_gaze) gaze_cull::install();
     sdl::set_window(hwnd);
     input::set_target(hwnd);
 

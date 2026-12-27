@@ -2832,6 +2832,7 @@ void prepare_world(const Settings& s, bool showed_world) {
         smooth_logged = s.smooth_shading;
         logf("Smoother shading %s", s.smooth_shading ? "on" : "off");  // to compare the timings around it
     }
+    setup.draw_at_gaze = s.draw_at_gaze;
     setup.smooth_shading = s.smooth_shading;
     setup.crisp_shadows = s.crisp_shadows;
     setup.corner_shading = s.corner_shading;
