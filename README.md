@@ -87,6 +87,8 @@ puts it back.
 | Left grip | Crouch (or crouch for real) |
 | Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull a ledge down to your chest to get up on it |
 | In water, pull your hands back or down | Swim where you look, or up |
+| Gliding, lower one hand | Turn that way |
+| Gliding, tip both hands down or up | Dive, or slow down |
 | Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |

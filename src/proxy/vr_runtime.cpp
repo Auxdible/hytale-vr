@@ -35,6 +35,7 @@
 #include "../core/teleport.h"
 #include "../core/trigger_attack.h"
 #include "../core/hand_moves.h"
+#include "../core/glider.h"
 #include "../core/two_hands.h"
 #include "../core/view_cover.h"
 #include "avatar.h"
@@ -431,10 +432,13 @@ struct Carried {
     Vec3 from, pushed;
     float off = 0;
 } g_hang, g_swum;
-// Your hands, water or a leap carry you: the view goes along with your
+GliderSteer g_glider;
+GliderSteer::Out g_glide;   // what it says now
+KeyBlend g_glide_keys;
+// Your hands, water, a glider or a leap carry you: the view goes along with your
 // character, and no steps are taken after your head.
 bool carried_by_hands() {
-    return g_climb.moving() || g_climb.swim || (g_leapt_at && GetTickCount64() - g_leapt_at < 700);
+    return g_climb.moving() || g_climb.swim || g_gliding || (g_leapt_at && GetTickCount64() - g_leapt_at < 700);
 }
 bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 
@@ -1770,6 +1774,36 @@ void controls(const FrameContext& context, float dt) {
     g_stick_moving = move.forward || move.back || move.left || move.right;
     g_motion = g_stick_moving ? std::fmin(1.0f, std::sqrt(mx * mx + my * my)) : 0.0f;
     if (play && !g_stick_moving && !g_mounted) move = g_room_keys;
+    // An open glider goes the way you hold it. The stick still flies it, too.
+    bool dive = false;
+    if (!g_gliding) {
+        g_glider = {}, g_glide = {}, g_glide_keys = {};
+    } else if (s.glider_lean && play && !pointer_mode && g_world_frame && g_hmd_valid) {
+        const HandView& left = g_view.hands[0];
+        const HandView& right = g_view.hands[1];
+        const bool was_diving = g_glide.dive;
+        g_glide = left.valid && right.valid
+                      ? g_glider.step(position_of(left.pose * translation(kPalm)),
+                                      position_of(right.pose * translation(kPalm)),
+                                      transform_direction(left.pose, {0, 0, -1}), transform_direction(right.pose, {0, 0, -1}),
+                                      transform_direction(g_hmd, {0, 0, -1}), dt)
+                      : g_glider.lost();
+        dive = g_glide.dive;
+        if (dive != was_diving) {
+            logf(dive ? "Glider: diving" : "Glider: out of the dive");
+            for (int hand = 0; hand < 2; ++hand) haptic(s, hand, 0.04f, 90.0f, 0.5f);
+        }
+        g_yaw_offset = MouseFollower::wrap(g_yaw_offset - g_glide.turn * 75.0f * GliderSteer::kDegree * dt);
+        g_motion = std::fmax(g_motion, std::fabs(g_glide.turn));
+        Mat4 engine_view;
+        Vec3 engine_forward, engine_position;
+        if (!g_stick_moving && stereo::engine_camera(engine_view, engine_forward, engine_position)) {
+            const float turn = MouseFollower::wrap(yaw_of(g_glide.ahead) + g_yaw_offset - yaw_of(engine_forward));
+            move = g_glide_keys.step(turn, dt);
+            // Without a key it slows down, and sinks as gently.
+            if (g_glide.brake) move = {};
+        }
+    }
     input::key(s.key_forward, move.forward);
     input::key(s.key_back, move.back);
     input::key(s.key_left, move.left);
@@ -1858,7 +1892,8 @@ void controls(const FrameContext& context, float dt) {
         if (play && sprint_button.pressed) g_sprinting = !g_sprinting;
         if (!play || !g_stick_moving) g_sprinting = false;
     }
-    const bool sprint = play && (s.toggle_sprint ? g_sprinting : sprint_button.down);
+    // Hytale's glider dives while Sprint is held.
+    const bool sprint = play && (dive || (s.toggle_sprint ? g_sprinting : sprint_button.down));
     if (s.key_sprint == 225 /* left Shift */) {
         input::key(225, sprint || shift);
     } else {
@@ -2677,7 +2712,10 @@ bool draw_glider(const Settings& s) {
         }
         if (length(points[1] - points[0]) < 0.05f) return false;
         const float unit = item_unit(s);
-        const Mat4 placed = held::glider_pose(points[0], points[1], {0, 1, 0}, bars[0], bars[1], unit);
+        // Tipped as you tip it.
+        const float nose = s.glider_lean ? std::clamp(g_glide.nose, -0.6f, 0.6f) : 0.0f;
+        const Vec3 up = Vec3{0, 1, 0} * std::cos(nose) - g_glide.ahead * std::sin(nose);
+        const Mat4 placed = held::glider_pose(points[0], points[1], up, bars[0], bars[1], unit);
         ItemInHand& in = g_items[0];
         if (in.loaded != loaded) in.state = {}, in.string = {}, in.loaded = loaded;
         g_items[1].loaded = nullptr;

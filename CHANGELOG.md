@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fly gliders with your body: an open glider goes the way you hold it, wherever
+  you look. Lower one hand to bank and turn that way, tip your hands down to
+  dive, level out to turn that speed into height, and tip them up to slow down.
+  The stick still works. "Fly gliders with your body" (World tab, on) turns it
+  off. Needs the server plugin.
 - Both eyes get their own shadows and corner shading again. At some shading
   settings the right eye was given the left eye's, so shadows looked like dark
   or gray blobs floating close to your face.

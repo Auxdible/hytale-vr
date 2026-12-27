@@ -355,6 +355,8 @@ void tab_world(Settings& s) {
     hint("Hold a grip with that hand on a block and pull yourself along. Let go while pulling to leap. Pull a "
          "ledge down to your chest to get up on it. Doors, chests and benches still open. Needs the server plugin.");
     changed |= ImGui::Checkbox("Swim with your arms", &s.swim_strokes);
+    changed |= ImGui::Checkbox("Fly gliders with your body", &s.glider_lean);
+    hint("Lower one hand to turn that way, tip your hands down to dive and up to slow down. Off, the stick flies them.");
     hint("In water, pull your hands back to swim where you look, or down to go up. The stick swims too. Needs the "
          "server plugin.");
     ImGui::TextUnformatted("The stick walks where");
