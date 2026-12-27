@@ -358,6 +358,14 @@ void test_stereo_math() {
         }
         check(worst_late < 0.02f, "mouse follower settles with unknown gain and sign, a late camera and bobbing");
     }
+    check(same_picture_shape(3552, 1998, 3552, 1998) && same_picture_shape(1776, 999, 3552, 1998) &&
+              same_picture_shape(888, 500, 3552, 1998) && same_picture_shape(888, 499, 3552, 1998) &&
+              same_picture_shape(2664, 1498, 3552, 1998) && same_picture_shape(1920, 1080, 3552, 1998) &&
+              same_picture_shape(111, 62, 3552, 1998),
+          "smaller copies of the picture are recognized");
+    check(!same_picture_shape(512, 256, 3552, 1998) && !same_picture_shape(4096, 1024, 3552, 1998) &&
+              !same_picture_shape(1024, 1024, 3552, 1998) && !same_picture_shape(16, 9, 3552, 1998),
+          "shadow maps and the like aren't");
     for (int late = 1; late <= 4; ++late) {
         // Attack after attack toward a hand off to the side: the camera goes
         // there and back without swinging past, however late it answers.
