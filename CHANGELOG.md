@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The world should no longer vanish where you look while you attack something
+  else: Hytale now draws what's where your head points, and its camera turns to
+  your target for less time. "Keep the world drawn while you attack" (World tab,
+  on) turns the first part off. Not tried in a headset yet.
 - After walking around in your room, grabbing a wall, swimming or opening a menu
   no longer slides you away from where you stand. Your character now comes under
   your head while you climb.
