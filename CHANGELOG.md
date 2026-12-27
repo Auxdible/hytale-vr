@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Use blocks by grabbing them: squeeze either grip with your hand at a door,
+  chest, bench, lamp or a lever that does something, and it's used, whatever you
+  look at. At a plant you can gather, or food standing on a table, it's picked.
+  Your hand lights up there. Chairs and beds still take a tap of the right grip,
+  and Hytale's decorative Lever does nothing in Hytale either. "Use blocks by
+  grabbing them" (VR menu) turns it off. Needs the server plugin. Not tried in a
+  headset yet.
+- Eating and drinking start when the food or drink itself reaches your mouth, not
+  the hand that holds it. Meat on a bone and bottles go by the end out of your
+  fist. Not tried in a headset yet.
 - Throwing goes by your arm: hold the trigger, throw, and let go. A spear, bomb,
   kunai, dart or stone leaves your hand, the way and as fast as the hand moved,
   where it used to start at your eyes and always fly as hard. Spears no longer

@@ -12,6 +12,7 @@
 #include "../src/core/gaze_cull.h"
 #include "../src/core/guard_pose.h"
 #include "../src/core/body_grab.h"
+#include "../src/core/hands_on.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
@@ -679,8 +680,8 @@ void test_food_use() {
     {
         Sim sim;
         sim.run(held("food"), 0.6f, false, false, false, 30, dt);
-        check(sim.run(held("food"), 0.1f, false, false, false, 1, dt).eat, "standing, food at your mouth is eaten at once");
-        check(sim.run(held("food"), 0.19f, false, false, false, 1, dt).eat, "a small wobble keeps eating");
+        check(sim.run(held("food"), 0.04f, false, false, false, 1, dt).eat, "standing, food at your mouth is eaten at once");
+        check(sim.run(held("food"), 0.09f, false, false, false, 1, dt).eat, "a small wobble keeps eating");
         const FoodUse::Out away = sim.run(held("food"), 0.3f, false, false, false, 1, dt);
         check(!away.eat && !away.stand && !away.at_mouth, "taken away, eating stops");
     }
@@ -688,19 +689,19 @@ void test_food_use() {
         Sim sim;
         sim.run(held("food+crouching"), 0.6f, false, button, true, 30, dt);
         check(sim.key, "crouched before eating");
-        FoodUse::Out out = sim.run(held("food+crouching"), 0.1f, false, button, true, 60, dt);
+        FoodUse::Out out = sim.run(held("food+crouching"), 0.04f, false, button, true, 60, dt);
         check(!sim.key && out.stand && !out.eat, "crouched, it stands up and waits for Hytale before using food");
-        out = sim.run(held("food"), 0.1f, false, button, true, 1, dt);
+        out = sim.run(held("food"), 0.04f, false, button, true, 1, dt);
         check(out.eat && !sim.key, "stood up, food at your mouth is eaten");
-        check(sim.run(held("food+crouching"), 0.1f, false, button, true, 1, dt).eat, "a bite isn't interrupted");
+        check(sim.run(held("food+crouching"), 0.04f, false, button, true, 1, dt).eat, "a bite isn't interrupted");
         sim.run(held("food"), 0.6f, false, button, true, 1, dt);
         check(sim.key, "crouched again after eating");
     }
     {
         Sim sim;  // a plugin that doesn't say whether you're crouched
         sim.run(held("food"), 0.6f, false, false, true, 30, dt);
-        check(!sim.run(held("food"), 0.1f, false, false, true, 5, dt).eat, "waits a moment after the crouch key");
-        check(sim.run(held("food"), 0.1f, false, false, true, 20, dt).eat, "then eats");
+        check(!sim.run(held("food"), 0.04f, false, false, true, 5, dt).eat, "waits a moment after the crouch key");
+        check(sim.run(held("food"), 0.04f, false, false, true, 20, dt).eat, "then eats");
     }
     {
         Sim sim;
@@ -715,13 +716,84 @@ void test_food_use() {
     {
         Sim sim;
         sim.run(held("food+creative"), 0.6f, false, false, false, 30, dt);
-        FoodUse::Out out = sim.run(held("food+creative"), 0.1f, true, false, false, 30, dt);
+        FoodUse::Out out = sim.run(held("food+creative"), 0.04f, true, false, false, 30, dt);
         check(out.at_mouth && !out.eat, "Creative never places food at your mouth");
         out = sim.run(held("food+creative"), 0.6f, true, false, false, 30, dt);
         check(!out.at_mouth && !out.wait && !out.stand, "Creative's use trigger still places");
-        out = sim.run(held("block"), 0.1f, true, false, true, 30, dt);
+        out = sim.run(held("block"), 0.04f, true, false, true, 30, dt);
         check(!out.at_mouth && !out.wait && !out.stand && !out.eat, "only food is eaten");
         check(!sim.run(held("food"), -1, false, false, false, 30, dt).at_mouth, "an untracked hand isn't at your mouth");
+    }
+}
+
+void test_morsel() {
+    using namespace hvr;
+    const Mat4 hand = translation({0.2f, 1.5f, -0.3f});
+    Morsel food;
+    check(food.distance(hand, {0, 0, 0}) < 0, "food nobody has drawn isn't anywhere");
+    // Meat on a bone, 30 cm up out of the fist and 10 below it.
+    food.set(Mat4{}, {-0.03f, -0.1f, -0.03f}, {0.03f, 0.3f, 0.03f}, true, 0.05f);
+    check(near(food.distance(hand, {0.2f, 1.7f, -0.3f}), 0), "a mouth on the meat");
+    check(near(food.distance(hand, {0.2f, 1.9f, -0.3f}), 0.1f), "above it");
+    check(near(food.distance(hand, {0.2f, 1.45f, -0.3f}), 0.1f), "the fist and the bone's end aren't the food");
+    check(FoodUse::kReach < food.distance(hand, {0.2f, 1.45f, -0.3f}), "so a hand at your mouth doesn't eat it");
+    // An apple on the hand, all of it out of the fist.
+    food.set(translation({0, 0.1f, 0}), {-0.05f, -0.05f, -0.05f}, {0.05f, 0.05f, 0.05f}, false, 0.05f);
+    check(near(food.distance(hand, {0.2f, 1.58f, -0.3f}), 0), "all of an apple is food");
+    check(near(food.distance(hand, {0.3f, 1.6f, -0.3f}), 0.05f), "beside it");
+    // Turned over with the hand.
+    check(near(food.distance(hand * rotation_x(3.14159265f), {0.2f, 1.4f, -0.3f}), 0), "it turns with your hand");
+}
+
+void test_hands_on() {
+    using namespace hvr;
+    UseAnswer said;
+    check(parse_use("USE 4 2 0 0 0 0.6 0 -0.8", said) && said.id == 4 && said.hands == 2 && near(said.look[1].x, 0.6f),
+          "a use answer");
+    check(parse_use("USE 4 3 0 0 0 0.6 0 -0.8", said) && said.hands == 2, "a hand without a way to look has nothing");
+    check(!parse_use("USE 4 2 0 0", said) && !parse_use("MOVE 4 2 none 0", said), "not one");
+    parse_use("USE 4 2 0 0 0 0.6 0 -0.8", said);
+    const bool none[2] = {false, false}, right[2] = {false, true}, both[2] = {true, true};
+    {
+        HandsOn on;
+        check(!on.step(right, both, true, 1000).took[1] && !on.holding[1], "a grip at nothing keeps its usual work");
+        on.step(none, both, true, 1010);
+        on.take(said, 1020);
+        check(on.step(none, both, true, 1030).came[1] && on.touching(1) && !on.touching(0), "the hand at the door lights up");
+        const HandsOn::Out out = on.step(right, both, true, 1040);
+        check(out.took[1] && !out.came[1] && on.holding[1] && on.hand == 1, "its grip grabs it");
+        check(!on.press(false) && !on.press(false), "the key waits for the camera");
+        int down = 0;
+        while (on.hand >= 0) down += on.press(true);
+        check(down == HandsOn::kTap && !on.press(true), "then it's tapped, once");
+        check(!on.step(right, both, true, 1100).took[1] && on.holding[1], "holding on doesn't use it again");
+        on.step(none, both, true, 1110);
+        check(!on.holding[1], "let go");
+        check(on.step(right, both, true, 1120).took[1], "and again");
+    }
+    {
+        HandsOn on;
+        on.take(said, 1000);
+        check(!on.step(right, both, true, 1500).took[1], "an old answer doesn't count");
+        on.step(none, both, true, 1510);
+        on.take(said, 1520);
+        check(!on.step(right, none, true, 1530).took[1], "nor does a hand with something else to hold");
+        on.step(none, both, true, 1540);
+        on.step(right, both, true, 1550);
+        on.step(right, both, false, 1560);
+        check(on.hand < 0 && !on.press(true) && on.holding[1], "a screen opening ends it, the grip still taken");
+    }
+    {
+        HandsOn on;
+        on.take(said, 1000);
+        on.step(right, both, true, 1010);
+        int waited = 0;
+        while (!on.press(false)) ++waited;
+        check(waited == HandsOn::kPatience, "a camera that never arrives doesn't hold it up for long");
+        UseAnswer moved = said;
+        moved.look[1] = {1, 0, 0};
+        on.take(moved, 1020);
+        check(near(on.look.x, 0.6f), "with the key down the camera stays");
     }
 }
 
@@ -2342,6 +2414,8 @@ int main() {
     test_comfort();
     test_window_fit();
     test_food_use();
+    test_morsel();
+    test_hands_on();
     test_held_moves();
     test_ability4_binding();
     test_stereo_math();

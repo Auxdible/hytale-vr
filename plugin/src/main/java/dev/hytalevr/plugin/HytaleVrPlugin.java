@@ -258,6 +258,12 @@ public final class HytaleVrPlugin extends JavaPlugin {
             onWorld(client, "CATCH " + grab.hand() + " ", (player, world) -> Catching.handle(player, world, grab));
             return;
         }
+        if (line.startsWith("USE ")) {
+            final UseMessage use = UseMessage.parse(line);
+            if (use == null) return;
+            onWorld(client, "USE " + use.id() + " ", (player, world) -> HandUse.handle(player, world, use));
+            return;
+        }
         if (line.startsWith("GUARD ")) {
             final GuardMessage guard = GuardMessage.parse(line);
             if (guard == null) return;
@@ -308,7 +314,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
                 result = move.make(player, world);
             } catch (RuntimeException | LinkageError e) {
                 // Another Hytale version may lack something this needs. Some come many times a second, so say it once.
-                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching or parrying failed");
+                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching, parrying or grabbing blocks failed");
                 moveFailed = true;
                 result = "error";
             }

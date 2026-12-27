@@ -117,6 +117,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("throw_by_hand", s.throw_by_hand);
     visit("throw_strength", s.throw_strength);
+    visit("grab_blocks", s.grab_blocks);
     visit("catch_thrown", s.catch_thrown);
     visit("parry", s.parry);
     visit("back_arrows", s.back_arrows);

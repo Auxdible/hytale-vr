@@ -466,6 +466,9 @@ void tab_world(Settings& s) {
         if (moved) session::show_hotbar();
         changed |= moved;
     }
+    changed |= ImGui::Checkbox("Use blocks by grabbing them", &s.grab_blocks);
+    hint("Squeeze either grip with your hand at a door, chest, bench or lever to use it, or at a plant to pick it. Your "
+         "hand lights up there. Needs the server plugin.");
     changed |= ImGui::Checkbox("Grab items off your body", &s.body_grab);
     if (s.body_grab) {
         hint("Squeeze the grip with a hand behind your shoulder to take out what hangs there. At your hip, squeeze and "
@@ -573,7 +576,8 @@ void tab_controls(Settings& s) {
         {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
         {"Either grip, behind a shoulder", "Take out the weapon that hangs there; again to put it back"},
         {s.left_handed ? "Left grip at a hip, then pull" : "Right grip at a hip, then pull", "Take out a tool; again to put it back"},
-        {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
+        {"Either grip, at a door, chest, bench or plant", "Use or pick it"},
+        {"Right grip (tap)", "Interact with what you look at: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
         {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},
         {swap ? "Right grip + left stick up or down" : "Right grip + right stick up or down",

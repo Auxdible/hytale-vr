@@ -152,6 +152,7 @@ struct Settings {
     // threw them. Needs the server plugin.
     bool throw_by_hand = true;
     float throw_strength = 1.0f;  // how hard your throws count
+    bool grab_blocks = true;      // a grip at a door, chest, lever or plant uses it (needs the plugin)
     bool catch_thrown = true;     // an empty hand's grip grabs what flies past it
     bool parry = true;            // moving your weapon or shield into a blow stops it
     bool back_arrows = true;      // the trigger over your shoulder takes an arrow, with a bow out

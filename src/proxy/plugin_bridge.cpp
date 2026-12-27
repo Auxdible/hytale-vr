@@ -71,6 +71,13 @@ std::string format_throw_message(int id, const HandRay& ray, float power, bool p
     return text;
 }
 
+std::string format_use_message(int id, int hands, const float look[3], const float palms[2][3]) {
+    char text[240]{};
+    std::snprintf(text, sizeof(text), "USE %d %d %.5f %.5f %.5f %.4f %.4f %.4f %.4f %.4f %.4f\n", id, hands, look[0],
+                  look[1], look[2], palms[0][0], palms[0][1], palms[0][2], palms[1][0], palms[1][1], palms[1][2]);
+    return text;
+}
+
 std::string format_catch_message(int hand, const float palm[3], const float look[3]) {
     char text[200]{};
     std::snprintf(text, sizeof(text), "CATCH %d %.4f %.4f %.4f %.5f %.5f %.5f\n", hand, palm[0], palm[1], palm[2],

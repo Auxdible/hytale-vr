@@ -115,15 +115,42 @@ struct ChargeRelease {
     }
 };
 
+// The food in your hand, as a box in the hand's own frame (meters): what of it
+// is out of your fist, so meat on a bone is eaten from its other end.
+struct Morsel {
+    bool known = false;
+    Mat4 in_hand;  // the box's axes to the hand's
+    Vec3 low, high;
+
+    // fist_top: how far up the closed fingers go, when it's held in the fist.
+    void set(const Mat4& axes, Vec3 l, Vec3 h, bool in_fist, float fist_top) {
+        if (in_fist && h.y > fist_top) l.y = std::fmax(l.y, fist_top);
+        known = l.x <= h.x && l.y <= h.y && l.z <= h.z;
+        in_hand = axes, low = l, high = h;
+    }
+
+    // How far a point is from the food, 0 in it; negative when its shape isn't known.
+    float distance(const Mat4& hand, Vec3 point) const {
+        if (!known) return -1;
+        const Vec3 p = transform_point(inverse_rigid(hand * in_hand), point);
+        const Vec3 off{std::fmax(std::fmax(low.x - p.x, p.x - high.x), 0.0f),
+                       std::fmax(std::fmax(low.y - p.y, p.y - high.y), 0.0f),
+                       std::fmax(std::fmax(low.z - p.z, p.z - high.z), 0.0f)};
+        return length(off);
+    }
+};
+
 // Eating. Hytale's use button eats food only in Adventure mode and standing
 // up; crouched, or in Creative, the same button places the food as a block.
-// So your character stands up to eat, and the button waits until it has:
+// So your character stands up to eat, and the button waits until it has.
+// It's the food that has to come to your mouth, not the hand under it:
 //  - food at your mouth is always eaten, never placed (Creative can't eat, so
 //    there it does nothing);
 //  - with the use trigger, crouching in your room doesn't count, but the
 //    crouch button does, so crouch button + use still places food.
 struct FoodUse {
-    static constexpr float kReach = 0.16f, kLeave = 0.21f;  // meters from your mouth, in and out
+    static constexpr float kReach = 0.05f, kLeave = 0.10f;  // meters from the food to your mouth, in and out
+    static constexpr float kPalm = 0.11f;                   // from your palm to food whose shape isn't known
     static constexpr float kStandUp = 0.15f;                // seconds for Hytale to see the crouch key go up
 
     struct Out {
@@ -137,7 +164,7 @@ struct FoodUse {
     bool pressing = false;
     float stood = 0;  // seconds since the crouch key was last down
 
-    // mouth_distance is from the held item to your mouth, negative when not
+    // mouth_distance is from the food to your mouth (see Morsel), negative when not
     // tracked; crouch_key whether the crouch key was down last frame. Call
     // every frame, whatever is held.
     Out step(const HeldState& held, float mouth_distance, bool use_trigger, bool crouch_button, bool crouch_key,

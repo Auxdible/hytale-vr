@@ -92,11 +92,12 @@ puts it back.
 | Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Right trigger behind a shoulder, with a bow out | Take an arrow; keep the trigger down and bring it to the string |
-| Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
+| Bring the food or drink itself to your mouth, or hold left trigger | Eat or drink (not in Creative) |
 | Left grip + left trigger with food | Place it |
 | Either grip, with that hand behind a shoulder | Take out what hangs there: your sword over the right one, a bow, gun or staff over the left. The same grab again puts it back and takes out what you held before |
 | Right grip at a hip, then pull your hand away | Take out a tool, the first in your hotbar at the right hip and the next at the left. Again to put it back |
-| Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
+| Either grip, with that hand at a door, chest, bench, lamp or plant | Use it, or pick the plant. Your hand lights up there |
+| Right grip (tap) | Interact (F) with what you look at: benches, doors, chests, mount and dismount (Shift in menus) |
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
 | Right grip + right stick left or right | Rotate the block you're placing |

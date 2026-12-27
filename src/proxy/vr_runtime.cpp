@@ -26,6 +26,7 @@
 #include "../core/item_fixes.h"
 #include "../core/item_shape.h"
 #include "../core/damage_buzz.h"
+#include "../core/hands_on.h"
 #include "../core/held_map.h"
 #include "../core/held_moves.h"
 #include "../core/guard_pose.h"
@@ -336,6 +337,8 @@ HeldState g_held;  // all of the plugin's latest answer
 DamageBuzz g_damage;
 float g_hurt = 0;  // 0..1: a hit the controllers have yet to buzz for
 FoodUse g_food;
+Morsel g_morsel;  // the food in your hand, as last drawn
+HandsOn g_hands_on;
 bool g_stand_to_eat = false;  // Hytale places food instead of eating it while crouched
 bool g_crouch_key = false;    // the crouch key is held
 float g_scope = 0;  // 0..1: how far a spyglass is up to your eye (eased)
@@ -369,6 +372,7 @@ struct HandAction {
     bool aiming = false;    // the camera is following the hand's target
     bool ready = false;     // the camera has arrived
     bool pressing = false;  // the buttons are through to Hytale
+    bool grab = false;      // it's on a block you grabbed (see HandsOn)
     int waited = 0;         // frames waited for the camera
     float linger = 0;       // seconds it stays on the target after the click
     bool exact = false;     // it has to be right on the target now, else it only leans that way
@@ -544,6 +548,10 @@ void poll_plugin(const Settings& s) {
             continue;
         }
         if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar)) continue;
+        if (UseAnswer use; parse_use(line, use)) {
+            g_hands_on.take(use, GetTickCount64());
+            continue;
+        }
         if (line.rfind("THROWN ", 0) == 0) {
             const std::string went = line.substr(std::min(line.find(' ', 7), line.size() - 1) + 1);
             // Too soon after the last one: it's still in your hand.
@@ -630,6 +638,7 @@ void poll_plugin(const Settings& s) {
         g_damage = DamageBuzz{};
         g_teleport.forget_plugin(), g_arcs_asked.clear();
         g_climb.forget_plugin(), g_strokes = {};
+        g_hands_on.forget_plugin();
         g_offhand = {};
         g_hotbar = {};
     }
@@ -1303,6 +1312,44 @@ bool plugin_axes(const Settings& s, const Vec3& origin, const Vec3& way, HandRay
     return true;
 }
 
+// Using blocks by grabbing them (see HandsOn). free: whether that grip has
+// nothing else to take hold of. Asks the plugin what your hands are at.
+void grab_blocks(const Settings& s, const bool down[2], const bool free[2], bool can) {
+    static uint64_t sent = 0;
+    static int id = 0;
+    const uint64_t now = GetTickCount64();
+    can = can && s.grab_blocks && g_plugin_connected && g_hmd_valid;
+    bool may[2];
+    for (int hand = 0; hand < 2; ++hand)
+        // Over your shoulder is where your things hang, whatever is behind you.
+        may[hand] = free[hand] && g_view.hands[hand].valid &&
+                    !is_shoulder(body_place(on_body(g_hmd, g_body_facing.yaw, position_of(g_view.hands[hand].pose)),
+                                            s.left_handed ? 0 : 1, s.hip_drop));
+    const HandsOn::Out out = g_hands_on.step(down, may, can, now);
+    for (int hand = 0; hand < 2; ++hand) {
+        // Not for every flower a hand brushes past.
+        if (out.came[hand] && g_hand_speed[hand] < 1.0f) haptic(s, hand, 0.012f, 160.0f, 0.2f);
+        if (!out.took[hand]) continue;
+        haptic(s, hand, 0.05f, 110.0f, 0.7f);
+        logf("Grabbed the block at your %s hand", hand == 0 ? "left" : "right");
+    }
+    if (!can || now - sent < (g_hands_on.hand >= 0 ? 40u : 80u)) return;
+    int hands = 0;
+    float palms[2][3] = {}, look[3] = {};
+    for (int hand = 0; hand < 2; ++hand) {
+        HandRay ray;
+        if (!g_view.hands[hand].valid || !plugin_axes(s, hand_point(s, hand), {0, 0, -1}, ray, look)) continue;
+        // The plugin wouldn't take a hand further off.
+        if (std::fabs(ray.origin[0]) > 3.9f || std::fabs(ray.origin[1]) > 3.9f || std::fabs(ray.origin[2]) > 3.9f)
+            continue;
+        hands |= 1 << hand;
+        std::copy(ray.origin, ray.origin + 3, palms[hand]);
+    }
+    if (!hands) return;
+    sent = now;
+    plugin().send_line(format_use_message(++id, hands, look, palms));
+}
+
 // Throwing what's in your hand yourself (see ThrowArm). The plugin starts the
 // projectile there; Hytale's button isn't pressed at all.
 ThrowArm g_throw_arm;
@@ -1457,20 +1504,26 @@ void controls(const FrameContext& context, float dt) {
         const bool free[2] = {!(grabbing && free_hand == 0), !(grabbing && free_hand == 1)};
         const bool playing = chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open;
         // Your body comes before a wall behind you, but not while you climb.
-        const bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
+        bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
         const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
                                 g_bow.nocked || g_bow.drawn;
+        const bool usable[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
+        grab_blocks(s, down, usable, playing && !using_item && !g_gliding && !g_climb.moving());
+        for (int hand = 0; hand < 2; ++hand)
+            at_rest[hand] = at_rest[hand] && !g_hands_on.holding[hand] && !g_hands_on.touching(hand);
         grab_off_body(s, down, at_rest, playing && !using_item && !g_gliding && !g_climb.moving(), dt);
         const bool may_catch[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
         catch_thrown(s, down, may_catch, playing && !g_gliding, dt);
-        const bool may_hold[2] = {free[0] && !g_body.holding[0] && !g_catch[0].caught,
-                                  free[1] && !g_body.holding[1] && !g_catch[1].caught};
+        const bool may_hold[2] = {
+            free[0] && !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0],
+            free[1] && !g_body.holding[1] && !g_catch[1].caught && !g_hands_on.holding[1]};
         move_by_hands(s, down, may_hold, playing, dt);
     }
     const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0] &&
-                             !g_body.holding[0] && !g_catch[0].caught;
+                             !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0];
     const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) &&
-                            !g_climb.grip[1] && !g_body.holding[1] && !g_catch[1].caught;
+                            !g_climb.grip[1] && !g_body.holding[1] && !g_catch[1].caught &&
+                            !g_hands_on.holding[1];
     const bool chord_grip = chord_world && right_grip;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
@@ -1840,7 +1893,10 @@ void controls(const FrameContext& context, float dt) {
     float mouth_distance = -1;
     if (in_world && g_view.hands[holder].valid && g_hmd_valid) {
         const Vec3 mouth = transform_point(g_hmd, {0, -0.09f, -0.06f});
-        mouth_distance = length(position_of(g_view.hands[holder].pose * translation(kPalm)) - mouth);
+        mouth_distance = g_morsel.distance(g_view.hands[holder].pose, mouth);
+        if (mouth_distance < 0)
+            mouth_distance = std::fmax(
+                length(position_of(g_view.hands[holder].pose * translation(kPalm)) - mouth) - FoodUse::kPalm, 0.0f);
     }
     HeldState food_held;
     food_held.kind = in_world ? g_held_kind : "none";
@@ -1902,12 +1958,22 @@ void controls(const FrameContext& context, float dt) {
     } else {
         g_held_primary = g_held_use = HeldAim{};
     }
+    // The camera belongs to the block you grabbed until Hytale has used it.
+    const bool grabbed = in_world && g_hands_on.hand >= 0;
+    if (grabbed) primary = use = false;
+    bool interact = false;
     send_aim(s, drawing, primary || use || food.wait);
     Vec3 origin, direction;
     // Not with a glider, whose use opens it above your head.
     const bool act = s.aim_actions_by_hand && in_world && (primary || use) && g_hmd_valid &&
                      g_held_kind != "glider" && g_held_kind != "spyglass" && action_ray(s, drawing, origin, direction);
-    if (act) {
+    if (grabbed) {
+        if (!g_act.grab) g_act = HandAction{};
+        g_act.grab = g_act.aiming = g_act.exact = true;
+        g_act.direction = normalize(transform_direction(rotation_y(-g_yaw_offset), g_hands_on.look));
+        interact = g_hands_on.press(g_act.ready);
+        g_act.linger = kLinger;
+    } else if (act) {
         const bool fresh = g_plugin_connected && g_aim_distance > 0 && GetTickCount64() - g_aim_at < 500;
         // A weapon swing's click turns to the mob its blade passed through.
         const bool swung = g_swing.click_frames > 0 && g_swing_look_valid && GetTickCount64() - g_swing_look_at < 600;
@@ -1929,7 +1995,8 @@ void controls(const FrameContext& context, float dt) {
         else
             g_act.direction = direction;
         // The camera still on the last shot's target starts over for this one.
-        if (!g_act.aiming || g_act.linger < kLinger) g_act.ready = g_act.pressing = false, g_act.waited = 0;
+        if (!g_act.aiming || g_act.grab || g_act.linger < kLinger) g_act.ready = g_act.pressing = false, g_act.waited = 0;
+        g_act.grab = false;
         g_act.aiming = true;
         g_act.exact = exact;
         g_act.slack = aim_slack(g_held_kind);
@@ -1942,7 +2009,7 @@ void controls(const FrameContext& context, float dt) {
         // camera looks then: stay on the target until that's done.
         g_act.linger -= dt;
         g_act.exact = true;
-        if (aimed_kind() && action_ray(s, false, origin, direction) && g_aim_look_valid && aim_answer_fits(direction))
+        if (!g_act.grab && aimed_kind() && action_ray(s, false, origin, direction) && g_aim_look_valid && aim_answer_fits(direction))
             g_act.direction = aim_look_now(direction);
     } else {
         g_act = HandAction{};
@@ -2140,7 +2207,7 @@ void controls(const FrameContext& context, float dt) {
     }
     input::key(s.key_jump, play && jump_button.down && !chord.modifier);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
-    const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down;
+    const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down && !g_hands_on.holding[1];
     const Pressed sprint_button = boolean(move_click);
     if (s.toggle_sprint) {
         if (play && sprint_button.pressed) g_sprinting = !g_sprinting;
@@ -2167,7 +2234,8 @@ void controls(const FrameContext& context, float dt) {
     input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
     // mounts and dismounts): on a tap, or held on its own.
-    input::key(s.key_interact, play && !pointer_mode && chord.interact);
+    // So does either grip at the block itself (see HandsOn).
+    input::key(s.key_interact, play && !pointer_mode && (chord.interact || interact));
     // A hotbar slot touched last frame: tap its number key.
     if (g_touch.key) {
         input::key(g_touch.key, play && g_touch.press_frames > 0);
@@ -2813,6 +2881,24 @@ void note_barrel(const stereo::EyeSetup& setup, int main) {
     g_barrel.way = g_two_hands ? way : transform_direction(inverse_rigid(hand), way);
 }
 
+// Where the food in your hand is, as it's drawn, for bringing it to your mouth.
+void find_food(const Settings& s, const stereo::EyeSetup& setup, int main) {
+    g_morsel = Morsel{};
+    const Mat4 to_hand = inverse_rigid(g_view.hands[main].pose);
+    if (g_held_kind != "food" || !g_hmd_valid || !setup.grip_valid[main]) return;
+    if (const auto& loaded = g_items[main].loaded) {
+        const held::HeldItem& item = loaded->item;
+        const float unit = item_unit(s);
+        g_morsel.set(to_hand * g_view.items[main].model * scale(Vec3{1, 1, 1} * (1 / unit)), item.bounds.low * unit,
+                     item.bounds.high * unit, !item.rests, item.fist_top * unit);
+    } else if (g_places.known && g_places.tip > 0) {
+        // Hytale's own drawing: only how far it goes up and down is known.
+        const float wide = 0.04f * s.item_size;
+        g_morsel.set(to_hand * g_hmd * setup.grip[main] * g_places.to_grip, {-wide, -g_places.tail, -wide},
+                     {wide, g_places.tip, wide}, stereo::held_item_slender(), wide);
+    }
+}
+
 // How the item is right now: charging, being eaten, a crossbow's string back.
 void step_item(const Settings& s, ItemInHand& in, int hand, float dt) {
     held::ItemState& state = in.state;
@@ -3329,9 +3415,12 @@ void prepare_world(const Settings& s, bool showed_world) {
     // A hand lights up a little at a block it can take hold of.
     for (int hand = 0; hand < 2; ++hand) {
         if (g_climb.holder == hand) g_view.hands[hand].glow = 1;
+        else if (g_hands_on.holding[hand]) g_view.hands[hand].glow = 1;
+        else if (g_hands_on.touching(hand)) g_view.hands[hand].glow = std::fmax(g_view.hands[hand].glow, 0.5f);
         else if (g_climb.touch & (1 << hand)) g_view.hands[hand].glow = std::fmax(g_view.hands[hand].glow, 0.3f);
     }
     if (!g_gliding) draw_items(s, setup, grip_hand);
+    find_food(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {
         g_grip_pose_valid[hand] = s.hytale_hand && setup.grip_valid[hand] && g_hmd_valid;

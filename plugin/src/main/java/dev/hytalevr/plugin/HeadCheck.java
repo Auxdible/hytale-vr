@@ -57,6 +57,20 @@ final class HeadCheck {
 
     /** The hitboxes of the wanted blocks between two points and this much around them, in world coordinates. */
     static List<double[]> boxes(ChunkStore chunks, double[] a, double[] b, double around, Predicate<BlockType> wanted) {
+        final List<double[]> boxes = new ArrayList<>();
+        blocks(chunks, a, b, around, (type, turn, x, y, z) -> {
+            if (wanted.test(type)) boxes.addAll(boxesOf(type.getHitboxTypeIndex(), turn, x, y, z));
+        });
+        return boxes;
+    }
+
+    /** Gets each block, by its first cell, with its rotation index. */
+    interface BlockVisitor {
+        void visit(BlockType type, int turn, int x, int y, int z);
+    }
+
+    /** Goes over the visible blocks between two points and this much around them. */
+    static void blocks(ChunkStore chunks, double[] a, double[] b, double around, BlockVisitor visitor) {
         final int[] from = new int[3];
         final int[] to = new int[3];
         for (int axis = 0; axis < 3; axis++) {
@@ -64,7 +78,6 @@ final class HeadCheck {
             from[axis] = (int) Math.floor(Math.min(a[axis], b[axis]) - around) - 1;
             to[axis] = (int) Math.floor(Math.max(a[axis], b[axis]) + around) + 1;
         }
-        final List<double[]> boxes = new ArrayList<>();
         // Sections are 32 blocks a side; only look one up on entering it. Only
         // loaded ones are returned, so this never waits for a chunk.
         for (int sx = from[0] >> 5; sx <= to[0] >> 5; sx++) {
@@ -77,18 +90,16 @@ final class HeadCheck {
                     for (int x = Math.max(from[0], sx << 5); x <= Math.min(to[0], (sx << 5) + 31); x++) {
                         for (int y = Math.max(from[1], sy << 5); y <= Math.min(to[1], (sy << 5) + 31); y++) {
                             for (int z = Math.max(from[2], sz << 5); z <= Math.min(to[2], (sz << 5) + 31); z++) {
-                                addBlock(boxes, section, x, y, z, wanted);
+                                visitBlock(section, x, y, z, visitor);
                             }
                         }
                     }
                 }
             }
         }
-        return boxes;
     }
 
-    private static void addBlock(List<double[]> boxes, BlockSection section, int x, int y, int z,
-                                 Predicate<BlockType> wanted) {
+    private static void visitBlock(BlockSection section, int x, int y, int z, BlockVisitor visitor) {
         final int lx = x & 31, ly = y & 31, lz = z & 31;
         final int id = section.get(lx, ly, lz);
         if (id == BlockType.EMPTY_ID || id == BlockType.UNKNOWN_ID) return;
@@ -96,11 +107,16 @@ final class HeadCheck {
         if (section.getFiller(lx, ly, lz) != 0) return;
         final BlockType type = BlockType.getAssetMap().getAsset(id);
         // An invisible block has no inside to see and nothing to hold.
-        if (type == null || !wanted.test(type) || type.getDrawType() == DrawType.Empty) return;
-        final BlockBoundingBoxes hitbox = BlockBoundingBoxes.getAssetMap().getAsset(type.getHitboxTypeIndex());
-        if (hitbox == null) return;
-        final BlockBoundingBoxes.RotatedVariantBoxes turned = hitbox.get(section.getRotationIndex(lx, ly, lz));
-        if (turned == null) return;
+        if (type == null || type.getDrawType() == DrawType.Empty) return;
+        visitor.visit(type, section.getRotationIndex(lx, ly, lz), x, y, z);
+    }
+
+    /** A block's boxes of this hitbox type, in world coordinates. */
+    static List<double[]> boxesOf(int hitboxType, int turn, int x, int y, int z) {
+        final List<double[]> boxes = new ArrayList<>();
+        final BlockBoundingBoxes hitbox = BlockBoundingBoxes.getAssetMap().getAsset(hitboxType);
+        final BlockBoundingBoxes.RotatedVariantBoxes turned = hitbox != null ? hitbox.get(turn) : null;
+        if (turned == null) return boxes;
         // Stairs and the like are several boxes; the rest are just the one around them.
         final Box[] parts = turned.hasDetailBoxes() ? turned.getDetailBoxes() : new Box[] {turned.getBoundingBox()};
         for (Box box : parts) {
@@ -108,5 +124,6 @@ final class HeadCheck {
             boxes.add(new double[] {x + box.min.x, y + box.min.y, z + box.min.z,
                     x + box.max.x, y + box.max.y, z + box.max.z});
         }
+        return boxes;
     }
 }
