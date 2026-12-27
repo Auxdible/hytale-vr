@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The hotbar floats higher over your hand, 13 cm instead of 7.5, and touches
+  count on it and just above it, no longer below, so hands passing each other
+  don't switch items. "Hotbar height above your hand" (VR menu) changes it.
+- The hotbar on your hand is hidden while the VR menu is open. It shows for a
+  moment when you change how it looks.
 - A bow's string and arrow follow your hand, even past a full draw.
 - Guns shoot from the middle of their barrel. The muzzle flash was a little above
   it, the aim was thrown off by sights and rails, and with the server plugin

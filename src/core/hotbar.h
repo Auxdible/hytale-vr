@@ -22,6 +22,13 @@ inline int hotbar_slot(float x) {
     return slot < 0 ? 0 : slot > 8 ? 8 : slot;
 }
 
+// Whether a fingertip there touches the hotbar: across and up from its middle
+// as parts of its size, and out from it in meters. It counts a little above it,
+// but not below, where your hands pass each other.
+inline bool on_hotbar(float across, float up, float out) {
+    return std::fabs(out) < 0.04f && std::fabs(across) <= 0.5f && up >= -0.5f && up <= 0.8f;
+}
+
 // Which slot a fingertip has just touched. A finger at a slot's edge comes and
 // goes, so the same slot counts again only after it was left for a while.
 struct SlotTouch {

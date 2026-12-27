@@ -291,6 +291,8 @@ void test_settings_round_trip() {
     for (int i = 0; i < 9; ++i) all = all && slot_at(609.0f + 78.0f * (i + 0.5f)) == i;
     check(all, "the middle of each hotbar slot picks it");
     check(hotbar_slot(-0.1f) == -1 && hotbar_slot(1.1f) == -1, "nothing beside the hotbar");
+    check(on_hotbar(0, 0, 0) && on_hotbar(0.45f, -0.45f, 0.03f) && on_hotbar(0, 0.7f, 0), "a finger on or just above the hotbar touches it");
+    check(!on_hotbar(0, -0.6f, 0) && !on_hotbar(0, 0, 0.05f) && !on_hotbar(0.6f, 0, 0), "one below it, in front of it or beside it doesn't");
 }
 
 void test_stereo_math() {

@@ -81,6 +81,7 @@ struct Settings {
     bool show_ammo = true;          // how many shots are left, beside a bow, crossbow or gun
     bool hotbar_on_hand = true;     // the hotbar floats over the left controller
     float hotbar_width = 0.25f;     // meters
+    float hotbar_height = 0.13f;    // its middle above the controller, meters
     float hotbar_left = 0.2604f;     // where the hotbar is in Hytale's HUD, as fractions of the window
     float hotbar_right = 0.69f;
     float hotbar_top = 0.862f;
