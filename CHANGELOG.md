@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Climbing is snappier: your view now hangs from the hand that holds on, so it
+  moves with your arm at once and your character follows. You can also climb
+  sideways along a wall and around its corners, and going sideways at the top no
+  longer pulls you up over it.
+- Swimming with your arms works: a stroke with both arms takes you about two
+  blocks. Hytale slowed each stroke down before it could show.
 - Climb with your hands: hold a grip with that hand on a block and pull yourself
   along, hand over hand. Let go while pulling to leap, and pull a ledge down to
   your chest to get up on it. "Climb with your hands" (World tab) allows any

@@ -387,6 +387,14 @@ ClimbHands g_climb;
 Vec3 g_strokes;             // what your strokes pushed since the last message, standing space
 uint64_t g_move_sent_at = 0;
 uint64_t g_leapt_at = 0;    // when you last let go of a wall
+int g_held_with = -1;       // the hand that g_held_at is for
+Vec3 g_held_at;             // where in Hytale's world it took hold
+// For the log: how a hold or a swim went.
+struct Carried {
+    uint64_t since = 0;
+    Vec3 from, pushed;
+    float off = 0;
+} g_hang, g_swum;
 // Your hands, water or a leap carry you: the view goes along with your
 // character, and no steps are taken after your head.
 bool carried_by_hands() {
@@ -479,9 +487,8 @@ void poll_plugin() {
         }
         MoveAnswer move;
         if (parse_move(line, move)) {
-            const bool swam = g_climb.swim, was_over = g_climb.over;
+            const bool was_over = g_climb.over;
             if (g_climb.take(move, GetTickCount64())) g_leapt_at = GetTickCount64();
-            if (g_climb.swim != swam) logf(g_climb.swim ? "Plugin: swimming" : "Plugin: not swimming");
             if (g_climb.over && !was_over) logf("Climbing over a ledge");
             continue;
         }
@@ -643,6 +650,38 @@ void send_head(const Settings& s) {
     plugin().send_line(format_head_message(from_eye, look_axes));
 }
 
+// A palm from the head's neutral position, in world units and Hytale's axes.
+Vec3 palm_offset(const Settings& s, int hand) {
+    const Vec3 palm = position_of(g_view.hands[hand].pose * translation(kPalm));
+    return transform_direction(rotation_y(g_yaw_offset), palm - g_neutral) * s.world_scale;
+}
+
+// How far your body is from Hytale's camera, without the steady view.
+Vec3 body_offset();
+
+// Says in the log how far a hold or a swim took you.
+void log_carried(const Vec3& at, bool holding, bool swimming) {
+    const uint64_t now = GetTickCount64();
+    if (holding && !g_hang.since) g_hang = {now, at, {}, 0};
+    if (swimming && !g_swum.since) {
+        g_swum = {now, at, {}, 0};
+        logf("Plugin: swimming");
+    }
+    if (!holding && g_hang.since) {
+        const Vec3 went = at - g_hang.from;
+        logf("Climbed %.2f across and %.2f up in %.1f s, the view up to %.2f from Hytale's camera",
+             std::hypot(went.x, went.z), went.y, (now - g_hang.since) * 0.001f, g_hang.off);
+        g_hang = {};
+    }
+    if (!swimming && g_swum.since) {
+        const Vec3 went = at - g_swum.from;
+        logf("Plugin: not swimming. Went %.1f across and %.1f up in %.1f s; strokes pushed %.1f across, %.1f up",
+             std::hypot(went.x, went.z), went.y, (now - g_swum.since) * 0.001f,
+             std::hypot(g_swum.pushed.x, g_swum.pushed.z), g_swum.pushed.y);
+        g_swum = {};
+    }
+}
+
 // Taking hold of blocks and swimming. Runs whatever else the controllers are
 // doing, so a menu or the keyboard doesn't drop you off a wall. free: whether
 // each grip may take hold. can_start: you're playing, not in a menu or chat.
@@ -658,6 +697,11 @@ void move_by_hands(const Settings& s, const bool down[2], const bool free[2], bo
     for (int hand = 0; hand < 2; ++hand)
         if (g_climb.took[hand]) haptic(s, hand, 0.05f, 110.0f, 0.7f);
     if (before >= 0 && g_climb.holder < 0) g_leapt_at = now;
+    // A hand that has just taken hold, or that you're left hanging on, holds where it is.
+    if (g_climb.holder >= 0 && (g_climb.holder != g_held_with || g_climb.took[g_climb.holder]))
+        g_held_at = engine_position + stereo::view_offset() + palm_offset(s, g_climb.holder);
+    g_held_with = g_climb.holder;
+    if (ready) log_carried(engine_position, g_climb.holder >= 0, g_climb.swim);
     if (!ready || (s.climb_mode == 0 && !s.swim_strokes)) {
         g_strokes = {};
         return;
@@ -670,6 +714,7 @@ void move_by_hands(const Settings& s, const bool down[2], const bool free[2], bo
             if (!g_view.hands[hand].valid || boolean(hand == 0 ? g_actions.secondary : g_actions.primary).down) continue;
             const Vec3 push = stroke_push(g_hand_velocity[hand], facing, dt);
             g_strokes = g_strokes + push;
+            g_swum.pushed = g_swum.pushed + transform_direction(rotation_y(g_yaw_offset), push);
             if ((buzz[hand] -= dt) <= 0 && length(push) > 1.5f * dt) {
                 haptic(s, hand, 0.012f, 60.0f, std::clamp(g_hand_speed[hand] * 0.08f, 0.0f, 0.3f));
                 buzz[hand] = 0.05f;
@@ -694,15 +739,21 @@ void move_by_hands(const Settings& s, const bool down[2], const bool free[2], bo
     int hands = 0;
     for (int hand = 0; hand < 2; ++hand) {
         if (!g_view.hands[hand].valid) continue;
-        const Vec3 palm = position_of(g_view.hands[hand].pose * translation(kPalm));
-        const Vec3 offset = transform_direction(turn, palm - g_neutral) * s.world_scale + stereo::view_offset();
+        const Vec3 offset = palm_offset(s, hand) + stereo::view_offset();
         if (length(offset) > 3.9f) continue;  // the plugin wouldn't take it
         hands |= 1 << hand;
         put(3 + hand * 3, offset, 4);
     }
-    // Letting go, how the hand that let go was moving throws you.
+    // How fast to go: with the hand that holds on, or, letting go, the way it threw you.
     const int puller = g_climb.holder >= 0 ? g_climb.holder : before;
-    if (puller >= 0) put(9, transform_direction(turn, g_hand_velocity[puller]) * s.world_scale, 39);
+    if (puller >= 0) {
+        Vec3 off;
+        if (g_climb.holder >= 0 && g_view.hands[puller].valid) {
+            off = g_held_at - palm_offset(s, puller) - engine_position - body_offset();
+            g_hang.off = std::fmax(g_hang.off, length(off));
+        }
+        put(9, climb_speed(transform_direction(turn, g_hand_velocity[puller]) * s.world_scale, off), 39);
+    }
     put(12, transform_direction(turn, g_strokes), 39);
     if (plugin().send_line(format_move_message(g_climb.next_id(), s.climb_mode, g_climb.holder + 1, hands, numbers)))
         g_strokes = {};
@@ -898,6 +949,7 @@ struct Crouch {
     float peak = 0;       // how far Hytale lowered its camera (world units)
     float lift = 0;       // what the view is lifted by now
 } g_crouch;
+Vec3 body_offset() { return {g_body_offset.x, g_crouch.lift, g_body_offset.z}; }
 
 // Touching a hotbar slot with the other hand picks it (number keys 1-9), and
 // touching the off hand's switches to its next item.
@@ -2579,6 +2631,12 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.corner_shading = s.corner_shading;
     setup.steady = s.steady_view && !jump_settling();  // or it would trail behind a jump
     setup.lift = g_crouch.lift;
+    setup.holding = g_climb.holder >= 0 && g_climb.holder == g_held_with && !g_climb.over &&
+                    g_view.hands[g_climb.holder].valid;
+    if (setup.holding) {
+        setup.held_at = g_held_at;
+        setup.hold_hand = palm_offset(s, g_climb.holder);
+    }
     // An open glider is held above your head by both arms, as Hytale draws
     // it in first person, not in one controller's hand.
     setup.show_arms = (s.show_arms || g_gliding) && g_scope < 0.5f && !draw_glider(s);

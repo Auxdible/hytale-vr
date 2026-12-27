@@ -12,7 +12,7 @@ public final class ClimbMath {
     /** How near a palm has to be to a block to hold it; ladders and vines are thin, so from further. */
     static final double TOUCH = 0.12, TOUCH_LADDER = 0.25;
     /** Fastest your hands move you. */
-    static final double MAX_SPEED = 9;
+    static final double MAX_SPEED = 10;
     /**
      * How far your other hand may have drifted off its hold while this one
      * pulled, and still have it when this one lets go.
@@ -20,12 +20,16 @@ public final class ClimbMath {
     static final double HANDOVER = 0.6;
     /** Fastest you leave the wall when you let go: about a jump's height, straight up. */
     static final double MAX_FLING = 8;
-    /** The hand is pulled back to its hold by this much of the way a second. */
-    static final double GAIN = 8;
     /** Further from its hold than this, the hand has lost it. */
     static final double LOST = 1.25;
     /** Fastest that strokes make you swim. Hytale's own swimming is about 3.3. */
-    static final double MAX_SWIM = 5;
+    static final double MAX_SWIM = 7;
+    /** How much of a stroke's speed is left after each of Hytale's 60 steps a second. */
+    static final double GLIDE = 0.965;
+    /** Upward while you hang: what gravity takes off on average between two messages. */
+    static final double LIFT = 0.5;
+    /** The body stops short of what it would run into within this many seconds. */
+    static final double AHEAD = 0.07;
     /** The player's body: half its width, and its height. */
     static final double HALF = 0.3, HEIGHT = 1.8;
     /** How far below the eye the hand has pulled before it goes over a ledge. */
@@ -55,24 +59,46 @@ public final class ClimbMath {
         return best;
     }
 
-    /**
-     * The speed that keeps the hand on its hold: opposite to how the hand moves
-     * in the room, plus back toward the hold. Null when it's too far from it.
-     */
-    static double[] hold(double[] anchor, double[] hand, double[] handSpeed) {
-        final double[] v = new double[3];
+    /** The speed the mod asks for while a hand holds on, or null when the hand is too far from its hold. */
+    static double[] hold(double[] anchor, double[] hand, double[] speed) {
         double apart = 0;
-        for (int i = 0; i < 3; i++) {
-            final double off = anchor[i] - hand[i];
-            apart += off * off;
-            v[i] = off * GAIN - handSpeed[i];
-        }
-        return Math.sqrt(apart) > LOST ? null : limit(v, MAX_SPEED);
+        for (int i = 0; i < 3; i++) apart += (anchor[i] - hand[i]) * (anchor[i] - hand[i]);
+        return Math.sqrt(apart) > LOST ? null : limit(speed, MAX_SPEED);
     }
 
     /** The speed you leave with on letting go: the way your hand was pulling you. */
-    static double[] fling(double[] handSpeed) {
-        return limit(new double[] {-handSpeed[0], -handSpeed[1], -handSpeed[2]}, MAX_FLING);
+    static double[] fling(double[] speed) {
+        return limit(speed, MAX_FLING);
+    }
+
+    /**
+     * The speed without what would push the body into a wall. You pull yourself
+     * at the wall you hang on all the time, and that must not keep you from
+     * going along it. Each axis on its own, so the rest stays.
+     */
+    static double[] along(double[] feet, double[] speed, List<double[]> solid) {
+        final double[] free = speed.clone();
+        // A bit slimmer than the player, so what it only touches doesn't count.
+        final double[] low = {feet[0] - HALF + 0.03, feet[1] + 0.03, feet[2] - HALF + 0.03};
+        final double[] high = {feet[0] + HALF - 0.03, feet[1] + HEIGHT - 0.03, feet[2] + HALF - 0.03};
+        for (double[] box : solid) {
+            for (int axis = 0; axis < 3; axis++) {
+                final int b = (axis + 1) % 3, c = (axis + 2) % 3;
+                if (low[b] >= box[b + 3] || high[b] <= box[b] || low[c] >= box[c + 3] || high[c] <= box[c]) continue;
+                if (speed[axis] > 0 && high[axis] <= box[axis]) {
+                    free[axis] = Math.min(free[axis], Math.max(0, box[axis] - high[axis] - 0.03) / AHEAD);
+                } else if (speed[axis] < 0 && low[axis] >= box[axis + 3]) {
+                    free[axis] = Math.max(free[axis], -Math.max(0, low[axis] - box[axis + 3] - 0.03) / AHEAD);
+                }
+            }
+        }
+        return free;
+    }
+
+    /** What's left of a stroke's speed after this many seconds. */
+    static double[] glide(double[] speed, double seconds) {
+        final double left = Math.pow(GLIDE, Math.max(0, seconds) * 60);
+        return new double[] {speed[0] * left, speed[1] * left, speed[2] * left};
     }
 
     static double[] limit(double[] v, double most) {
@@ -127,7 +153,7 @@ public final class ClimbMath {
         return new double[] {x / flat * speed, 0.5, z / flat * speed};
     }
 
-    /** What to add to a swimmer's speed for a stroke, so strokes alone never pass MAX_SWIM. */
+    /** What to add to the speed that strokes gave a swimmer for another one, so strokes alone never pass MAX_SWIM. */
     static double[] stroke(double[] speed, double[] push) {
         final double much = Math.sqrt(push[0] * push[0] + push[1] * push[1] + push[2] * push[2]);
         if (much < 0.01) return null;
