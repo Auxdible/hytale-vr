@@ -2279,6 +2279,7 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const float k = item_unit(s) * std::max(s.world_scale, 0.1f);
         setup.own_reach = held->item.reach * k;
         setup.own_tail = held->item.tail * k;
+        setup.own_flash = held::flash_shift(held->item);
         setup.own_model = item_fix_key(held->item.info.id);
     }
 }
@@ -2631,11 +2632,11 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (item.bow && hand == main) {
             const HandView& string = g_view.hands[1 - hand];
             const Vec3 grip = position_of(axes);
+            const Vec3 hand_at = hand_point(s, 1 - hand), fingers = drawn_string(grip, hand_at);
             in.state.nocked = g_bow.nocked && string.valid;
             if (in.state.nocked) {
                 // The arrow points from your fingers past the bow hand. A
                 // string barely pulled doesn't turn the bow much yet.
-                const Vec3 fingers = hand_point(s, 1 - hand);
                 const Vec3 pull = grip - fingers;
                 const float turned = std::clamp((length(pull) - 0.05f) / 0.12f, 0.0f, 1.0f);
                 if (turned > 0) {
@@ -2654,7 +2655,6 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
             }
             mesh = axes * moved * translation({0, s.bow_grip * s.item_size, 0});
             if (in.state.nocked) {
-                const Vec3 fingers = hand_point(s, 1 - hand);
                 in.state.nock = transform_point(inverse_rigid(mesh), fingers) * (1 / unit);
                 // The limbs bend as far as Hytale has drawn, so you see a shot
                 // gain its strength even when you pull faster than that. They

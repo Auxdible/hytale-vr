@@ -1644,6 +1644,17 @@ void test_two_hands() {
               "a rifle's other hand is ahead of the magazine");
         check(near(rifle.second_from.y, 4 - 8), "just under it");
         check(near(rifle.bore.y, 8) && near(rifle.bore.z, 60), "and it shoots from the barrel's middle");
+        // Hytale's flash is 0.23 blocks up, above most barrels.
+        check(near(held::flash_shift(rifle), 8 - 14.72f), "its flash comes down to the barrel");
+        held::HeldItem hook = rifle;
+        hook.info.id = "Tool_Hookshot_Scrap";
+        check(held::flash_shift(hook) == 0, "a hookshot has none");
+        const held::HeldItem sights = make_item(
+            "gun", attachment("R-Attachment", {0, 0, 0},
+                              box_part("Barrel", {0, 9, 30}, {0, 0, 0}, {6, 10, 60}) + "," +
+                                  box_part("Sight", {0, 20, 54}, {0, 0, 0}, {2, 12, 4}) + "," +
+                                  box_part("Battery", {0, -2, 30}, {0, 0, 0}, {4, 5, 60})));
+        check(near(sights.bore.y, 9), "a sight on the barrel or a part under it doesn't move where it shoots from");
         const held::HeldItem blunderbuss = make_item(
             "gun", attachment("R-Attachment", {0, 0, 0},
                               box_part("Wood", {0, 5, 21}, {0, 0, 0}, {6, 4, 36}) + "," +
@@ -1712,6 +1723,9 @@ void test_bow() {
         shoot(0.16f, 0.35f, dt, late, counted, true);
         check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
+    const Vec3 near_by = hvr::drawn_string({0, 1, 0}, {0, 1, 0.3f}), far_off = hvr::drawn_string({0, 1, 0}, {0, 1, 0.9f});
+    check(near(near_by.z, 0.3f) && near(far_off.z, hvr::kFullPower) && near(far_off.y, 1),
+          "the string follows your fingers, but stops at a full draw");
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
     bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);

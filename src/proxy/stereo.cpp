@@ -2729,7 +2729,7 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
                 axes.at(0, 0) = -1, axes.at(1, 1) = -1, axes.at(2, 2) = 1;
             else
                 axes.at(1, 0) = 1, axes.at(2, 1) = 1, axes.at(0, 2) = 1;
-            carry_particles(grip * axes * scale({k, k, k}));
+            carry_particles(grip * axes * scale({k, k, k}) * translation({0, main ? g_setup.own_flash : 0.0f, 0}));
             glr.glUniformMatrix4fv(info.model_matrix, 1, gl::FALSE_, moved.m);
             g_fp_moved_location = info.model_matrix;
             return true;

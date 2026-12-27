@@ -5,6 +5,21 @@ public final class RayMath {
     private RayMath() {}
 
     /**
+     * A shot's velocity turned from the way the player looks to the way the
+     * barrel points, as fast as before. What it was off the look, as a gun's
+     * spread is, it's off the barrel too. Null when the shot doesn't go the way
+     * the player looks, or stands still.
+     */
+    public static double[] turnShot(double[] velocity, double[] look, double[] way) {
+        final double speed = Math.sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+        final double[] shot = normalize(velocity[0], velocity[1], velocity[2]);
+        if (shot == null || shot[0] * look[0] + shot[1] * look[1] + shot[2] * look[2] < 0.7) return null;
+        final double[] turned = normalize(shot[0] + way[0] - look[0], shot[1] + way[1] - look[1], shot[2] + way[2] - look[2]);
+        if (turned == null) return null;
+        return new double[] {turned[0] * speed, turned[1] * speed, turned[2] * speed};
+    }
+
+    /**
      * Distance along a ray to where it enters an axis-aligned box, or NaN when it
      * misses or the box lies entirely behind the origin. A ray starting inside
      * the box reports 0.

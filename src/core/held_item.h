@@ -100,6 +100,11 @@ struct HeldItem {
     void settle(float fist_unit);
 };
 
+// How far up Hytale's muzzle flash has to move to come out of the barrel, in
+// the item's units. Hytale puts every gun's at one height above the hand.
+// 0 for what has no such flash.
+float flash_shift(const HeldItem& item);
+
 // Which animations of the item's set are for which clip, best first. Only one
 // that moves the item's own parts is any use.
 std::vector<std::string> clip_names(const ItemInfo& info, const char* clip);

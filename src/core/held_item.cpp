@@ -223,6 +223,16 @@ bool ItemInfo::parse(const std::string& line) {
     return true;
 }
 
+float flash_shift(const HeldItem& item) {
+    // Gun_Shoot's particles sit 0.15 blocks up, and turned to face ahead they
+    // are 0.08 above that. A block is 64 units.
+    constexpr float kFlash = (0.15f + 0.08f) * 64;
+    // Guns that throw a hook or a flame have effects of their own.
+    const std::string& id = item.info.id;
+    const bool shoots = item.info.kind == "gun" && !contains(id, "Hook") && !contains(id, "Flame");
+    return shoots ? item.bore.y - kFlash : 0.0f;
+}
+
 std::vector<std::string> clip_names(const ItemInfo& info, const char* clip) {
     std::vector<std::string> names;
     const std::string which = clip;
@@ -254,16 +264,35 @@ void find_places(HeldItem& item, float fist_unit, float size) {
     item.has_second = false;
     item.bore = {0, 0, item.reach};
     if (item.aimed && item.reach > 0) {
-        // The barrel's middle, near its front.
-        float low = 1e30f, high = -1e30f;
+        // The barrel's middle, near its front. A gun's sights stand on it a
+        // little further back, so only its very front counts. A crossbow's
+        // front is its stock and string.
+        const float from_z = item.info.kind == "gun" ? item.reach - 1.5f : 0.8f * item.reach;
+        std::vector<std::pair<float, float>> spans;  // how high each piece there goes, from low to high
         for (size_t i = 0; i + 2 < mesh.size(); i += 3) {
             const blocky::Vertex *a = &mesh[i], *b = a + 1, *c = a + 2;
-            if (std::max({a->z, b->z, c->z}) < 0.8f * item.reach || std::max({a->x, b->x, c->x}) < -2 ||
+            if (std::max({a->z, b->z, c->z}) < from_z || std::max({a->x, b->x, c->x}) < -2 ||
                 std::min({a->x, b->x, c->x}) > 2)
                 continue;
-            low = std::min({low, a->y, b->y, c->y}), high = std::max({high, a->y, b->y, c->y});
+            spans.push_back({std::min({a->y, b->y, c->y}), std::max({a->y, b->y, c->y})});
         }
-        if (low <= high) item.bore.y = (low + high) * 0.5f;
+        std::sort(spans.begin(), spans.end());
+        std::vector<std::pair<float, float>> pieces;  // the spans that touch, as one
+        for (const auto& span : spans) {
+            if (pieces.empty() || span.first > pieces.back().second) pieces.push_back(span);
+            else pieces.back().second = std::max(pieces.back().second, span.second);
+        }
+        if (!pieces.empty()) {
+            // With something hanging under the barrel, the barrel is the much bigger one.
+            const auto tall = [](const std::pair<float, float>& p) { return p.second - p.first; };
+            std::pair<float, float> barrel = {pieces.front().first, pieces.back().second};
+            for (const auto& piece : pieces) {
+                bool biggest = true;
+                for (const auto& other : pieces) biggest &= &other == &piece || tall(piece) > 1.5f * tall(other);
+                if (biggest) barrel = piece;
+            }
+            item.bore.y = (barrel.first + barrel.second) * 0.5f;
+        }
         // Under the front of the stock, about 0.6 of the way out, clear of a
         // magazine or trigger hanging down, and as far as it stays about as
         // high. Not the highest place itself: that's often the bare barrel.
