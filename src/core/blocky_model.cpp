@@ -276,6 +276,8 @@ std::vector<Mat4> part_frames(const Model& model, const Pose& pose) {
     return frames;
 }
 
+float glowing(float u, float glow) { return u + 2 * std::round(std::clamp(glow, 0.0f, 1.0f) * kGlowSteps); }
+
 void build(const Model& model, const Pose& pose, const std::vector<Mat4>& frames, const Mat4& base, int width,
            int height, std::vector<Vertex>& out) {
     const float w = static_cast<float>(std::max(width, 1)), h = static_cast<float>(std::max(height, 1));
@@ -289,7 +291,10 @@ void build(const Model& model, const Pose& pose, const std::vector<Mat4>& frames
         const Mat4 m = base * frames[i];
         if (part.shape == Part::Shape::Box) {
             if (s.x == 0 && s.y == 0 && s.z == 0) continue;
+            const size_t first = out.size();
             emit_box(out, m, o - s, o + s, part.faces, w, h);
+            if (p.glow > 0)
+                for (size_t v = first; v < out.size(); ++v) out[v].u = glowing(out[v].u, p.glow);
             continue;
         }
         if (!part.faces[Part::Front].present || (s.x == 0 && s.y == 0)) continue;

@@ -15,6 +15,7 @@
 #include "../core/comfort.h"
 #include "app.h"
 #include "census.h"
+#include "eye_shot.h"
 #include "gl_api.h"
 #include "log.h"
 #include "radial_view.h"
@@ -289,6 +290,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Faster drawing", &s.batch_draws);
     hint("Draws many things for one eye, then for the other, instead of switching for each one. Turn off if "
          "something looks different in one eye.");
+    changed |= ImGui::Checkbox("Crisp shadows", &s.crisp_shadows);
+    hint("Hytale blurs shadows, and close to you the blur can look like gray patches. Turn off for Hytale's softer look.");
     changed |= ImGui::Checkbox("Shadows where blocks meet", &s.corner_shading);
     hint("Hytale darkens corners and the edges between blocks. Turn off if you see dark outlines around blocks.");
     ImGui::Spacing();
@@ -317,7 +320,7 @@ void tab_world(Settings& s) {
     else
         changed |= slider("Turn speed", &s.smooth_speed, 30.0f, 360.0f, "%.0f deg/s");
     changed |= slider("Comfort vignette", &s.vignette, 0.0f, 1.0f, "%.2f");
-    hint("Darkens the edges while the stick moves or turns you. 0 turns it off.");
+    hint("A dark ring around your view while the stick moves or turns you. 0 turns it off.");
     if (s.vignette > 0) {
         changed |= ImGui::Checkbox("Vignette when you fall or glide", &s.vignette_carried);
         hint("Also when something knocks you back: any movement you didn't push the stick for.");
@@ -560,6 +563,10 @@ void tab_general(Settings& s) {
         census::request_capture();
         g_capture_waiting = true;
     }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(eye_shot::pending());
+    if (ImGui::Button(eye_shot::pending() ? "Close the menu..." : "Save what my eyes see")) eye_shot::request();
+    ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Open logs folder")) ShellExecuteW(nullptr, L"open", log_dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     const std::wstring last = census::last_capture_path();

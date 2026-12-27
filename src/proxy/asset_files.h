@@ -39,5 +39,6 @@ struct Image {
 };
 
 bool decode_png(const std::vector<uint8_t>& bytes, Image& image);
+bool save_png(const std::wstring& path, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba);
 
 }  // namespace hvr::assets

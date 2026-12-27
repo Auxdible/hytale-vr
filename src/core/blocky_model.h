@@ -58,7 +58,13 @@ struct PartPose {
     Quat turn;
     Vec3 stretch{1, 1, 1};
     int visible = -1;  // 0 hidden, 1 shown, -1 as the model says
+    float glow = 0;    // 0..1: lit up, see glowing()
 };
+
+// A vertex carries its part's glow in steps of 2 on its u, which is 0..1 on
+// the texture otherwise. The item shader in vr_scene.cpp takes it apart again.
+constexpr float kGlowSteps = 16;
+float glowing(float u, float glow);
 using Pose = std::vector<PartPose>;
 
 struct Animation {

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Shadows close to you should look less like soft gray patches: their blurry
+  edges are narrower, and shadows and corners are smoothed so the faint grain
+  that moved with your head doesn't show. "Crisp shadows" (World tab, on) turns
+  the narrower edges off.
+- "Save what my eyes see" (General tab) saves both eyes' pictures and their
+  shading to the logs folder once the menu is closed, to track down things that
+  only look wrong in the headset. It also happens by itself 45 seconds and 4
+  minutes into a world. The pictures stay on your computer.
+- The comfort vignette stays at the edge of your view unless you set it strong.
+  At its usual strength it reached well into the view while you moved.
+- A crossbow's string shows what it's doing: it snaps forward when you shoot,
+  comes back notch by notch while you reload, lights up as it locks, and stays
+  back with the arrow on it while the crossbow is loaded.
+- A bow's string lights up, with a strong buzz in both hands, once you've pulled
+  it far enough for a full strength shot. The bow is bent all the way there too.
+  The clicks on the way follow your pull instead of Hytale's timer.
 - Climbing is snappier: your view now hangs from the hand that holds on, so it
   moves with your arm at once and your character follows. You can also climb
   sideways along a wall and around its corners, and going sideways at the top no

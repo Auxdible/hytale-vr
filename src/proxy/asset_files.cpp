@@ -141,15 +141,36 @@ std::wstring find_assets_zip() {
     return {};
 }
 
-bool decode_png(const std::vector<uint8_t>& bytes, Image& image) {
-    // The character and the held items load on threads of their own.
+// The character and the held items load on threads of their own.
+static bool start_gdiplus() {
     static std::mutex starting;
     static ULONG_PTR token = 0;
-    std::unique_lock lock(starting);
-    if (!token) {
-        Gdiplus::GdiplusStartupInput input;
-        if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) return false;
+    std::lock_guard lock(starting);
+    if (token) return true;
+    Gdiplus::GdiplusStartupInput input;
+    return Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok;
+}
+
+bool save_png(const std::wstring& path, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) {
+    if (!start_gdiplus()) return false;
+    Gdiplus::Bitmap bitmap(static_cast<INT>(width), static_cast<INT>(height), PixelFormat32bppARGB);
+    Gdiplus::BitmapData data{};
+    Gdiplus::Rect rect(0, 0, static_cast<INT>(width), static_cast<INT>(height));
+    if (bitmap.LockBits(&rect, Gdiplus::ImageLockModeWrite, PixelFormat32bppARGB, &data) != Gdiplus::Ok) return false;
+    for (uint32_t y = 0; y < height; ++y) {
+        uint8_t* row = static_cast<uint8_t*>(data.Scan0) + static_cast<ptrdiff_t>(y) * data.Stride;
+        for (uint32_t x = 0; x < width; ++x) {
+            const uint8_t* in = &rgba[(static_cast<size_t>(y) * width + x) * 4];
+            row[x * 4 + 0] = in[2], row[x * 4 + 1] = in[1], row[x * 4 + 2] = in[0], row[x * 4 + 3] = in[3];
+        }
     }
+    bitmap.UnlockBits(&data);
+    const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    return bitmap.Save(path.c_str(), &png, nullptr) == Gdiplus::Ok;
+}
+
+bool decode_png(const std::vector<uint8_t>& bytes, Image& image) {
+    if (!start_gdiplus()) return false;
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes.size());
     if (!memory) return false;
     std::memcpy(GlobalLock(memory), bytes.data(), bytes.size());

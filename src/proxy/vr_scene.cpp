@@ -75,11 +75,14 @@ void main() {
     } else if (uMode == 6) {
         oColor = texture(uTex, vUv);
     } else if (uMode == 8) {
-        vec4 skin = texture(uTex, vUv);
+        // A bow's string carries its glow on its u (see blocky::glowing).
+        float steps = floor((vUv.x + 0.5) * 0.5);
+        vec4 skin = texture(uTex, vec2(vUv.x - 2.0 * steps, vUv.y));
         if (skin.a < 0.5) discard;
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
         float light = 0.62 + 0.38 * abs(dot(n, normalize(vec3(0.35, 1.0, 0.45))));
-        oColor = vec4(skin.rgb * light * uLight, 1.0);
+        // Lit up it shows in the dark too.
+        oColor = vec4(mix(skin.rgb * light * uLight, vec3(1.0, 0.86, 0.42) * (0.55 + 0.45 * light), steps / 16.0 * 0.85), 1.0);
     } else if (uMode == 9) {
         // Brightest near the tip, soft at both edges.
         float body = smoothstep(0.0, 0.75, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
@@ -87,8 +90,10 @@ void main() {
     } else if (uMode == 7) {
         float r = length(vWorld.xy);
         // uColor.g set: a spyglass lens of radius uColor.r with a sharp rim.
-        float inner = uColor.g > 0.5 ? uColor.r : 0.45;
-        float outer = uColor.g > 0.5 ? uColor.r + 0.05 : 1.05;
+        // Otherwise the comfort vignette. A light one stays at the edge; only a
+        // strong one closes in, or it looks like a dark mist around your head.
+        float inner = uColor.g > 0.5 ? uColor.r : mix(0.85, 0.45, smoothstep(0.4, 0.8, uColor.a));
+        float outer = uColor.g > 0.5 ? uColor.r + 0.05 : inner + 0.6;
         oColor = vec4(0.0, 0.0, 0.0, uColor.a * smoothstep(inner, outer, r));
     } else {
         float r = length(vUv - 0.5) * 2.0;

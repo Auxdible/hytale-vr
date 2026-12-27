@@ -26,6 +26,7 @@ struct EyeSetup {
     Mat4 head;                   // headset pose in Hytale's axes, relative to where the camera sits
     float world_scale = 1;       // world units per meter
     bool no_occlusion = false;   // skip Hytale's occluder pass, so terrain behind other terrain is drawn too
+    bool crisp_shadows = true;   // narrower soft edges on sun shadows
     bool corner_shading = true;  // Hytale's darkening in corners
     bool batch_draws = true;     // draw runs of things for one eye, then the other (see start_run)
     // Where the head's neutral spot sits, horizontally, in world units. When
@@ -95,6 +96,16 @@ struct FrameResult {
     Mat4 item_projection[2];
 };
 FrameResult end_frame(int window_w, int window_h);
+// What the last frame's eyes were drawn with: Hytale's shading buffer (corner
+// shading in red, depth in green and blue, shadow in alpha), 0 when it had
+// none, and where the eyes and Hytale's camera were.
+struct EyeReport {
+    GLuint shading[2] = {};
+    int shading_width = 0, shading_height = 0;
+    Mat4 view[2], projection[2], camera_view;
+    Vec3 camera;
+};
+EyeReport eye_report();
 // Whether Hytale drew an item in each hand last frame (two daggers, say).
 bool offhand_item();
 // The model of the item in your hand lately (0 for none), and the fixes to
