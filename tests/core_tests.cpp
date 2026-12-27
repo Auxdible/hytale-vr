@@ -13,6 +13,7 @@
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/bow_draw.h"
+#include "../src/core/crossbow_string.h"
 #include "../src/core/item_fixes.h"
 #include "../src/core/two_hands.h"
 #include "../src/core/swing_trail.h"
@@ -1732,7 +1733,69 @@ void test_view_cover() {
           "a target close by is reached");
 }
 
+static void test_strings() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    {
+        CrossbowString x;
+        x.step(0, false, true, dt);
+        check(x.back == 0 && !x.arrow, "an empty crossbow is taken in hand with its string forward");
+        for (int i = 0; i < 72; ++i) x.step(0, false, true, dt);
+        check(x.back == 0, "and it stays there until you reload");
+        x.step(0, true, true, dt);
+        int notches = 0, locked = 0;
+        float before = 0;
+        bool steady = true;
+        for (int i = 0; i < 77; ++i) {
+            const auto out = x.step(0, false, true, dt);
+            notches += out.notch, locked += out.locked;
+            steady = steady && x.back >= before && !x.arrow;
+            before = x.back;
+            if (i == 35) check(x.back > 0.4f && x.back < 0.6f, "half loaded, the string is half back");
+        }
+        check(steady && notches == 5 && locked == 1 && x.back == 1, "the string comes back notch by notch and locks once");
+        locked = x.step(1, false, true, dt).locked;
+        check(!locked && x.arrow && x.back == 1, "then the arrow is on it");
+        check(x.step(2, false, true, dt).loaded && x.back == 1, "more arrows leave it back");
+        for (int i = 0; i < 100; ++i) x.step(2, false, true, dt);
+        check(x.back == 1 && x.glow == 0 && x.arrow, "loaded, it stays back");
+        x.step(1, false, true, dt);
+        check(x.back == 0 && !x.arrow, "a shot lets it go");
+        for (int i = 0; i < 30; ++i) x.step(1, false, true, dt);
+        check(x.back == 1 && x.arrow, "with arrows left it's ready again");
+        x.step(0, false, true, dt);
+        for (int i = 0; i < 100; ++i) x.step(0, false, true, dt);
+        check(x.back == 0, "after the last arrow it stays forward");
+        x.step(0, true, false, dt);
+        for (int i = 0; i < 20; ++i) x.step(0, false, false, dt);
+        check(x.back == 0, "nothing pulls it without arrows");
+        x.step(0, true, true, dt);
+        for (int i = 0; i < 200; ++i) x.step(0, false, true, dt);
+        check(x.back == 0, "a reload that was stopped lets it forward again");
+    }
+    {
+        // Hytale is done long before a slow hand: only a real pull is full.
+        BowDraw bow;
+        bow.quick = true;
+        bow.step_draw(true, true, true, true, 0.1f, false, true, dt);
+        int stronger = 0;
+        for (int i = 0; i < 72; ++i) stronger += bow.step_draw(true, true, false, true, 0.25f, true, true, dt).stronger;
+        check(bow.step == kBowStepCount && !bow.full() && stronger == bow_strength(0.25f), "half a pull isn't full");
+        check(bow.step_draw(true, true, false, true, kFullPower, true, true, dt).stronger && bow.full(), "a whole one is");
+        bow.step_draw(true, true, false, true, kFullPower - 0.02f, true, true, dt);
+        check(bow.full(), "a shaking hand doesn't lose it");
+        bow.step_draw(true, true, false, true, 0.3f, true, true, dt);
+        check(!bow.full(), "letting the string back does");
+    }
+    for (const float glow : {0.0f, 0.5f, 1.0f})
+        for (const float u : {0.0f, 0.4f, 1.0f}) {
+            const float carried = blocky::glowing(u, glow), steps = std::floor((carried + 0.5f) * 0.5f);
+            check(std::fabs(carried - 2 * steps - u) < 1e-5f && steps == glow * blocky::kGlowSteps, "a glow travels on u");
+        }
+}
+
 int main() {
+    test_strings();
     test_world_ui();
     test_swing_trail();
     test_two_hands();

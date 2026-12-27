@@ -123,6 +123,8 @@ Mat4 turn_between(Vec3 from, Vec3 to) {
 }
 
 const char* const kRopes[2] = {"Rope-Top", "Rope-Bot"};
+// A crossbow's.
+const char* const kStrings[2] = {"L-String", "R-String"};
 constexpr const char* kArrow = "ARROW-PLACEHOLDER";
 
 // The string from each limb's tip to your fingers, and the arrow from there
@@ -433,6 +435,12 @@ void pose_item(const HeldItem& item, const ItemState& state, std::vector<blocky:
         Pose back(item.model.parts.size());
         item.cocked.animation.apply(item.model, 0, false, back);
         blend(pose, back, std::min(state.cocked, 1.0f));
+        if (const int arrow = item.model.find(kArrow); arrow >= 0 && !state.arrow) {
+            // Its tip and feathers are parts of their own.
+            for (size_t i = 0; i < pose.size(); ++i)
+                for (int up = static_cast<int>(i); up >= 0; up = item.model.parts[static_cast<size_t>(up)].parent)
+                    if (up == arrow) pose[i].visible = 0;
+        }
     }
     if (state.eating >= 0) play(item, item.eat, state.eating, pose);
     if (item.bow) {
@@ -451,6 +459,12 @@ void pose_item(const HeldItem& item, const ItemState& state, std::vector<blocky:
     // The hand's item point is your hand, wherever an animation moves Hytale's.
     for (size_t i = 0; i < pose.size(); ++i)
         if (is_attachment(item.model.parts[i])) pose[i] = blocky::PartPose{};
+    if (state.glow > 0) {
+        for (const char* name : item.bow ? kRopes : kStrings) {
+            const int string = item.model.find(name);
+            if (string >= 0) pose[static_cast<size_t>(string)].glow = state.glow;
+        }
+    }
     std::vector<Mat4> frames = blocky::part_frames(item.model, pose);
     if (item.bow && state.nocked) {
         // The string itself goes to your fingers.

@@ -110,6 +110,8 @@ struct ItemState {
     float released = -1;      // seconds since it was let go
     float eating = -1;        // seconds into eating
     float cocked = 0;         // 0..1: how far a crossbow's string is back
+    bool arrow = true;        // and there's an arrow on it
+    float glow = 0;           // 0..1: how much the string of either is lit up
     bool nocked = false;      // your other hand has the bow's string
     float draw = 0;           // 0..1: how far the bow bends
     Vec3 nock;                // where your string hand is, in the hand's item axes

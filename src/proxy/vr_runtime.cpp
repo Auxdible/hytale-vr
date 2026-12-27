@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../core/bow_draw.h"
+#include "../core/crossbow_string.h"
 #include "../core/comfort.h"
 #include "../core/wall_fade.h"
 #include "../core/controls.h"
@@ -320,6 +321,7 @@ std::string g_held_kind = "none";
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
 bool g_hytale_crouched = false, g_creative = false;
 bool g_can_reload = false, g_unloaded = false;  // a crossbow with room for arrows, and with none loaded
+bool g_reload_started = false;  // a crossbow's reload was pressed since its string last moved
 HeldState g_held;  // all of the plugin's latest answer
 DamageBuzz g_damage;
 float g_hurt = 0;  // 0..1: a hit the controllers have yet to buzz for
@@ -1492,10 +1494,12 @@ void controls(const FrameContext& context, float dt) {
             g_bow.buzz = 0.06f;
         }
         // A click in both hands as each strength is reached, the last the strongest.
-        if (shot.stepped && !g_bow.letting_go) {
-            const float strength = static_cast<float>(g_bow.step) / kBowStepCount;
-            buzz(string_hand, 0.025f, 200.0f, 0.35f + 0.5f * strength);
-            buzz(holder, 0.02f, 160.0f, 0.2f + 0.4f * strength);
+        if (shot.stronger) {
+            const float strength = static_cast<float>(g_bow.ready) / kBowStepCount;
+            const bool full = g_bow.ready == kBowStepCount;
+            buzz(string_hand, full ? 0.07f : 0.025f, 200.0f, full ? 1.0f : 0.25f + 0.4f * strength);
+            buzz(holder, full ? 0.05f : 0.02f, 160.0f, full ? 0.8f : 0.15f + 0.3f * strength);
+            if (full) g_bow.buzz = 0.2f;  // nothing right after, so it stands out
         }
         if (was_drawn && !g_bow.drawn) {
             buzz(string_hand, 0.03f, 220.0f, 0.7f);
@@ -1708,6 +1712,10 @@ void controls(const FrameContext& context, float dt) {
     }
     // So does your other hand on the marked spot (see crossbow_reload_spot).
     if (g_reload_touched && play && !pointer_mode && g_world_frame) ability_frames[3] = 4;
+    // Hytale loads an empty one when you pull its trigger, too.
+    if (g_held_kind == "crossbow" && play && !pointer_mode &&
+        (ability_frames[3] == 4 || (g_unloaded && (s.left_handed ? left_trigger : right_trigger).pressed)))
+        g_reload_started = true;
     if (ability_frames[3] == 4) logf("Pressing Ability 4 (scancode %d)", s.key_ability4);
     g_reload_touched = false;
     if (chord.rotate_block) rotate_frames = 4;
@@ -2066,6 +2074,7 @@ void place_hud(const Settings& s, bool force) {
 struct ItemInHand {
     std::shared_ptr<const items::Loaded> loaded;  // null: Hytale draws it, or there's none
     held::ItemState state;
+    CrossbowString string;
     std::vector<blocky::Vertex> mesh, next;
     uint64_t serial = 0;
     bool main = false;  // the hotbar's item, not the off hand's
@@ -2116,7 +2125,7 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     for (int hand = 0; hand < 2; ++hand) {
         ItemInHand& in = g_items[hand];
         if (!setup.grip_valid[hand]) now[hand] = nullptr;
-        if (in.loaded != now[hand]) in.state = {}, in.loaded = now[hand];
+        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.loaded = now[hand];
         in.main = hand == main || (in.loaded && in.loaded == now[main]);
         setup.own_item[hand] = in.loaded != nullptr;
         if (!in.loaded) continue;
@@ -2400,7 +2409,7 @@ void note_barrel(const stereo::EyeSetup& setup, int main) {
 }
 
 // How the item is right now: charging, being eaten, a crossbow's string back.
-void step_item(ItemInHand& in, float dt) {
+void step_item(const Settings& s, ItemInHand& in, int hand, float dt) {
     held::ItemState& state = in.state;
     state.time += dt;
     if (!in.main) return;
@@ -2414,8 +2423,17 @@ void step_item(ItemInHand& in, float dt) {
         state.released += dt;
     }
     state.eating = g_item_eating ? std::fmax(state.eating, 0.0f) + dt : -1;
-    const float cocked = g_unloaded ? 0.0f : 1.0f;
-    state.cocked += (cocked - state.cocked) * std::fmin(1.0f, 12.0f * dt);
+    if (in.loaded->item.info.kind != "crossbow") return;
+    // Older plugins only say whether it's empty.
+    const int arrows = g_held.max_loaded > 0 ? g_held.loaded : g_unloaded ? 0 : 1;
+    const CrossbowString::Out string = in.string.step(arrows, g_reload_started, g_held.endless || g_held.spare != 0, dt);
+    g_reload_started = false;
+    state.cocked = in.string.back;
+    state.arrow = in.string.arrow;
+    state.glow = in.string.glow;
+    if (string.notch) haptic(s, hand, 0.015f, 120.0f, 0.15f + 0.3f * in.string.back);
+    if (string.locked) haptic(s, hand, 0.05f, 180.0f, 0.9f);
+    if (string.loaded) haptic(s, hand, 0.02f, 200.0f, 0.4f);
 }
 
 // Puts an item's mesh in the view, placed by its item axes (standing space).
@@ -2457,7 +2475,7 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         ItemInHand& in = g_items[hand];
         if (!in.loaded) continue;
         const held::HeldItem& item = in.loaded->item;
-        step_item(in, g_frame_dt);
+        step_item(s, in, hand, g_frame_dt);
         // The fist's own axes; the item sits in it where you moved it to.
         const Mat4 moved = edited_hold(s, in.edit);
         Mat4 axes = g_hmd * setup.grip[hand] * item_to_grip(item) * inverse_rigid(moved);
@@ -2492,9 +2510,12 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
                 const Vec3 fingers = hand_point(s, 1 - hand);
                 in.state.nock = transform_point(inverse_rigid(mesh), fingers) * (1 / unit);
                 // The limbs bend as far as Hytale has drawn, so you see a shot
-                // gain its strength even when you pull faster than that.
-                in.state.draw = std::min(std::clamp(length(grip - fingers) / kFullDraw, 0.0f, 1.0f), g_bow.power());
+                // gain its strength even when you pull faster than that. They
+                // are all the way back, and the string lights up, at full strength.
+                in.state.draw = std::min(std::clamp(length(grip - fingers) / kFullPower, 0.0f, 1.0f), g_bow.power());
             }
+            const float lit = g_bow.full() ? 1.0f : 0.0f;
+            in.state.glow = in.state.nocked ? in.state.glow + (lit - in.state.glow) * std::fmin(1.0f, 15.0f * g_frame_dt) : 0.0f;
         }
         // Turned around from the menu.
         const int fix = item_fix(s.item_fixes, item_fix_key(item.info.id));
@@ -2542,10 +2563,10 @@ bool draw_glider(const Settings& s) {
         const float unit = item_unit(s);
         const Mat4 placed = held::glider_pose(points[0], points[1], {0, 1, 0}, bars[0], bars[1], unit);
         ItemInHand& in = g_items[0];
-        if (in.loaded != loaded) in.state = {}, in.loaded = loaded;
+        if (in.loaded != loaded) in.state = {}, in.string = {}, in.loaded = loaded;
         g_items[1].loaded = nullptr;
         in.main = false;
-        step_item(in, g_frame_dt);
+        step_item(s, in, 0, g_frame_dt);
         show_item(s, 0, placed * scale(Vec3{1, 1, 1} * (1 / unit)));
         // Each hand goes to its bar, arm and all.
         for (int hand = 0; hand < 2; ++hand) {
