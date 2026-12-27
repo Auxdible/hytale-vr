@@ -29,6 +29,11 @@ std::string format_aim_message(const HandRay& ray, const float look[3]);
 // from the player's eye in Hytale world axes. Answered "HEAD clear", "HEAD near"
 // or "HEAD block"; an older plugin doesn't answer.
 std::string format_head_message(const float offset[3], const float look[3]);
+// Where your hands are, for the other players: "BODY hands" (1 left + 2 right)
+// and look, then for the left and the right hand the palm from your head in
+// meters, where its fingers point and where its thumb side faces, in Hytale
+// world axes. Not answered; without it for a second your arms are Hytale's again.
+std::string format_body_message(int hands, const float look[3], const float numbers[18]);
 // Teleporting: "ARC id ..." asks where the hand's arc lands and "JUMP id ..."
 // goes there, with the ray and look as in AIM.
 std::string format_teleport_message(bool jump, int id, const HandRay& ray, const float look[3]);

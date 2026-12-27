@@ -158,6 +158,7 @@ struct Settings {
     bool grab_blocks = true;      // a grip at a door, chest, lever or plant uses it (needs the plugin)
     bool catch_thrown = true;     // an empty hand's grip grabs what flies past it
     bool parry = true;            // moving your weapon or shield into a blow stops it
+    bool show_hands_to_others = true;  // other players see your arms move (needs the plugin)
     bool back_arrows = true;      // the trigger over your shoulder takes an arrow, with a bow out
     bool trigger_strikes = true;  // a pull of the trigger strikes at once with a weapon; held on, it charges
     // Raising your other hand in front of you with a shield there blocks.

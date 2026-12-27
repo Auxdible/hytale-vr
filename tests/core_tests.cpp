@@ -1432,9 +1432,10 @@ void test_hand_moves() {
           "only a flick ahead swings in water");
     Settings s;
     check(s.climb_mode == 2 && s.swim_strokes, "climbing and strokes are on by default");
-    s.climb_mode = 1, s.swim_strokes = false;
+    check(s.show_hands_to_others, "so is showing your arms to other players");
+    s.climb_mode = 1, s.swim_strokes = false, s.show_hands_to_others = false;
     const Settings read = parse_settings(format_settings(s));
-    check(read.climb_mode == 1 && !read.swim_strokes, "and are saved");
+    check(read.climb_mode == 1 && !read.swim_strokes && !read.show_hands_to_others, "and are saved");
 }
 
 void test_teleport() {

@@ -784,6 +784,35 @@ void send_head(const Settings& s) {
     plugin().send_line(format_head_message(from_eye, look_axes));
 }
 
+// Tells the plugin where your hands are, for the other players to see.
+void send_body(const Settings& s) {
+    static uint64_t sent = 0;
+    const uint64_t tick = GetTickCount64();
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    if (!s.show_hands_to_others || tick - sent < 60 || !plugin().connected() || !g_world_frame || !g_hmd_valid ||
+        !stereo::engine_camera(engine_view, look, engine_position))
+        return;
+    sent = tick;
+    const Mat4 turn = rotation_y(g_yaw_offset);
+    int hands = 0;
+    float numbers[18]{};
+    for (int hand = 0; hand < 2; ++hand) {
+        if (!g_view.hands[hand].valid) continue;
+        hands |= 1 << hand;
+        const Mat4 palm = g_view.hands[hand].pose * translation(kPalm);
+        const Vec3 parts[3] = {transform_direction(turn, position_of(palm) - position_of(g_hmd)),
+                               transform_direction(turn, transform_direction(palm, {0, 0, -1})),
+                               transform_direction(turn, transform_direction(palm, {0, 1, 0}))};
+        for (int part = 0; part < 3; ++part) {
+            float* to = numbers + hand * 9 + part * 3;
+            to[0] = parts[part].x, to[1] = parts[part].y, to[2] = parts[part].z;
+        }
+    }
+    const float look_axes[3] = {look.x, look.y, look.z};
+    plugin().send_line(format_body_message(hands, look_axes, numbers));
+}
+
 // A palm from the head's neutral position, in world units and Hytale's axes.
 Vec3 palm_offset(const Settings& s, int hand) {
     const Vec3 palm = position_of(g_view.hands[hand].pose * translation(kPalm));
@@ -3771,6 +3800,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     controls(g_context, dt);
     prepare_world(settings, world.stereo);
     send_head(settings);
+    send_body(settings);
     LARGE_INTEGER ready;
     QueryPerformanceCounter(&ready);
     g_ready_ms = ms_between(now, ready);

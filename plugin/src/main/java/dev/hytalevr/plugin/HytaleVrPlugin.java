@@ -16,6 +16,8 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 /**
@@ -45,6 +47,14 @@ public final class HytaleVrPlugin extends JavaPlugin {
     /** The mod that last asked where its hand aims, which only the one in the world does. */
     private volatile BridgeServer.Client playing;
     private volatile boolean bowFailed;
+    private final BodyPoser body = new BodyPoser();
+    private volatile boolean bodyFailed;
+    /** Gives a VR player's arms back to Hytale when the mod goes quiet. */
+    private final ScheduledExecutorService bodyTimer = Executors.newSingleThreadScheduledExecutor(task -> {
+        final Thread thread = new Thread(task, "HytaleVR body");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public HytaleVrPlugin(JavaPluginInit init) {
         super(init);
@@ -79,6 +89,12 @@ public final class HytaleVrPlugin extends JavaPlugin {
         } catch (RuntimeException | LinkageError e) {
             getLogger().at(Level.WARNING).withCause(e).log("VR parrying is off");
         }
+        try {
+            body.register();
+            bodyTimer.scheduleWithFixedDelay(this::releaseBody, 1, 1, TimeUnit.SECONDS);
+        } catch (RuntimeException | LinkageError e) {
+            onBodyFailure(e);
+        }
     }
 
     @Override
@@ -87,6 +103,29 @@ public final class HytaleVrPlugin extends JavaPlugin {
         if (strikeWatcher != null) PacketAdapters.deregisterInbound(strikeWatcher);
         if (bridge != null) bridge.close();
         files.shutdownNow();
+        bodyTimer.shutdownNow();
+    }
+
+    /** Other players see Hytale's own arm movements from then on. */
+    private void onBodyFailure(Throwable e) {
+        if (!bodyFailed) getLogger().at(Level.WARNING).withCause(e).log("Showing VR hands to other players is off");
+        bodyFailed = true;
+    }
+
+    private void releaseBody() {
+        try {
+            final World world = body.staleWorld();
+            if (world == null) return;
+            world.execute(() -> {
+                try {
+                    body.releaseStale();
+                } catch (RuntimeException | LinkageError e) {
+                    onBodyFailure(e);
+                }
+            });
+        } catch (RuntimeException | LinkageError e) {
+            onBodyFailure(e);
+        }
     }
 
     /** Tells the mod when its player's game strikes. Never lets a fault near the packet itself. */
@@ -199,6 +238,20 @@ public final class HytaleVrPlugin extends JavaPlugin {
                     // Asked ten times a second, so say it once.
                     if (!headFailed) getLogger().at(Level.WARNING).withCause(e).log("VR head check failed");
                     headFailed = true;
+                }
+            });
+            return;
+        }
+        if (line.startsWith("BODY ")) {
+            final BodyMessage hands = bodyFailed ? null : BodyMessage.parse(line);
+            final PlayerRef player = hands != null ? vrPlayer() : null;
+            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+            if (world == null) return;
+            world.execute(() -> {
+                try {
+                    body.handle(player, world, hands);
+                } catch (RuntimeException | LinkageError e) {
+                    onBodyFailure(e);
                 }
             });
             return;

@@ -47,6 +47,16 @@ std::string format_head_message(const float offset[3], const float look[3]) {
     return text;
 }
 
+std::string format_body_message(int hands, const float look[3], const float numbers[18]) {
+    std::string line = "BODY " + std::to_string(hands);
+    for (int i = 0; i < 21; ++i) {
+        char text[32]{};
+        std::snprintf(text, sizeof(text), " %.4f", i < 3 ? look[i] : numbers[i - 3]);
+        line += text;
+    }
+    return line + "\n";
+}
+
 std::string format_teleport_message(bool jump, int id, const HandRay& ray, const float look[3]) {
     // The same numbers as AIM, after the word and the arc's number.
     return (jump ? "JUMP " : "ARC ") + std::to_string(id) + format_aim_message(ray, look).substr(3);

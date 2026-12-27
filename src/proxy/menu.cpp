@@ -473,6 +473,9 @@ void tab_world(Settings& s) {
         if (moved) session::show_hotbar();
         changed |= moved;
     }
+    changed |= ImGui::Checkbox("Other players see your arms move", &s.show_hands_to_others);
+    hint("Wave, point or hold something up. They need no mod, but the world has to be hosted on your PC, with the "
+         "server plugin.");
     changed |= ImGui::Checkbox("Use blocks by grabbing them", &s.grab_blocks);
     hint("Squeeze either grip with your hand at a door, chest, bench or lever to use it, or at a plant to pick it. Your "
          "hand lights up there. Needs the server plugin.");

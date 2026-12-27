@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Other players see your arms move: wave, point or hold something up, and your
+  character does it too. They need no mod. It works in worlds your own PC hosts,
+  so friends who join you see you; in a world someone else hosts, they don't yet.
+  Your left wrist and a tilted head aren't shown. "Other players see your arms
+  move" (VR menu) turns it off. Needs the server plugin. Not tried in the game yet.
 - Use blocks by grabbing them: squeeze either grip with your hand at a door,
   chest, bench, lamp or a lever that does something, and it's used, whatever you
   look at. At a plant you can gather, or food standing on a table, it's picked.

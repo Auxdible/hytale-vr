@@ -123,6 +123,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("grab_blocks", s.grab_blocks);
     visit("catch_thrown", s.catch_thrown);
     visit("parry", s.parry);
+    visit("show_hands_to_others", s.show_hands_to_others);
     visit("back_arrows", s.back_arrows);
     visit("trigger_strikes", s.trigger_strikes);
     visit("raise_shield", s.raise_shield);

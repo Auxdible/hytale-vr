@@ -33,6 +33,10 @@ shader mods do, and adds an in-game VR menu.
   from its own model, a mod's items included: your fingers close around
   handles, a bow's string follows your pulling hand, and a glider is held by
   both bars. Without it, Hytale's own drawing is moved into your hand.
+- **Other players see your arms move.** Wave, point or hold something up in a
+  world your PC hosts, and everyone there sees your character do it, without any
+  mod on their side (needs the server plugin). Your left wrist and a tilted head
+  aren't shown, and a held item is always in your character's right hand.
 - **Vibration.** The controllers buzz as you swing, draw a bow, and take damage
   (harder for a bigger hit; needs the server plugin). The Controls tab sets how
   strongly, or turns it off.
@@ -46,6 +50,8 @@ shader mods do, and adds an in-game VR menu.
 - Tuning where the hotbar is cut from the HUD.
 - Held items drawn from their own models on servers other people host; the
   plugin only talks to a game on the same PC, so there Hytale draws them.
+- Showing your arms to other players in worlds someone else hosts, for the same
+  reason.
 - Polish from testing: performance, transparency (water, glass) in the right
   eye, and the HUD layout.
 
