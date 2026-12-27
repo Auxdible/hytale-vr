@@ -96,4 +96,16 @@ class RayMathTest {
                 -0.5, -0.5, -4, 0.5, 0.5, -3);
         assertEquals(0.0, share, 1e-9);
     }
+
+    @Test
+    void shotsTurnToTheBarrelAndKeepTheirSpeedAndSpread() {
+        final double[] look = {0, 0, -1}, way = RayMath.normalize(0.1, 0.05, -1);
+        final double[] straight = RayMath.turnShot(new double[] {0, 0, -40}, look, way);
+        for (int i = 0; i < 3; i++) assertEquals(way[i] * 40, straight[i], 1e-9);
+        final double[] spread = RayMath.turnShot(new double[] {2, 0, -40}, look, way);
+        assertEquals(Math.hypot(2, 40), Math.sqrt(spread[0] * spread[0] + spread[1] * spread[1] + spread[2] * spread[2]), 1e-9);
+        assertEquals(2, spread[0] - straight[0], 0.1);
+        assertEquals(null, RayMath.turnShot(new double[] {0, 0, 40}, look, way));
+        assertEquals(null, RayMath.turnShot(new double[] {0, 0, 0}, look, way));
+    }
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A bow's string and arrow stop at a full draw. They used to go on back with
+  your hand, however far you pulled.
+- Guns shoot from the middle of their barrel. The muzzle flash was a little above
+  it, the aim was thrown off by sights and rails, and with the server plugin
+  bullets now leave the barrel too, not your eye.
 - Touching the off hand's slot on the hand's hotbar no longer opens its menu, as
   it kept opening by accident. Hold Y and choose "Off hand", or hold the right
   grip and flick the right stick.

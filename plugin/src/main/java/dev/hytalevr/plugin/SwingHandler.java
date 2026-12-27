@@ -229,6 +229,8 @@ final class SwingHandler {
         final double ox = eye.x + offset[0], oy = eye.y + offset[1], oz = eye.z + offset[2];
         // A bow reaches much further than a hand.
         final String held = kind.split("\\+", 2)[0];
+        if (held.equals("gun")) noteBarrel(playerRef, world, eye, offset, direction);
+        else MuzzleShots.lower(playerRef.getUuid());
         final boolean ranged = held.equals("bow") || held.equals("crossbow") || held.equals("gun")
                 || held.equals("throw") || held.equals("spear") || held.equals("staff");
         final double reach = ranged ? BOW_REACH : AIM_REACH;
@@ -278,6 +280,20 @@ final class SwingHandler {
         if (toTarget == null) return distance + " " + kind;
         final double[] way = mapping.apply(toTarget);  // the mapping is its own inverse
         return String.format(java.util.Locale.ROOT, "%s %s %.5f %.5f %.5f", distance, kind, way[0], way[1], way[2]);
+    }
+
+    /** Remembers where the gun's barrel is for its bullets, unless a wall is between it and the player. */
+    private static void noteBarrel(PlayerRef playerRef, World world, Vector3d eye, double[] fromEye, double[] way) {
+        // Up to where the furthest bullet starts.
+        final double x = fromEye[0] + way[0], y = fromEye[1] + way[1], z = fromEye[2] + way[2];
+        final double[] toFront = RayMath.normalize(x, y, z);
+        if (toFront == null || TargetUtil.getTargetBlock(world.getChunkStore(),
+                (blockId, fluidId) -> blockId != BlockType.EMPTY_ID, eye.x, eye.y, eye.z,
+                toFront[0], toFront[1], toFront[2], Math.sqrt(x * x + y * y + z * z)) != null) {
+            MuzzleShots.lower(playerRef.getUuid());
+            return;
+        }
+        MuzzleShots.point(playerRef.getUuid(), fromEye, way);
     }
 
     /** Halfway through what the ray hits, but no deeper than half a block. */

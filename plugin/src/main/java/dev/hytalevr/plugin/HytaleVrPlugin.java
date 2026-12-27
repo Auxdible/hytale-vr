@@ -66,6 +66,12 @@ public final class HytaleVrPlugin extends JavaPlugin {
         } catch (RuntimeException | LinkageError e) {
             getLogger().at(Level.WARNING).withCause(e).log("VR strikes are off");
         }
+        try {
+            getEntityStoreRegistry().registerSystem(new MuzzleShots(
+                    e -> getLogger().at(Level.WARNING).withCause(e).log("VR bullets start at the eye again")));
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().at(Level.WARNING).withCause(e).log("VR bullets start at the eye");
+        }
     }
 
     @Override

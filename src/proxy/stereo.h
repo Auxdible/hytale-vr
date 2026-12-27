@@ -52,6 +52,7 @@ struct EyeSetup {
     // it goes past the grip and behind it (world units), and its item_fixes key.
     bool own_item[2] = {};
     float own_reach = 0, own_tail = 0;
+    float own_flash = 0;  // how far up its muzzle flash moves, in its own units
     int own_model = 0;
     // Your character's hands: each palm from the head (meters), how many
     // meters a model unit is, and where the hand and its item point sit in the
