@@ -49,6 +49,8 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hotbar_right", s.hotbar_right);
     visit("hotbar_top", s.hotbar_top);
     visit("hotbar_bottom", s.hotbar_bottom);
+    visit("held_map", s.held_map);
+    visit("held_map_width", s.held_map_width);
     visit("swing_to_hit", s.swing_to_hit);
     visit("swing_speed", s.swing_speed);
     visit("swing_trail", s.swing_trail);
@@ -158,6 +160,7 @@ void clamp(Settings& s) {
     s.world_scale = std::clamp(s.world_scale, 0.25f, 4.0f);
     s.render_scale = std::clamp(s.render_scale, 1.0f, 2.5f);
     s.hotbar_width = std::clamp(s.hotbar_width, 0.08f, 0.6f);
+    s.held_map_width = std::clamp(s.held_map_width, 0.3f, 1.2f);
     s.hotbar_left = std::clamp(s.hotbar_left, 0.0f, 0.95f);
     s.hotbar_right = std::clamp(s.hotbar_right, s.hotbar_left + 0.05f, 1.0f);
     s.hotbar_top = std::clamp(s.hotbar_top, 0.0f, 0.95f);

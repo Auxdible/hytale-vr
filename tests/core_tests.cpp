@@ -7,6 +7,7 @@
 #include "../src/core/wall_fade.h"
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
+#include "../src/core/held_map.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/gaze_cull.h"
 #include "../src/core/hotbar.h"
@@ -83,6 +84,40 @@ void test_screen_placement_and_hits() {
     check(near(turned.center.x, 2.0f) && near(turned.center.z, 0), "turned screen placed along +X");
     ScreenHit right = hit_screen(turned, {0, 1.7f, 1.0f}, {1, 0, 0});
     check(right.hit && right.u > 0.5f, "turned screen keeps right on the user's right");
+}
+
+void test_held_map() {
+    using namespace hvr;
+    const Vec3 palm{0, -0.025f, 0.07f};
+    const Vec3 eye{0, 1.6f, 0};
+    for (const bool left : {true, false}) {
+        const float side = left ? -1.0f : 1.0f;
+        const Mat4 hand = translation({side * 0.25f, 1.25f, -0.4f});
+        const Screen map = held_map(hand, palm, left, 0.6f, 16.0f / 9.0f);
+        const Mat4 to_map = inverse_rigid(map.frame());
+        check(near(map.height, 0.3375f), "a held map keeps the screen's shape");
+        check(transform_point(to_map, eye).z > 0.2f, "a held map faces you");
+        const Vec3 fist = transform_point(to_map, transform_point(hand, palm));
+        check(near(fist.x, side * 0.27f) && near(fist.y, -0.13875f) && near(fist.z, 0), "the fist holds its lower corner");
+        // The other hand points at its middle, and at its top right.
+        const Vec3 other{-side * 0.3f, 1.3f, -0.1f};
+        const auto point_at = [&](Vec3 local) {
+            return hit_screen(map, other, normalize(transform_point(map.frame(), local) - other));
+        };
+        const ScreenHit middle = point_at({0, 0, 0});
+        check(middle.hit && near(middle.u, 0.5f) && near(middle.v, 0.5f), "the laser hits the middle of a held map");
+        const ScreenHit corner = point_at({0.27f, 0.15f, 0});
+        check(corner.hit && corner.u > 0.9f && corner.v < 0.1f, "and its top right");
+        const Vec3 behind = transform_point(map.frame(), {0, 0, -1});
+        check(!hit_screen(map, behind, normalize(map.center - behind)).hit, "not from behind the paper");
+    }
+    MapWatch watch;
+    check(!watch.step(true, false), "another full screen isn't the map");
+    watch = {};
+    check(!watch.step(false, true) && watch.step(true, true), "the map opens with its squares");
+    for (int i = 0; i < 100; ++i) watch.step(true, false);
+    check(watch.open, "and stays open when they aren't drawn again");
+    check(!watch.step(false, false) && !watch.step(true, false), "then the inventory isn't the map");
 }
 
 void test_rigid_inverse() {
@@ -2054,6 +2089,7 @@ int main() {
     test_stereo_math();
     test_view_cover();
     test_screen_placement_and_hits();
+    test_held_map();
     test_rigid_inverse();
     test_stick();
     test_settings_round_trip();

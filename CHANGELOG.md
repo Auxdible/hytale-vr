@@ -4,6 +4,10 @@
 
 - The map and the chapters screen show on the panel in front of you, like the
   other menus, instead of stretched over your whole view.
+- The map is a sheet of paper in your other hand: open it as before, bring it
+  closer or tilt it, and point at it with your main hand to drag, zoom and place
+  markers. "Hold the map in your other hand" turns it off, and "Map size" sets
+  how big it is.
 - A bow's string and arrow follow your hand, even past a full draw.
 - Guns shoot from the middle of their barrel. The muzzle flash was a little above
   it, the aim was thrown off by sights and rails, and with the server plugin

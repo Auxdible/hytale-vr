@@ -26,6 +26,7 @@
 #include "../core/item_fixes.h"
 #include "../core/item_shape.h"
 #include "../core/damage_buzz.h"
+#include "../core/held_map.h"
 #include "../core/held_moves.h"
 #include "../core/hotbar.h"
 #include "../core/offhand.h"
@@ -96,6 +97,7 @@ uint32_t g_world_history = 0;
 GLuint g_last_world_texture[2] = {};
 Screen g_cinema_screen;
 Screen g_hud_panel;
+MapWatch g_map;  // whether Hytale's map screen is open
 bool g_hud_placed = false;
 bool g_world_aligned = false;   // yaw offset and neutral spot are set
 float g_yaw_offset = 0;         // Hytale yaw = headset yaw + this
@@ -1209,6 +1211,16 @@ void handle_events() {
     }
 }
 
+// Where the HUD shows in the world: on the panel, or while Hytale's map is
+// open on a sheet in the hand that doesn't point.
+Screen world_screen(const Settings& s) {
+    const int hand = s.left_handed ? 1 : 0;
+    const HandView& holder = g_view.hands[hand];
+    if (!s.held_map || !g_map.open || g_context.menu_open || !holder.valid) return g_hud_panel;
+    return held_map(holder.pose, kPalm, hand == 0, s.held_map_width,
+                    g_context.render_aspect > 0 ? g_context.render_aspect : 16.0f / 9.0f);
+}
+
 void controls(const FrameContext& context, float dt) {
     const Settings& s = *context.settings;
     poll_plugin(s);
@@ -1346,6 +1358,8 @@ void controls(const FrameContext& context, float dt) {
         }
         if (radial.muted) return;
     }
+
+    if (g_world_frame) g_view.screen = world_screen(s);  // a held map moves with your hand
 
     // Laser pointer: drives the mouse whenever Hytale shows a cursor or our menu is open.
     const bool pointer_mode = context.menu_open || !context.game_relative;
@@ -3220,7 +3234,13 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         }
         ++g_world_frames;
         place_hud(settings, false);
-        g_view.screen = g_hud_panel;
+        const bool had_map = g_map.open;
+        if (g_map.step(world.page && !g_context.game_relative && !g_context.menu_open, world.map_tiles) != had_map)
+            logf(g_map.open ? "Map: open" : "Map: closed");
+        g_view.screen = world_screen(settings);
+        g_view.sheet = g_view.screen.posed;
+        // What you hold there would stick through the paper.
+        if (g_view.sheet) g_view.items[settings.left_handed ? 1 : 0].shown = false;
         g_view.floor = false;
         g_view.eye = position_of(g_hmd);
         place_hotbar(settings);
@@ -3280,6 +3300,8 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             set_status("Hytale is on the big screen. Point at it to use the mouse.");
         }
         g_world_frame = false;
+        g_map = {};
+        g_view.sheet = false;
         g_wall_fade = {};
         g_view.light = 1;
         g_view.target = g_view.arc = g_view.ammo = g_view.reload_label = false;
@@ -3324,7 +3346,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
 
     if (g_hmd_valid && !g_world_frame && (!g_screen_placed || g_recenter.exchange(false))) place_screen_now(settings);
     // The laser aims at whatever is showing: the HUD panel or the big screen.
-    g_view.screen = g_world_frame ? g_hud_panel : g_cinema_screen;
+    g_view.screen = g_world_frame ? world_screen(settings) : g_cinema_screen;
     controls(g_context, dt);
     prepare_world(settings, world.stereo);
     send_head(settings);

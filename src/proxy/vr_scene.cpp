@@ -519,7 +519,7 @@ void Scene::draw_label(Label& label, const Mat4& vp, const Mat4& model, const Am
 
 void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     const Screen& s = scene.screen;
-    const Mat4 screen_frame = translation(s.center) * rotation_y(s.yaw);
+    const Mat4 screen_frame = s.frame();
     glr.glEnable(gl::DEPTH_TEST);
     glr.glDepthMask(1);
     glr.glEnable(gl::BLEND);
@@ -639,8 +639,9 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     if (scene.dot) {
         const float dot_color[4] = {1.0f, 0.82f, 0.35f, 1.0f};
         const Vec3 local{(scene.dot_u - 0.5f) * s.width, (0.5f - scene.dot_v) * s.height, 0.004f};
+        const float size = s.posed ? 0.012f : 0.03f;
         glr.glDisable(gl::DEPTH_TEST);
-        draw(kQuadFirst, kQuadCount, vp, screen_frame * translation(local) * hvr::scale({0.03f, 0.03f, 1}), 5, dot_color);
+        draw(kQuadFirst, kQuadCount, vp, screen_frame * translation(local) * hvr::scale({size, size, 1}), 5, dot_color);
     }
 }
 
@@ -736,7 +737,22 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         glr.glDepthMask(0);
         glr.glEnable(gl::BLEND);
         glr.glBlendFuncSeparate(gl::ONE, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-        draw(kQuadFirst, kQuadCount, vp, scene.screen.model(), 6, nullptr);
+        bool front = true;
+        if (scene.sheet) {
+            // Paper with a darker rim, and from behind nothing else.
+            const Screen& s = scene.screen;
+            const float l = std::max(scene.light, 0.35f);
+            const float rim[4] = {0.30f * l, 0.20f * l, 0.11f * l, 1.0f}, paper[4] = {0.72f * l, 0.60f * l, 0.42f * l, 1.0f};
+            const auto layer = [&](float past, const float* color) {
+                draw(kQuadFirst, kQuadCount, vp,
+                     s.frame() * hvr::scale({s.width + 2 * past, s.height + 2 * past, 1}), 1, color);
+            };
+            layer(0.016f, rim);
+            layer(0.012f, paper);
+            front = transform_point(inverse_rigid(s.frame()), scene.eye).z > 0;
+            glr.glUniform4f(u_color_, 1, 1, 1, 1);
+        }
+        if (front) draw(kQuadFirst, kQuadCount, vp, scene.screen.model(), 6, nullptr);
         if (scene.hotbar) {
             const float* r = scene.hotbar_uv;
             glr.glUniform4f(u_uv_, r[0], r[1], r[2], r[3]);
@@ -841,7 +857,7 @@ void Scene::render(const EyeTarget& target, const Mat4& projection, const Mat4& 
 
     // Screen glow, then the screen itself.
     const Screen& s = scene.screen;
-    const Mat4 screen_frame = translation(s.center) * rotation_y(s.yaw);
+    const Mat4 screen_frame = s.frame();
     const float glow[4] = {0.55f, 0.62f, 0.75f, 1.0f};
     glr.glDepthMask(0);
     glr.glUniform4f(u_color_, glow[0], glow[1], glow[2], glow[3]);

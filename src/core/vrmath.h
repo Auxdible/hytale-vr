@@ -134,8 +134,11 @@ struct Screen {
     float yaw = 0;
     float width = 3.2f;
     float height = 1.8f;
+    bool posed = false;  // sits at pose, tilted any way, instead of upright at center
+    Mat4 pose;
 
-    Mat4 model() const { return translation(center) * rotation_y(yaw) * scale({width, height, 1}); }
+    Mat4 frame() const { return posed ? pose : translation(center) * rotation_y(yaw); }
+    Mat4 model() const { return frame() * scale({width, height, 1}); }
 };
 
 // Places the screen straight ahead of the head at eye height, ignoring head
@@ -163,10 +166,11 @@ struct ScreenHit {
 // Intersects a ray with the screen rectangle.
 inline ScreenHit hit_screen(const Screen& s, Vec3 origin, Vec3 direction) {
     ScreenHit result;
-    const Mat4 to_screen = inverse_rigid(translation(s.center) * rotation_y(s.yaw));
+    const Mat4 to_screen = inverse_rigid(s.frame());
     const Vec3 o = transform_point(to_screen, origin);
     const Vec3 d = transform_direction(to_screen, direction);
     if (std::fabs(d.z) < 1e-6f) return result;
+    if (s.posed && o.z < 0) return result;  // from behind a sheet there's only paper
     const float t = -o.z / d.z;
     if (t <= 0) return result;
     const float x = o.x + d.x * t, y = o.y + d.y * t;
