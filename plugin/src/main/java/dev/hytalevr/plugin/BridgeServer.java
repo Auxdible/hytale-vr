@@ -34,8 +34,10 @@ final class BridgeServer implements AutoCloseable {
                 new java.util.concurrent.LinkedBlockingQueue<>(MAX_QUEUED);
         /** Set from the HELLO line: "hytale-vr" (dashboard) or "hytale-vr-viewer". */
         volatile String role = "";
-        /** The OFFHAND line last sent, likewise. */
+        /** The OFFHAND line last sent, so it's only sent when it changes. */
         volatile String sentOffHand = "";
+        /** Set from the BOW line: this mod wants bows drawn as fast as the player pulls. */
+        volatile boolean quickBow;
         /** The ITEM JSON last sent for each hand, so it's only sent when it changes. */
         final java.util.concurrent.atomic.AtomicReferenceArray<String> sentItems =
                 new java.util.concurrent.atomic.AtomicReferenceArray<>(2);

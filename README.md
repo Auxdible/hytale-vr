@@ -109,6 +109,14 @@ Bows, crossbows and guns show how many shots are left beside your hand: the
 arrows loaded in a crossbow ("3/6"), or the arrows on you for a weapon that
 shoots straight from your bag ("24"). It needs the server plugin on the world.
 
+An empty crossbow says RELOAD over the yellow spot. Pulling its trigger empty
+reloads it too.
+
+A bow shoots as hard as you pulled it, the moment you let go. That needs the
+server plugin on the world. Without it, or with "Bows are ready as fast as you
+pull" (World tab) off, a full shot leaves once Hytale has counted its own 1.2
+seconds, even if you let go sooner.
+
 Climbing and arm strokes need the server plugin on the world, and don't work on
 servers without it. Your hand lights up a little at a block it can hold. Doors,
 chests and benches can't be held, so the right grip still opens them. "Climb

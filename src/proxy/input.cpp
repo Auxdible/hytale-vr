@@ -106,7 +106,8 @@ static void send_button(int button, bool down) {
 
 // Pressed through Windows while Hytale has focus; through Hytale's SDL while
 // another window does (also when one held through Windows was let go by SDL
-// as you tabbed out). Released through whichever holds it.
+// as you tabbed out), and for a key Windows isn't told about here, like the
+// F13 that Ability 4 (a crossbow's reload) is on. Released through whichever holds it.
 void key(int sdl_scancode, bool down) {
     if (sdl_scancode <= 0 || sdl_scancode >= 512) return;
     const uint16_t scan = set1_scan(sdl_scancode);
@@ -116,8 +117,8 @@ void key(int sdl_scancode, bool down) {
         g_keys[sdl_scancode] = g_sdl_keys[sdl_scancode] = false;
         return;
     }
-    if (target_focused()) {
-        if (!g_keys[sdl_scancode] && scan) {
+    if (scan && target_focused()) {
+        if (!g_keys[sdl_scancode]) {
             send_key(scan, true);
             g_keys[sdl_scancode] = true;
         }

@@ -12,6 +12,15 @@
   sets it up before Hytale's first start.
 - Touching the hotbar does nothing while both hands hold a weapon or you're
   drawing a bow, and a finger at a slot's edge no longer presses it repeatedly.
+- Reloading a crossbow by hand works: touching the yellow spot, pointing it at
+  the floor and right grip + Y all press Ability 4, whose key (F13) never
+  reached Hytale while its window had focus. An empty crossbow now also says
+  RELOAD over the spot to touch.
+- A fully pulled bow shoots at full strength the moment you let go, instead of
+  waiting for Hytale's 1.2 second draw. The server plugin makes the draw quick
+  for you alone; other players' bows stay as they are. "Bows are ready as fast
+  as you pull" (World tab) turns it off. Needs the server plugin from the
+  same build.
 - Climb with your hands: hold a grip with that hand on a block and pull yourself
   along, hand over hand. Let go while pulling to leap, and pull a ledge down to
   your chest to get up on it. "Climb with your hands" (World tab) allows any

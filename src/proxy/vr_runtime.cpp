@@ -237,8 +237,11 @@ void close_keyboard(const char* why) {
     logf("Keyboard closed (%s)", why);
 }
 
+void forget_quick_bow();
+
 // Render thread: tears the session down.
 void shutdown_now() {
+    forget_quick_bow();
     close_keyboard("VR is stopping");
     g_type_queue.clear(sdl::inject_key);
     g_typing = TypingMode{};
@@ -358,6 +361,8 @@ float g_light = 1;  // how lit the hands are, following the world's brightness
 // A bow draws like a real one: your string hand takes the string at the bow
 // (its trigger, on the yellow mark), pulls back, and lets go to shoot.
 BowDraw g_bow;
+int g_bow_asked = -1;            // what the plugin was last told about quick bows, -1 for nothing
+uint64_t g_quick_bow_since = 0;  // when it made them quick, 0 while they aren't
 Vec3 g_bow_way{0, 0, -1};  // where it pointed when you let go, standing space
 Vec3 g_string_at;          // where its string is, in the bow hand's controller's frame
 bool g_string_known = false;
@@ -400,7 +405,7 @@ bool carried_by_hands() {
 }
 bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 
-void poll_plugin() {
+void poll_plugin(const Settings& s) {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
         if (line.rfind("HIT ", 0) == 0) g_swing_sent_at = 0;
@@ -476,6 +481,12 @@ void poll_plugin() {
             continue;
         }
         if (parse_offhand(line, g_offhand)) continue;
+        if (line.rfind("BOW ", 0) == 0) {
+            const bool quick = line == "BOW quick";
+            if (quick != (g_quick_bow_since != 0)) logf(quick ? "Bows are as quick as your pull" : "Bows take their time");
+            g_quick_bow_since = quick ? GetTickCount64() : 0;
+            continue;
+        }
         ArcAnswer arc;
         if (parse_arc(line, arc)) {
             while (!g_arcs_asked.empty() && g_arcs_asked.front().id < arc.id) g_arcs_asked.pop_front();
@@ -505,10 +516,14 @@ void poll_plugin() {
     const bool now = plugin().connected();
     if (now != was) logf(now ? "Connected to the Hytale VR server plugin" : "Lost the Hytale VR server plugin");
     g_plugin_connected = now;
-    if (now)
+    if (now) {
         for (const std::string& ask : items::take_requests()) plugin().send_line(ask);
+        const int quick = s.quick_bow;
+        if (g_bow_asked != quick && plugin().send_line(quick ? "BOW quick\n" : "BOW own\n")) g_bow_asked = quick;
+    }
     if (!now) {
         if (was) items::forget();
+        g_bow_asked = -1, g_quick_bow_since = 0;
         g_held_kind = "none", g_aim_asked_along.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
@@ -518,6 +533,12 @@ void poll_plugin() {
         g_climb.forget_plugin(), g_strokes = {};
         g_offhand = {};
     }
+}
+
+// On the monitor a bow is Hytale's own again.
+void forget_quick_bow() {
+    if (g_bow_asked == 1) plugin().send_line("BOW own\n");
+    g_bow_asked = -1, g_quick_bow_since = 0;
 }
 
 // Whether the plugin's latest aim answer is fresh and was asked along about
@@ -896,7 +917,7 @@ int g_offhand_frames = 0;  // frames left to hold the off hand's key
 // Takes out what's in this utility slot, or puts it away (-1).
 void take_offhand(int slot) {
     logf("Off hand: %s", slot < 0 ? "put away" : g_offhand.names[slot].c_str());
-    plugin().send_line("OFFHAND " + std::to_string(slot));
+    plugin().send_line("OFFHAND " + std::to_string(slot) + "\n");
 }
 // Goes to the next item in Hytale's utility slots for your other hand. The
 // server plugin does it. Without one it's a short tap on Hytale's key, which
@@ -1076,7 +1097,7 @@ void handle_events() {
 
 void controls(const FrameContext& context, float dt) {
     const Settings& s = *context.settings;
-    poll_plugin();
+    poll_plugin(s);
     // Even once the keyboard is closed: the last Enter may still be on its way.
     g_type_queue.step(sdl::inject_text, sdl::inject_key);
     if (g_chat_check_at && GetTickCount64() >= g_chat_check_at) {
@@ -1401,6 +1422,9 @@ void controls(const FrameContext& context, float dt) {
                                        : grip + (length(to_you) > 0.01f ? normalize(to_you) * 0.06f : Vec3{});
         const Vec3 way = grip - fingers;
         if (g_bow.nocked && tracked && grab.down) g_bow_way = length(way) > 0.08f ? normalize(way) : g_bow_way;
+        // Hytale has had a moment to take the new steps in.
+        if (!g_bow.nocked && !g_bow.drawn)
+            g_bow.quick = g_quick_bow_since && GetTickCount64() - g_quick_bow_since > 500;
         const bool was_drawn = g_bow.drawn;
         const BowDraw::Out shot = g_bow.step_draw(tracked, grab.down, grab.pressed, length(fingers - at) < kStringReach,
                                                   pull, !g_act.aiming || g_act.pressing, !g_act.aiming || g_act.ready, dt);
@@ -1632,6 +1656,7 @@ void controls(const FrameContext& context, float dt) {
     }
     // So does your other hand on the marked spot (see crossbow_reload_spot).
     if (g_reload_touched && play && !pointer_mode && g_world_frame) ability_frames[3] = 4;
+    if (ability_frames[3] == 4) logf("Pressing Ability 4 (scancode %d)", s.key_ability4);
     g_reload_touched = false;
     if (chord.rotate_block) rotate_frames = 4;
     if (chord.pick_block) pick_frames = 4;
@@ -2166,6 +2191,7 @@ void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
     const int off = 1 - main;
     const bool bow = g_held_kind == "bow";
     g_view.reload_area = 0;
+    g_view.reload_label = false;
     g_reload_near = g_string_known = false;
     if (!g_world_frame || !p.known || !p.has_spot || !g_other_known) {
         touch = ReloadTouch{};
@@ -2183,8 +2209,12 @@ void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
         near_string = in_reach;
         if (!g_bow.nocked && !g_bow.drawn)
             g_view.reload_area = in_reach ? 1.0f : 0.6f * std::clamp((0.55f - apart) / 0.2f, 0.0f, 1.0f);
-    } else if (!s.crossbow_touch_reload || g_two_hands || g_shield_ready) {
+    } else if (!s.crossbow_touch_reload || g_shield_ready) {
         touch = ReloadTouch{};
+    } else if (g_two_hands) {
+        // Both hands hold it: only show where one has to go next.
+        touch = ReloadTouch{};
+        if (g_can_reload && g_unloaded) g_view.reload_area = 0.6f;
     } else {
         const bool touched = touch.step(apart);
         if (g_can_reload) {
@@ -2198,6 +2228,14 @@ void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
                                  : g_unloaded || lowered ? 0.6f
                                                          : 0.6f * std::clamp((0.35f - apart) / 0.15f, 0.0f, 1.0f);
         }
+    }
+    // The mark alone doesn't say what it's for.
+    static const AmmoPicture word = draw_ammo("RELOAD", false);
+    if (!bow && g_can_reload && g_unloaded && g_view.reload_area > 0) {
+        g_view.reload_label = true;
+        g_view.reload_picture = &word;
+        g_view.reload_label_model = reload_place(transform_point(axes, p.spot), transform_direction(axes, {0, 0, 1}),
+                                                 position_of(g_hmd), word);
     }
     if (g_show_areas > 0) g_view.reload_area = 1;
 }
@@ -2974,7 +3012,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_world_frame = false;
         g_wall_fade = {};
         g_view.light = 1;
-        g_view.target = g_view.arc = g_view.ammo = false;
+        g_view.target = g_view.arc = g_view.ammo = g_view.reload_label = false;
         g_view.grip_area = g_view.reload_area = 0;
         g_view.trails[0].clear(), g_view.trails[1].clear();
         for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
