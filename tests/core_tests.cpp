@@ -1161,6 +1161,11 @@ void test_hand_moves() {
     check(stroke_push({0, 1.5f, 0}, normalize({0, -1, -0.5f}), 0.01f).y < 0, "looking down it dives");
     check(near(climb_speed({0, -1, 0}, {}).y, 1), "pulling down takes you up as fast");
     check(climb_speed({}, {0.1f, 0, 0}).x > 0, "and toward where the view is");
+    const Vec3 lean = settle_over_character({0.2f, 0.4f, 0}, kLeanReach, 0.1f);
+    check(near(lean.x, 0.2f) && near(lean.y, 0.4f), "leaning stays");
+    Vec3 walked{0, 0.4f, 1.5f};
+    for (int i = 0; i < 180; ++i) walked = settle_over_character(walked, kLeanReach, 1 / 90.0f);
+    check(near(walked.z, kLeanReach, 0.01f) && near(walked.y, 0.4f), "where you walked to in your room doesn't");
     check(near(reach_after_hold(0.5f, 0.12f, 0.1f), 0.35f) && near(reach_after_hold(0.13f, 0.12f, 0.1f), 0.12f),
           "after a hold the view eases back");
     check(near((stroke_push({1, 0, 1}, ahead, 0.01f) + stroke_push({-1, 0, 1}, ahead, 0.01f)).x, 0),

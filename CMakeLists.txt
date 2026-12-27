@@ -74,8 +74,12 @@ add_library(hytalevr_proxy SHARED
     src/proxy/generated/opengl32.def
 )
 set_target_properties(hytalevr_proxy PROPERTIES OUTPUT_NAME opengl32)
+# For the log: the version alone doesn't tell builds apart.
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    OUTPUT_VARIABLE HVR_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 target_compile_definitions(hytalevr_proxy PRIVATE
     HVR_VERSION="${PROJECT_VERSION}"
+    HVR_COMMIT="${HVR_COMMIT}"
     WIN32_LEAN_AND_MEAN
     NOMINMAX
     _CRT_SECURE_NO_WARNINGS

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- After walking around in your room, grabbing a wall, swimming or opening a menu
+  no longer slides you away from where you stand. Your character now comes under
+  your head while you climb.
 - Shadows close to you should look less like soft gray patches: their blurry
   edges are narrower, and shadows and corners are smoothed so the faint grain
   that moved with your head doesn't show. "Crisp shadows" (World tab, on) turns

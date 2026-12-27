@@ -2713,8 +2713,20 @@ void prepare_world(const Settings& s, bool showed_world) {
             g_neutral.z = position_of(g_hmd).z;
         }
     } else if (!walk) {
-        // Ease back over the character so the offset doesn't linger.
-        g_body_offset = g_body_offset * (1.0f - std::fmin(1.0f, 2.0f * g_frame_dt));
+        // Walking in your room left your head off the spot 3D started at, and the
+        // character off the other way. Make that one offset from the character to
+        // your head, which moves nothing in view. Easing only the character's part
+        // away would slide you as far as you had walked, into the wall you climb.
+        const Mat4 turn = rotation_y(g_yaw_offset);
+        const Vec3 head = position_of(g_hmd);
+        Vec3 off = transform_direction(turn, head - g_neutral) * s.world_scale + g_body_offset;
+        // Then your character comes under your head. Holding on, the view stays
+        // on your hand meanwhile; otherwise it's the view that moves.
+        if (carried_by_hands()) off = settle_over_character(off, g_climb.holder >= 0 ? 0.0f : kLeanReach, g_frame_dt);
+        const Vec3 room = transform_direction(rotation_y(-g_yaw_offset), off) * (1.0f / std::max(s.world_scale, 0.1f));
+        g_neutral.x = head.x - room.x;
+        g_neutral.z = head.z - room.z;
+        g_body_offset = {};
     }
     if (walk) {
         Vec3 offset = transform_direction(rotation_y(g_yaw_offset), position_of(g_hmd) - g_neutral) * s.world_scale;

@@ -245,7 +245,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(instance);
         hvr::paths_init(instance);
         hvr::log_init();
-        hvr::logf("HytaleVR %s loaded into %ls", HVR_VERSION, hvr::client_dir().c_str());
+        hvr::logf("HytaleVR %s (build %s of " __DATE__ ") loaded into %ls", HVR_VERSION, HVR_COMMIT, hvr::client_dir().c_str());
         if (!load_real_library()) {
             hvr::logf("Could not load the system OpenGL library");
             return FALSE;

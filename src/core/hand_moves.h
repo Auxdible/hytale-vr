@@ -114,6 +114,19 @@ inline Vec3 climb_speed(Vec3 hand_velocity, Vec3 off) {
     return off * kCatchUp - hand_velocity;
 }
 
+// Your head may be this far to the side of your character while water or a leap
+// carries you: leaning is yours, but where you walked to in your room isn't.
+constexpr float kLeanReach = 0.3f;
+
+// Where your head goes next, from `off` to the side of your character: back to
+// within `reach` of it, quickly at first. Height stays as it is.
+inline Vec3 settle_over_character(Vec3 off, float reach, float dt) {
+    const float away = std::sqrt(off.x * off.x + off.z * off.z);
+    if (away <= reach || away <= 0) return off;
+    const float left = (reach + (away - reach) * std::exp(-3.0f * dt)) / away;
+    return {off.x * left, off.y, off.z * left};
+}
+
 // How far the view may still be from the camera, dt after the hold's reach was
 // `reach`: it slides back to the usual `rest` instead of jumping.
 inline float reach_after_hold(float reach, float rest, float dt) {
