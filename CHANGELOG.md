@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Playing again after leaving a world, or joining another one, should no longer
+  stay slow until you restart Hytale. The mod could take one of Hytale's big
+  buffers for the old world's camera data and keep copying all of it. Not tried
+  in a headset yet.
 - A bow's string and arrow follow your hand, even past a full draw.
 - Guns shoot from the middle of their barrel. The muzzle flash was a little above
   it, the aim was thrown off by sights and rails, and with the server plugin

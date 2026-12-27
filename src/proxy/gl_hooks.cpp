@@ -120,6 +120,7 @@ HVR_REAL(glVertexAttrib2f, void, (GLuint, GLfloat, GLfloat))
 HVR_REAL(glVertexAttribI2i, void, (GLuint, GLint, GLint))
 HVR_REAL(glDrawBuffers, void, (GLsizei, const GLenum*))
 HVR_REAL(glDeleteFramebuffers, void, (GLsizei, const GLuint*))
+HVR_REAL(glDeleteBuffers, void, (GLsizei, const GLuint*))
 HVR_REAL(glGenerateMipmap, void, (GLenum))
 HVR_REAL(glClearBufferiv, void, (GLenum, GLint, const GLint*))
 HVR_REAL(glClearBufferuiv, void, (GLenum, GLint, const GLuint*))
@@ -157,14 +158,15 @@ struct CallTimer {
     stereo::CallKind kind;
     bool on = !internal_call() && stereo::wanted();
     LARGE_INTEGER start{};
-    explicit CallTimer(stereo::CallKind what) : kind(what) {
+    const char* name;  // of the hook it's in
+    explicit CallTimer(stereo::CallKind what, const char* hook = __builtin_FUNCTION()) : kind(what), name(hook + 5 /* hook_ */) {
         if (on) QueryPerformanceCounter(&start);
     }
     ~CallTimer() {
         if (!on) return;
         LARGE_INTEGER end;
         QueryPerformanceCounter(&end);
-        stereo::add_call_time(kind, end.QuadPart - start.QuadPart);
+        stereo::add_call_time(kind, end.QuadPart - start.QuadPart, name);
     }
 };
 
@@ -428,6 +430,13 @@ void APIENTRY hook_glNamedBufferSubData(GLuint buffer, GLintptr offset, GLsizeip
     const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferSubData(buffer, offset, size, data);
     if (WATCHING) stereo::on_buffer_sub_data(buffer, offset, size, data);
+}
+void APIENTRY hook_glDeleteBuffers(GLsizei count, const GLuint* buffers) {
+    if (WATCHING) {
+        stereo::end_run("glDeleteBuffers");
+        stereo::on_delete_buffers(count, buffers);
+    }
+    real_glDeleteBuffers(count, buffers);
 }
 void* APIENTRY hook_glMapBuffer(GLenum target, GLenum access) {
     const CallTimer timer(stereo::CallKind::Upload);
@@ -889,6 +898,7 @@ const Hook kHooks[] = {
     HVR_HOOK(glVertexAttribI2i),
     HVR_HOOK(glDrawBuffers),
     HVR_HOOK(glDeleteFramebuffers),
+    HVR_HOOK(glDeleteBuffers),
     HVR_HOOK(glGenerateMipmap),
     HVR_HOOK(glBlendFuncSeparate),
     HVR_HOOK(glBlendFuncSeparatei),

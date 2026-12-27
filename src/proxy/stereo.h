@@ -158,6 +158,7 @@ void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const v
 void on_map(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access, void* pointer);
 void on_flush(GLuint buffer, GLintptr offset, GLsizeiptr length);  // relative to the mapped range
 void on_unmap(GLuint buffer);
+void on_delete_buffers(GLsizei count, const GLuint* buffers);  // before the real one
 GLuint buffer_bound(GLenum target);
 GLuint current_program();
 void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* value, int floats_each);
@@ -260,8 +261,10 @@ struct FrameCost {
     int draws = 0, shadow_draws = 0, checks = 0;
     long long call_ticks[3] = {};
     int calls[3] = {};
+    long long slowest_call_ticks = 0;  // of those, the slowest one
+    const char* slowest_call = "none";
 };
-void add_call_time(CallKind kind, long long ticks);
+void add_call_time(CallKind kind, long long ticks, const char* name);
 FrameCost take_frame_cost();  // since the last call
 
 // Virtual back buffer: Hytale's window drawing goes to an offscreen buffer of

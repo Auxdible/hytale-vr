@@ -249,6 +249,8 @@ bool g_fp_particle_main = false;    // set this frame by the item in your main h
 
 struct Shadow {
     std::vector<uint8_t> data;
+    size_t want = 0;  // how far into the buffer a SceneData block has been read; nothing past it is copied
+    size_t size = 0;  // the buffer's, when known
     uint64_t version = 1;
     bool written = false;
     uint8_t* map = nullptr;
@@ -260,6 +262,17 @@ std::mutex g_shadow_mutex;
 std::unordered_map<GLuint, Shadow> g_shadows;  // only buffers seen holding SceneData
 int g_verify_left = 3;                         // shadow reads checked against the GPU copy
 bool g_readback_only = false;
+
+// Copies what Hytale put in a shadowed buffer, up to where it's of use: mapped
+// memory is very slow to read, and Hytale has buffers of many megabytes.
+void store(Shadow& shadow, size_t offset, size_t size, const void* data) {
+    if (offset >= shadow.want || !size) return;
+    size = std::min(size, shadow.want - offset);
+    if (shadow.data.size() < offset + size) shadow.data.resize(offset + size);
+    std::memcpy(shadow.data.data() + offset, data, size);
+    shadow.written = true;
+    ++shadow.version;
+}
 
 struct Mono {
     Mat4 view, projection, fp_projection;
@@ -989,27 +1002,22 @@ bool read_back(GLuint buffer, GLintptr offset, float* out) {
 
 bool read_shadow(GLuint buffer, GLintptr offset, float* out, uint64_t& version) {
     std::lock_guard lock(g_shadow_mutex);
-    auto it = g_shadows.find(buffer);
-    if (it == g_shadows.end()) {
-        g_shadows[buffer];  // start shadowing it from now on
-        return false;
-    }
-    Shadow& shadow = it->second;
-    if (shadow.persistent && shadow.map) {
+    Shadow& shadow = g_shadows[buffer];  // shadowed from now on
+    const size_t at = static_cast<size_t>(offset), bytes = sd::kFloatsRead * sizeof(float);
+    shadow.want = std::max(shadow.want, at + bytes);
+    const size_t map_offset = static_cast<size_t>(shadow.map_offset);
+    if (shadow.persistent && shadow.map && map_offset < shadow.want) {
         // Persistently mapped: Hytale writes straight through the pointer.
-        const size_t end = static_cast<size_t>(shadow.map_offset + shadow.map_length);
-        if (shadow.data.size() < end) shadow.data.resize(end);
-        uint8_t* at = shadow.data.data() + shadow.map_offset;
-        const size_t length = static_cast<size_t>(shadow.map_length);
-        if (!shadow.written || std::memcmp(at, shadow.map, length) != 0) {
-            std::memcpy(at, shadow.map, length);
-            shadow.written = true;
-            ++shadow.version;
-        }
+        const size_t length = std::min(static_cast<size_t>(shadow.map_length), shadow.want - map_offset);
+        if (!shadow.written || shadow.data.size() < map_offset + length ||
+            std::memcmp(shadow.data.data() + map_offset, shadow.map, length) != 0)
+            store(shadow, map_offset, length, shadow.map);
     }
-    const size_t need = static_cast<size_t>(offset) + sd::kFloatsRead * sizeof(float);
-    if (!shadow.written || shadow.data.size() < need) return false;
-    std::memcpy(out, shadow.data.data() + offset, sd::kFloatsRead * sizeof(float));
+    if (!shadow.written || shadow.data.size() < at + bytes) return false;
+    const uint8_t* block = shadow.data.data() + at;
+    // All zeros: Hytale filled this block before it was shadowed.
+    if (std::all_of(block, block + bytes, [](uint8_t byte) { return byte == 0; })) return false;
+    std::memcpy(out, block, bytes);
     version = shadow.version;
     return true;
 }
@@ -1605,6 +1613,7 @@ void set_item_fixes(const std::string& fixes) {
 
 namespace {
 void forget_deleted_textures();
+void forget_deleted_buffers();
 }
 
 // Hytale drew what's where the head points last frame, wherever its camera faced.
@@ -1674,6 +1683,7 @@ EyeReport eye_report() {
 FrameResult end_frame(int window_w, int window_h) {
     g_render_thread = GetCurrentThreadId();
     forget_deleted_textures();
+    forget_deleted_buffers();
     FrameResult result;
     for (int i = 0; i < 2; ++i) g_item_sides_last[i] = g_item_sides[i], g_item_sides[i] = false;
     release_depth_clamp();
@@ -2036,14 +2046,15 @@ void on_buffer_data(GLuint buffer, GLsizeiptr size, const void* data) {
     world_ui::on_buffer_data(buffer, size, data);
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
-    if (it == g_shadows.end() || size < 0 || size > (1 << 22)) return;
+    if (it == g_shadows.end() || size < 0) return;
     Shadow& shadow = it->second;
-    shadow.data.assign(static_cast<size_t>(size), 0);
-    if (data) std::memcpy(shadow.data.data(), data, static_cast<size_t>(size));
-    shadow.written = data != nullptr;
+    shadow.size = static_cast<size_t>(size);
+    shadow.data.clear();
+    shadow.written = false;
     shadow.map = nullptr;
     shadow.persistent = false;
     ++shadow.version;
+    if (data) store(shadow, 0, shadow.size, data);
 }
 
 void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const void* data) {
@@ -2052,13 +2063,7 @@ void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const v
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end()) return;
-    Shadow& shadow = it->second;
-    const size_t end = static_cast<size_t>(offset + size);
-    if (end > (1u << 22)) return;
-    if (shadow.data.size() < end) shadow.data.resize(end);
-    std::memcpy(shadow.data.data() + offset, data, static_cast<size_t>(size));
-    shadow.written = true;
-    ++shadow.version;
+    store(it->second, static_cast<size_t>(offset), static_cast<size_t>(size), data);
 }
 
 void on_map(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access, void* pointer) {
@@ -2067,7 +2072,7 @@ void on_map(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end() || !pointer) return;
     Shadow& shadow = it->second;
-    if (length <= 0) length = static_cast<GLsizeiptr>(shadow.data.size());  // whole-buffer map
+    if (length <= 0) length = static_cast<GLsizeiptr>(shadow.size ? shadow.size : shadow.data.size());  // whole-buffer map
     if (length <= 0) return;
     shadow.map = static_cast<uint8_t*>(pointer);
     shadow.map_offset = offset;
@@ -2081,11 +2086,7 @@ void on_flush(GLuint buffer, GLintptr offset, GLsizeiptr length) {
     if (it == g_shadows.end()) return;
     Shadow& shadow = it->second;
     if (!shadow.map || offset < 0 || length <= 0 || offset + length > shadow.map_length) return;
-    const size_t at = static_cast<size_t>(shadow.map_offset + offset);
-    if (shadow.data.size() < at + static_cast<size_t>(length)) shadow.data.resize(at + static_cast<size_t>(length));
-    std::memcpy(shadow.data.data() + at, shadow.map + offset, static_cast<size_t>(length));
-    shadow.written = true;
-    ++shadow.version;
+    store(shadow, static_cast<size_t>(shadow.map_offset + offset), static_cast<size_t>(length), shadow.map + offset);
 }
 
 void on_unmap(GLuint buffer) {
@@ -2094,16 +2095,62 @@ void on_unmap(GLuint buffer) {
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end()) return;
     Shadow& shadow = it->second;
-    if (shadow.map && !shadow.persistent) {
-        const size_t at = static_cast<size_t>(shadow.map_offset);
-        const size_t length = static_cast<size_t>(shadow.map_length);
-        if (shadow.data.size() < at + length) shadow.data.resize(at + length);
-        std::memcpy(shadow.data.data() + at, shadow.map, length);
-        shadow.written = true;
-        ++shadow.version;
-    }
+    if (shadow.map && !shadow.persistent)
+        store(shadow, static_cast<size_t>(shadow.map_offset), static_cast<size_t>(shadow.map_length), shadow.map);
     shadow.map = nullptr;
     shadow.persistent = false;
+}
+
+namespace {
+
+std::mutex g_deleted_buffers_mutex;
+std::vector<GLuint> g_deleted_buffers;  // by another thread; their eye copies are still to be deleted
+
+void forget_eye_copies(GLuint buffer) {
+    for (auto it = g_eye_ubos.lower_bound({buffer, 0}); it != g_eye_ubos.end() && it->first.first == buffer;) {
+        if (it->second.buffer[0]) glr.glDeleteBuffers(2, it->second.buffer);
+        it = g_eye_ubos.erase(it);
+    }
+}
+
+void forget_deleted_buffers() {
+    std::vector<GLuint> names;
+    {
+        std::lock_guard lock(g_deleted_buffers_mutex);
+        names.swap(g_deleted_buffers);
+    }
+    if (names.empty()) return;
+    settle_ubo();
+    for (GLuint buffer : names) forget_eye_copies(buffer);
+}
+
+}  // namespace
+
+// OpenGL gives a deleted buffer's name to the next one made, which can be
+// anything: after leaving a world, one of Hytale's biggest.
+void on_delete_buffers(GLsizei count, const GLuint* buffers) {
+    if (count <= 0 || !buffers) return;
+    world_ui::on_delete_buffers(count, buffers);
+    {
+        std::lock_guard lock(g_shadow_mutex);
+        for (GLsizei i = 0; i < count; ++i) g_shadows.erase(buffers[i]);
+    }
+    if (!on_render_thread()) {
+        std::lock_guard lock(g_deleted_buffers_mutex);
+        g_deleted_buffers.insert(g_deleted_buffers.end(), buffers, buffers + count);
+        return;
+    }
+    settle_ubo();
+    for (GLsizei i = 0; i < count; ++i) {
+        const GLuint buffer = buffers[i];
+        if (!buffer) continue;
+        forget_eye_copies(buffer);
+        // Deleting unbinds it.
+        for (GLuint& bound : t.buffers)
+            if (bound == buffer) bound = 0;
+        for (auto& range : t.ubo)
+            if (range.buffer == buffer) range = {};
+    }
 }
 
 void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* value, int floats_each) {
@@ -3118,8 +3165,12 @@ void add_draw_time(long long ticks) {
     ++g_cost.shadow_draws;
 }
 
-void add_call_time(CallKind kind, long long ticks) {
+void add_call_time(CallKind kind, long long ticks, const char* name) {
     if (!on_render_thread()) return;
+    if (ticks > g_cost.slowest_call_ticks) {
+        g_cost.slowest_call_ticks = ticks;
+        g_cost.slowest_call = name;
+    }
     const int at = static_cast<int>(kind);
     g_cost.call_ticks[at] += ticks;
     ++g_cost.calls[at];
