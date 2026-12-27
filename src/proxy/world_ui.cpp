@@ -348,6 +348,12 @@ void on_unmap(GLuint buffer) {
     it->second.map = nullptr;
 }
 
+void on_delete_buffers(GLsizei count, const GLuint* buffers) {
+    if (!g_any_copies) return;
+    std::lock_guard lock(g_mutex);
+    for (GLsizei i = 0; i < count; ++i) g_copies.erase(buffers[i]);
+}
+
 void on_tex_buffer(GLuint texture, GLuint buffer) {
     std::lock_guard lock(g_mutex);
     g_tex_buffers[texture] = buffer;

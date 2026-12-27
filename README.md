@@ -93,6 +93,8 @@ puts it back.
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
 | Left grip + left trigger with food | Place it |
+| Either grip, with that hand behind a shoulder | Take out what hangs there: your sword over the right one, a bow, gun or staff over the left. The same grab again puts it back and takes out what you held before |
+| Right grip at a hip, then pull your hand away | Take out a tool, the first in your hotbar at the right hip and the next at the left. Again to put it back |
 | Right grip (tap) | Interact (F): benches, doors, chests, mount and dismount (Shift in menus) |
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
@@ -100,12 +102,19 @@ puts it back.
 | Right grip + right stick up or down | Next item in your other hand (shield, torch), from the utility slots in your inventory |
 | Right grip + left stick click | Open chat and the keyboard; Enter sends |
 | Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust (after its first strike), a spear, bomb or kunai throw, a staff's cast |
-| Raise your other hand with a shield | Block |
+| Raise your other hand with a shield | Block; the shield turns to face ahead |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
-| Touch the hotbar | Pick that slot. The off hand's slot at the left only shows what's in it; hold Y to change that. Does nothing while both hands hold a weapon or a bow's string |
+| Touch the hotbar | Pick that slot. The off hand's slot at the left only shows what's in it; hold Y to change that. Does nothing while both hands hold a weapon or a bow's string, and it's hidden while the VR menu is open |
 | Off hand items: push the right stick toward one, let the stick go | Take it out, or "Nothing" to put it away. Y or B closes |
 | Right stick click | Recenter |
+
+Your hotbar's first melee weapon, first shooting weapon and first two tools
+hang on your body by themselves. "Grab items off your body" (World tab of the
+VR menu) turns that off, or picks a hotbar slot for each place. If the hips are too
+high or low for you, "Hips below your eyes" moves them. Without the server
+plugin nobody says what's in your hotbar, so they hold slots 1 to 4: right
+shoulder, left shoulder, right hip, left hip.
 
 Bows, crossbows and guns show how many shots are left beside your hand: the
 arrows loaded in a crossbow ("3/6"), or the arrows on you for a weapon that

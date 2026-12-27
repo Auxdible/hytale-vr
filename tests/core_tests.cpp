@@ -9,6 +9,8 @@
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/gaze_cull.h"
+#include "../src/core/guard_pose.h"
+#include "../src/core/body_grab.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
@@ -165,6 +167,19 @@ void test_stick() {
                              "maxDepth = max(depth < hvrCull.z ? max(1.0, hvrCull.z) : depth, maxDepth);\n",
               "hidden things tested for both eyes");
         check(!add_culling_fix(culling), "culling fix only once");
+        std::string trail = "void beginFXVertex(out int config)\n{\n}\np = vertTopLeftPosition;\n"
+                            "mat4 viewMatrix = isFirstPerson == 1 ? FirstPersonViewMatrix : ViewMatrix;\n";
+        std::string sparks = "void beginFXVertex(out int config)\n{\n}\n"
+                             "mat4 viewMatrix = isFirstPerson == 1 ? FirstPersonViewMatrix : ViewMatrix;\n"
+                             "positionVS.xyz += offsetVS;\n";
+        check(add_held_effects_fix(trail) && add_held_effects_fix(sparks) &&
+                  trail.rfind("uniform mat4 hvrOtherHand;\nuniform vec4 hvrHeldAt[2];\nvoid beginFXVertex", 0) == 0 &&
+                  trail.find("(hvrOther ? hvrOtherHand : FirstPersonViewMatrix)") != std::string::npos &&
+                  trail.find("vertBottomRightPosition") != std::string::npos &&
+                  sparks.find("vertBottomRightPosition") == std::string::npos &&
+                  sparks.find("offsetVS * length(viewMatrix[0].xyz)") != std::string::npos,
+              "each hand's item has its own effects");
+        check(!add_held_effects_fix(trail) && !add_held_effects_fix(sparks), "held effects fix only once");
         std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
                              "sin(texCoords.y * uDistortionFrequency)\n";
         check(add_ripple_fix(ripple) && ripple.find("(texCoords.x + hvrViewCenter.x)") != std::string::npos,
@@ -291,6 +306,8 @@ void test_settings_round_trip() {
     for (int i = 0; i < 9; ++i) all = all && slot_at(609.0f + 78.0f * (i + 0.5f)) == i;
     check(all, "the middle of each hotbar slot picks it");
     check(hotbar_slot(-0.1f) == -1 && hotbar_slot(1.1f) == -1, "nothing beside the hotbar");
+    check(on_hotbar(0, 0, 0) && on_hotbar(0.45f, -0.45f, 0.03f) && on_hotbar(0, 0.7f, 0), "a finger on or just above the hotbar touches it");
+    check(!on_hotbar(0, -0.6f, 0) && !on_hotbar(0, 0, 0.05f) && !on_hotbar(0.6f, 0, 0), "one below it, in front of it or beside it doesn't");
 }
 
 void test_stereo_math() {
@@ -1705,7 +1722,7 @@ void shoot(float pull, float seconds, float dt, float& late, float& counted, boo
 
 void test_bow() {
     using namespace hvr;
-    check(bow_strength(0.05f) == 1 && bow_strength(0.45f) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.3f) == 3,
+    check(bow_strength(0.05f) == 1 && bow_strength(kFullPower) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.25f) == 3,
           "a longer pull asks for a stronger shot");
     for (const float dt : {1 / 90.0f, 1 / 25.0f}) {
         float late, counted;
@@ -1723,6 +1740,12 @@ void test_bow() {
         shoot(0.16f, 0.35f, dt, late, counted, true);
         check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
+    const Vec3 short_pull = drawn_string({0, 1, 0}, {0, 1, 0.3f}), long_pull = drawn_string({0, 1, 0}, {0, 1, 0.9f});
+    check(near(short_pull.z, 0.3f) && near(long_pull.z, kFullPower) && near(long_pull.y, 1),
+          "the string follows your fingers, but stops at a full pull");
+    float far_late, far_counted;
+    shoot(0.9f, 0.5f, 1 / 90.0f, far_late, far_counted, true);
+    check(far_late == 0 && far_counted > kQuickDraw, "and a hand that went further still shoots at full strength");
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
     bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);
@@ -2025,7 +2048,161 @@ static void test_strings() {
         }
 }
 
+static void test_guard() {
+    using namespace hvr;
+    check(guards("weapon", "Weapon_Sword_Iron") && guards("weapon", "Weapon_Battleaxe_Iron") && guards("spear", "Weapon_Spear_Iron") &&
+              !guards("weapon", "Weapon_Axe_Iron") && !guards("weapon", "Weapon_Longsword_Iron") && !guards("food", "Fish"),
+          "only what Hytale blocks with");
+    // Item axes in a hand pointing ahead (-z): +x to the left, +y up, +z ahead.
+    const Mat4 hand = translation({0.2f, 1.2f, -0.4f}) * rotation_y(3.14159265f);
+    const Vec3 ahead = level_ahead(Mat4{});
+    const Mat4 shield = guard_shield(hand, ahead, 1);
+    check(length(transform_direction(shield, {1, 0, 0}) - ahead) < 1e-4f, "a shield faces ahead");
+    check(length(transform_direction(shield, {0, 1, 0}) - Vec3{0, 1, 0}) < 1e-4f &&
+              length(position_of(shield) - position_of(hand)) < 1e-5f, "around its handle, in the same hand");
+    check(length(transform_direction(guard_shield(shield, ahead, 1), {1, 0, 0}) - ahead) < 1e-4f, "one that does already stays");
+    check(length(transform_direction(guard_shield(hand, ahead, 0), {1, 0, 0}) - Vec3{-1, 0, 0}) < 1e-4f, "nothing turns without a block");
+    const Vec3 right = transform_direction(guard_blade(hand, ahead, true, 1), {0, 1, 0});
+    const Vec3 left = transform_direction(guard_blade(hand, ahead, false, 1), {0, 1, 0});
+    check(right.x < -0.5f && right.y > 0.3f && std::fabs(right.z) < 0.1f, "a blade in the right hand crosses to the left");
+    check(std::fabs(left.x + right.x) < 1e-4f, "and in the left to the right");
+    const Mat4 blade = guard_blade(hand * rotation_x(1.2f), ahead, true, 0.5f);
+    const Vec3 x = transform_direction(blade, {1, 0, 0}), y = transform_direction(blade, {0, 1, 0}), z = transform_direction(blade, {0, 0, 1});
+    check(std::fabs(length(x) - 1) < 1e-4f && std::fabs(dot(y, z)) < 1e-4f && length(cross(x, y) - z) < 1e-4f, "it only turns on the way");
+    check(length(level_ahead(rotation_x(1.5707963f))) == 0, "no way ahead looking straight up");
+    // The name of the item you pick, 40 high from 126 up, fits in the hotbar's piece.
+    check((1 - Settings{}.hotbar_top) * 1080 > 166, "the item's name fits over the hotbar");
+    check(near(parse_settings("hotbar_left = 0.2604\nhotbar_right = 0.69\nhotbar_top = 0.862\nhotbar_bottom = 0.995\n").hotbar_top,
+               Settings{}.hotbar_top), "a saved place that cut it off grows");
+}
+
+void test_body_grab() {
+    using namespace hvr;
+    // The hotbar, as the plugin says it.
+    HotbarItems bar;
+    int slots[kBodyPlaces];
+    const int automatic[kBodyPlaces] = {};
+    body_slots(bar, automatic, slots);
+    check(slots[0] == 0 && slots[1] == 1 && slots[2] == 2 && slots[3] == 3, "without the plugin they're slots 1 to 4");
+    check(grab_slot(bar, 2) == 2 && grab_slot(bar, -1) == -1, "and a grab always takes that one");
+    check(!parse_hotbar("OFFHAND 0 1 a", bar) && !parse_hotbar("HOTBAR x a b", bar) && !bar.known(), "other lines aren't it");
+    check(parse_hotbar("HOTBAR 4 block Dirt|tool Iron Pickaxe|bow Oak Bow|weapon Iron Sword|||tool Iron Axe||", bar) &&
+              bar.items.size() == 9 && bar.items[1].name == "Iron Pickaxe" && bar.items[4].kind.empty() && bar.active == 4,
+          "nine slots, some empty");
+    body_slots(bar, automatic, slots);
+    check(slots[kMainShoulder] == 3 && slots[kOtherShoulder] == 2 && slots[kMainHip] == 1 && slots[kOtherHip] == 6,
+          "sword, bow and two tools find their places");
+    const int chosen[kBodyPlaces] = {7, 5, kPlaceNothing, kPlaceAuto};
+    body_slots(bar, chosen, slots);
+    check(slots[0] == 6 && slots[1] == -1 && slots[2] == -1 && slots[3] == 1,
+          "a chosen slot, an empty one, nothing, and what's left on auto");
+    HotbarItems few;
+    parse_hotbar("HOTBAR 0 weapon A|weapon B||||||", few);
+    body_slots(few, automatic, slots);
+    check(slots[0] == 0 && slots[1] == 1 && slots[2] == -1, "a second sword goes over the other shoulder");
+    parse_hotbar("HOTBAR 0 bow A|staff B", few);
+    body_slots(few, automatic, slots);
+    check(slots[0] == 1 && slots[1] == 0, "a staff takes the main shoulder when a bow has the other");
+    // Again puts it back.
+    check(grab_slot(bar, 3) == 3, "taking out the sword");
+    parse_hotbar("HOTBAR 3 block Dirt|tool Iron Pickaxe|bow Oak Bow|weapon Iron Sword|||tool Iron Axe||", bar);
+    check(grab_slot(bar, 3) == 4 && grab_slot(bar, 2) == 2, "the same grab goes back to what was out before");
+    HotbarItems fresh;
+    parse_hotbar("HOTBAR 0 weapon A|bow B||", fresh);
+    check(grab_slot(fresh, 0) == 2, "or to an empty slot");
+
+    // Where your body is. The head looks along its own -z, 1.65 m up.
+    const float down = 0.65f;
+    const auto place_from = [&](const Mat4& turn, Vec3 hand, int main = 1) {
+        const Mat4 head = translation({0, 1.65f, 0}) * turn;
+        BodyFacing facing;
+        facing.step(head, 0.01f);
+        return body_place(on_body(head, facing.yaw, hand), main, down);
+    };
+    const Vec3 shoulder{0.2f, 1.6f, 0.3f}, hip{0.25f, 1.0f, 0.1f};
+    check(place_from({}, shoulder) == kMainShoulder && place_from({}, {-0.2f, 1.6f, 0.3f}) == kOtherShoulder, "shoulders");
+    check(place_from({}, hip) == kMainHip && place_from({}, {-0.25f, 1.0f, 0.1f}) == kOtherHip, "hips");
+    check(place_from({}, shoulder, 0) == kOtherShoulder && place_from({}, hip, 0) == kOtherHip, "left-handed, they swap");
+    check(place_from(rotation_x(-1.2f), hip) == kMainHip, "looking down at your hip leaves it where it was");
+    check(place_from(rotation_y(1.5708f), {0.3f, 1.6f, -0.2f}) == kMainShoulder, "they turn with you");
+    check(place_from({}, {0.25f, 1.3f, -0.4f}) == -1 && place_from({}, {0.2f, 1.6f, -0.1f}) == -1 &&
+              place_from({}, {0.2f, 2.0f, 0.1f}) == -1,
+          "a hand out ahead, aiming by your cheek or raised is at neither");
+    BodyFacing facing;
+    facing.step(Mat4{}, 0.01f);
+    facing.step(rotation_y(0.6f), 0.01f);
+    check(std::fabs(facing.yaw) < 0.02f, "a glance leaves your body");
+    facing.step(rotation_y(2.0f), 0.01f);
+    check(near(facing.yaw, 1.2f, 0.02f), "a turn takes it along");
+    for (int i = 0; i < 800; ++i) facing.step(rotation_y(2.0f), 0.01f);
+    check(near(facing.yaw, 2.0f, 0.02f), "and it catches up");
+
+    // The grips.
+    const float dt = 0.01f;
+    const Vec3 at_shoulder{0.2f, 0.05f, 0.25f}, at_hip{0.25f, -0.55f, 0.05f}, ahead{0.2f, -0.3f, -0.4f};
+    BodyGrab grab;
+    BodyGrab::In in;
+    in.valid[0] = in.valid[1] = in.free[0] = in.free[1] = true;
+    in.at[0] = {-0.2f, -0.3f, -0.4f}, in.at[1] = ahead;
+    in.slots[kMainShoulder] = 3, in.slots[kMainHip] = 1;
+    in.speed[1] = 3;
+    in.at[1] = at_shoulder;
+    check(!grab.step(in, true, dt).felt[1], "a hand rushing past a shoulder feels nothing");
+    in.speed[1] = 0.5f;
+    check(grab.step(in, true, dt).felt[1] && !grab.step(in, true, dt).felt[1], "one that comes to it does, once");
+    in.down[1] = true;
+    BodyGrab::Out out = grab.step(in, true, dt);
+    check(out.place == kMainShoulder && out.hand == 1 && grab.holding[1], "a grip there takes the sword at once");
+    in.at[1] = ahead;
+    check(grab.step(in, true, dt).place == -1 && grab.holding[1], "just once, and the grip stays taken");
+    in.at[1] = at_shoulder;
+    check(grab.step(in, true, dt).place == -1, "a grip held on the way there takes nothing");
+    in.down[1] = false;
+    grab.step(in, true, dt);
+    check(!grab.holding[1], "letting go frees it");
+    in.at[1] = {-0.2f, 0.05f, 0.25f}, in.down[1] = true;
+    check(grab.step(in, true, dt).place == -1 && !grab.holding[1], "where nothing hangs the grip does its usual work");
+    in.down[1] = false;
+    grab.step(in, true, dt);
+
+    in.at[1] = at_hip;
+    check(!grab.step(in, true, dt).felt[1], "a hand hanging at your hip feels nothing");
+    in.down[1] = true;
+    check(grab.step(in, true, dt).place == -1 && !grab.holding[1] && grab.pulling == kMainHip, "a grip at the hip waits");
+    in.at[1] = at_hip + Vec3{0, 0.05f, -0.15f};
+    out = grab.step(in, true, dt);
+    check(out.place == kMainHip && grab.holding[1], "and takes the tool when you pull");
+    in.down[1] = false;
+    grab.step(in, true, dt);
+    in.at[1] = at_hip, in.down[1] = true;
+    for (int i = 0; i < 100; ++i) grab.step(in, true, dt);
+    in.at[1] = ahead;
+    check(grab.step(in, true, dt).place == -1, "held there for a while, it's only a grip");
+    in.down[1] = false;
+    grab.step(in, true, dt);
+    in.at[1] = at_hip, in.down[1] = true;
+    grab.step(in, true, dt);
+    grab.leave_be();
+    in.at[1] = ahead;
+    check(grab.step(in, true, dt).place == -1, "nor after an ability button");
+    in.down[1] = false;
+    grab.step(in, true, dt);
+    in.at[0] = {-0.25f, -0.55f, 0.05f}, in.slots[kOtherHip] = 2, in.down[0] = true;
+    grab.step(in, true, dt);
+    check(grab.pulling == -1, "your other hand crouches at its hip and takes nothing");
+    in.down[0] = false, in.at[1] = at_shoulder;
+    grab.step(in, false, dt);
+    in.down[1] = true;
+    check(grab.step(in, false, dt).place == -1, "nothing while it's off");
+    check(grab.step(in, true, dt).place == -1, "and a grip from then doesn't count after");
+
+    Settings s = parse_settings("grab_hip = 40\ngrab_other_hip = -3\nhip_drop = 2\nbody_grab = off\n");
+    check(!s.body_grab && s.grab_hip == 9 && s.grab_other_hip == -1 && near(s.hip_drop, 0.9f), "settings stay in range");
+}
+
 int main() {
+    test_body_grab();
+    test_guard();
     test_strings();
     test_world_ui();
     test_swing_trail();

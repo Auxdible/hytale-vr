@@ -120,6 +120,7 @@ HVR_REAL(glVertexAttrib2f, void, (GLuint, GLfloat, GLfloat))
 HVR_REAL(glVertexAttribI2i, void, (GLuint, GLint, GLint))
 HVR_REAL(glDrawBuffers, void, (GLsizei, const GLenum*))
 HVR_REAL(glDeleteFramebuffers, void, (GLsizei, const GLuint*))
+HVR_REAL(glDeleteBuffers, void, (GLsizei, const GLuint*))
 HVR_REAL(glGenerateMipmap, void, (GLenum))
 HVR_REAL(glClearBufferiv, void, (GLenum, GLint, const GLint*))
 HVR_REAL(glClearBufferuiv, void, (GLenum, GLint, const GLuint*))
@@ -157,14 +158,15 @@ struct CallTimer {
     stereo::CallKind kind;
     bool on = !internal_call() && stereo::wanted();
     LARGE_INTEGER start{};
-    explicit CallTimer(stereo::CallKind what) : kind(what) {
+    const char* name;  // of the hook it's in
+    explicit CallTimer(stereo::CallKind what, const char* hook = __builtin_FUNCTION()) : kind(what), name(hook + 5 /* hook_ */) {
         if (on) QueryPerformanceCounter(&start);
     }
     ~CallTimer() {
         if (!on) return;
         LARGE_INTEGER end;
         QueryPerformanceCounter(&end);
-        stereo::add_call_time(kind, end.QuadPart - start.QuadPart);
+        stereo::add_call_time(kind, end.QuadPart - start.QuadPart, name);
     }
 };
 
@@ -189,8 +191,10 @@ void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* co
         const bool lights = add_light_fix(source), position = add_position_fix(source);
         const bool water = add_water_fix(source), ripple = add_ripple_fix(source), occlusion = add_occlusion_fix(source);
         const bool faces = add_face_fix(source), culling = add_culling_fix(source),
-                   corners = add_corner_switch(source), spots = add_shading_samples(source);
-        if (lights || position || water || ripple || occlusion || faces || culling || corners || spots) {
+                   corners = add_corner_switch(source), spots = add_shading_samples(source),
+                   effects = add_held_effects_fix(source);
+        if (lights || position || water || ripple || occlusion || faces || culling || corners || spots ||
+            effects) {
             static std::atomic<int> logged_lights{0}, logged_position{0}, logged_water{0}, logged_faces{0}, logged_culling{0};
             static std::atomic<int> logged_spots{0};
             if (lights && logged_lights++ == 0) logf("Stereo: fixing clustered lights in Hytale's lit shaders");
@@ -199,6 +203,8 @@ void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* co
             if (faces && logged_faces++ == 0) logf("Stereo: fixing which block faces Hytale drops");
             if (culling && logged_culling++ == 0) logf("Stereo: fixing what Hytale skips as hidden");
             if (spots) logf("Stereo: smoothing Hytale's %s", logged_spots++ == 0 ? "shadows and corner shading" : "shading again");
+            static std::atomic<int> logged_effects{0};
+            if (effects && logged_effects++ == 0) logf("Stereo: moving held items' effects to the hand that holds each");
             const GLchar* text = source.c_str();
             real_glShaderSource(shader, 1, &text, nullptr);
             return;
@@ -428,6 +434,13 @@ void APIENTRY hook_glNamedBufferSubData(GLuint buffer, GLintptr offset, GLsizeip
     const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferSubData(buffer, offset, size, data);
     if (WATCHING) stereo::on_buffer_sub_data(buffer, offset, size, data);
+}
+void APIENTRY hook_glDeleteBuffers(GLsizei count, const GLuint* buffers) {
+    if (WATCHING) {
+        stereo::end_run("glDeleteBuffers");
+        stereo::on_delete_buffers(count, buffers);
+    }
+    real_glDeleteBuffers(count, buffers);
 }
 void* APIENTRY hook_glMapBuffer(GLenum target, GLenum access) {
     const CallTimer timer(stereo::CallKind::Upload);
@@ -889,6 +902,7 @@ const Hook kHooks[] = {
     HVR_HOOK(glVertexAttribI2i),
     HVR_HOOK(glDrawBuffers),
     HVR_HOOK(glDeleteFramebuffers),
+    HVR_HOOK(glDeleteBuffers),
     HVR_HOOK(glGenerateMipmap),
     HVR_HOOK(glBlendFuncSeparate),
     HVR_HOOK(glBlendFuncSeparatei),

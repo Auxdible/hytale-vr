@@ -27,6 +27,8 @@
 #include "../core/item_shape.h"
 #include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
+#include "../core/guard_pose.h"
+#include "../core/body_grab.h"
 #include "../core/hotbar.h"
 #include "../core/offhand.h"
 #include "../core/radial.h"
@@ -222,6 +224,7 @@ RadialMenu g_radial;
 StickRadial g_offhand_radial;
 bool g_offhand_closing = false;  // it just closed, and what closed it is still held
 OffhandSlots g_offhand;  // as the server plugin last said
+HotbarItems g_hotbar;    // likewise
 std::atomic<uint64_t> g_open_chat{0};  // asked for from the VR menu: open it if you're playing by then (0 = no)
 // A key pressed from the radial menu, held for at least this long.
 struct RadialKey {
@@ -391,6 +394,7 @@ Vec3 g_bow_way{0, 0, -1};  // where it pointed when you let go, standing space
 Vec3 g_string_at;          // where its string is, in the bow hand's controller's frame
 bool g_string_known = false;
 // What the triggers do with the held item, for its own animations.
+bool g_blocking = false;  // Hytale's use button is held for a block, if what you hold has one
 bool g_item_charging = false, g_item_eating = false;
 bool g_sprinting = false;
 SoftWalk g_soft_walk;
@@ -526,7 +530,7 @@ void poll_plugin(const Settings& s) {
             items::take_file(line);
             continue;
         }
-        if (parse_offhand(line, g_offhand)) continue;
+        if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar)) continue;
         // "STRIKE <cut|stab>[ hit]": Hytale's attack went off, and hit something.
         if (line.rfind("STRIKE ", 0) == 0) {
             if (!g_strikes_told) logf("Plugin: says when Hytale strikes");
@@ -586,6 +590,7 @@ void poll_plugin(const Settings& s) {
         g_teleport.forget_plugin(), g_arcs_asked.clear();
         g_climb.forget_plugin(), g_strokes = {};
         g_offhand = {};
+        g_hotbar = {};
     }
 }
 
@@ -1064,7 +1069,15 @@ struct HotbarTouch {
     SlotTouch finger;
     int key = 0;          // the number key being pressed for it
     int press_frames = 0;
+    bool hidden = false;  // the hotbar wasn't there last frame
 } g_touch;
+// Taps the number key of a hotbar slot, from 0.
+void press_slot(int slot) {
+    if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
+    g_touch.key = 30 + slot;                          // SDL scancodes for 1-9
+    g_touch.press_frames = 3;
+}
+float g_show_hotbar = 0;  // seconds left to show the hotbar with the VR menu open
 
 Vec3 g_anchor_head{0, 1.6f, 0};
 Vec3 g_anchor_forward{0, 0, -1};
@@ -1195,6 +1208,45 @@ void make_way_for_radial(const Settings& s) {
     g_hud_placed = false;
 }
 
+// Taking things off your body (see BodyGrab).
+BodyGrab g_body;
+BodyFacing g_body_facing;
+float g_drawn_for[2] = {9, 9};  // seconds since each hand took something there
+
+void slots_on_body(const Settings& s, int out[kBodyPlaces]) {
+    const int choice[kBodyPlaces] = {s.grab_shoulder, s.grab_other_shoulder, s.grab_hip, s.grab_other_hip};
+    body_slots(g_hotbar, choice, out);
+}
+
+// down: the grip buttons. free: whether that grip has nothing else in hand.
+void grab_off_body(const Settings& s, const bool down[2], const bool free[2], bool can, float dt) {
+    if (g_hmd_valid) g_body_facing.step(g_hmd, dt);
+    BodyGrab::In in;
+    in.main_hand = s.left_handed ? 0 : 1;
+    in.hip_drop = s.hip_drop;
+    slots_on_body(s, in.slots);
+    for (int hand = 0; hand < 2; ++hand) {
+        g_drawn_for[hand] += dt;
+        in.down[hand] = down[hand], in.free[hand] = free[hand];
+        in.valid[hand] = g_view.hands[hand].valid;
+        in.at[hand] = on_body(g_hmd, g_body_facing.yaw, position_of(g_view.hands[hand].pose));
+        in.speed[hand] = g_hand_speed[hand];
+    }
+    const BodyGrab::Out out = g_body.step(in, can && s.body_grab && g_hmd_valid, dt);
+    for (int hand = 0; hand < 2; ++hand)
+        if (out.felt[hand]) haptic(s, hand, 0.015f, 150.0f, 0.3f);
+    if (out.place < 0) return;
+    g_drawn_for[out.hand] = 0;
+    // The grip's tap doesn't interact as well.
+    if (out.hand == 1) g_chord = GripChord{};
+    const int slot = grab_slot(g_hotbar, in.slots[out.place]);
+    constexpr const char* kNames[kBodyPlaces] = {"main shoulder", "other shoulder", "main hip", "other hip"};
+    logf("Took hotbar slot %d from the %s", slot + 1, kNames[out.place]);
+    if (slot < 0) return;
+    press_slot(slot);
+    haptic(s, out.hand, 0.05f, 110.0f, 0.7f);
+}
+
 void handle_events() {
     ::vr::VREvent_t event{};
     while (::vr::VRSystem()->PollNextEvent(&event, sizeof(event))) {
@@ -1257,10 +1309,19 @@ void controls(const FrameContext& context, float dt) {
     {
         const bool down[2] = {boolean(g_actions.crouch).down, boolean(g_actions.hotbar_next).down};
         const bool free[2] = {!(grabbing && free_hand == 0), !(grabbing && free_hand == 1)};
-        move_by_hands(s, down, free, chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open, dt);
+        const bool playing = chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open;
+        // Your body comes before a wall behind you, but not while you climb.
+        const bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
+        const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
+                                g_bow.nocked || g_bow.drawn;
+        grab_off_body(s, down, at_rest, playing && !using_item && !g_gliding && !g_climb.moving(), dt);
+        const bool may_hold[2] = {free[0] && !g_body.holding[0], free[1] && !g_body.holding[1]};
+        move_by_hands(s, down, may_hold, playing, dt);
     }
-    const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0];
-    const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) && !g_climb.grip[1];
+    const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0] &&
+                             !g_body.holding[0];
+    const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) &&
+                            !g_climb.grip[1] && !g_body.holding[1];
     const bool chord_grip = chord_world && right_grip;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
@@ -1451,6 +1512,11 @@ void controls(const FrameContext& context, float dt) {
                 (g_climb.swim && s.swim_strokes &&
                  !swings_in_water(g_hand_velocity[hand], normalize(transform_direction(g_hmd, {0, 0, -1})))))
                 speed = 0;
+            // Nor is pulling something off your body, until that hand slows down.
+            if (g_drawn_for[hand] < 0.5f) {
+                g_swing.armed[hand] = g_swing.pending[hand] = false;
+                speed = std::fmax(speed, s.swing_speed * 0.5f);
+            }
             if (charging && hand == attack_hand) {
                 g_swing.armed[hand] = false;
                 g_swing.pending[hand] = false;
@@ -1558,7 +1624,7 @@ void controls(const FrameContext& context, float dt) {
         }
         // The string creaks harder the further it's pulled.
         if (g_bow.nocked && g_bow.drawn && (g_bow.buzz -= dt) <= 0) {
-            const float tension = std::clamp(pull / kFullDraw, 0.0f, 1.0f);
+            const float tension = std::clamp(pull / kFullPower, 0.0f, 1.0f);
             buzz(string_hand, 0.01f, 90.0f + 80.0f * tension, 0.08f + 0.35f * tension);
             g_bow.buzz = 0.06f;
         }
@@ -1730,6 +1796,7 @@ void controls(const FrameContext& context, float dt) {
     g_attack_held = attacking ? (g_attack_down ? g_attack_held + dt : 0) : 0;
     g_attack_down = attacking;
     input::mouse_button(1, attacking);
+    g_blocking = in_world && (blocking || (use && through));
     input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
@@ -1817,6 +1884,10 @@ void controls(const FrameContext& context, float dt) {
                               (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
         chord = g_chord.step(right_grip, face, boolean(turn_click).pressed, lx, dt,
                              s.vr_keyboard && boolean(move_click).pressed, ly);
+        if (chord.ability >= 0 || chord.pick_block || chord.rotate_block || chord.offhand || chord.keyboard)
+            g_body.leave_be();
+        // With the grip held at your hip, wait and see whether you pull something out.
+        if (g_body.pulling >= 0) chord.interact = false;
         if (chord.keyboard) {
             open_keyboard(s, true);
             drop_controller_state();
@@ -2101,11 +2172,14 @@ void submit_world(int eye, GLuint fbo, int width, int height) {
 void place_hotbar(const Settings& s) {
     const HandView& hand = g_view.hands[s.left_handed ? 1 : 0];
     // With the inventory, a chest or another of Hytale's screens open, that
-    // part of the HUD is a piece of the screen. Our own menu keeps it, to set it up by.
-    const bool screen_open = !g_context.game_relative && !g_context.menu_open;
-    g_view.hotbar = s.hotbar_on_hand && hand.valid && !screen_open;
+    // part of the HUD is a piece of the screen. In front of our own menu it's
+    // only in the way, except while you change how it looks.
+    g_show_hotbar = g_context.menu_open ? std::fmax(g_show_hotbar - g_frame_dt, 0.0f) : 0.0f;
+    const bool playing = g_context.game_relative && !g_context.menu_open;
+    g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
     if (!g_view.hotbar) {
         g_touch.finger = {};
+        g_touch.hidden = true;
         return;
     }
     const float u0 = s.hotbar_left, u1 = s.hotbar_right;
@@ -2118,7 +2192,7 @@ void place_hotbar(const Settings& s) {
                                     ? g_context.render_aspect
                                     : 16.0f / 9.0f;
     const float aspect = (u1 - u0) * window_aspect / (v1 - v0);
-    const Vec3 at = position_of(hand.pose) + Vec3{0, 0.075f, 0};
+    const Vec3 at = position_of(hand.pose) + Vec3{0, s.hotbar_height, 0};
     // Face the eye: the quad's +Z points from the panel to your head.
     const Vec3 back = normalize(g_view.eye - at);
     Vec3 up{0, 1, 0};
@@ -2136,21 +2210,20 @@ void place_hotbar(const Settings& s) {
     const int finger_hand = s.left_handed ? 0 : 1;
     const HandView& finger = g_view.hands[finger_hand];
     int slot = -1;
-    if (finger.valid && g_context.game_relative && !g_context.menu_open) {
+    if (finger.valid && playing) {
         const Vec3 local = transform_point(inverse(g_view.hotbar_model), position_of(finger.pose));
-        if (std::fabs(local.z) < 0.04f && std::fabs(local.x) <= 0.5f && std::fabs(local.y) <= 0.8f)
-            slot = hotbar_slot(local.x + 0.5f);
+        if (on_hotbar(local.x, local.y, local.z)) slot = hotbar_slot(local.x + 0.5f);
         // The off hand's only shows what's in it. Hands brush past it all the
         // time, and its menu takes over the stick; the radial menu opens that.
         if (slot == kOffhandSlot) slot = -1;
     }
     // With both hands on a weapon or a bow's string, the hotbar only gets in the way.
     const bool hands_full = g_two_hands || g_bow.nocked || g_bow.drawn || g_offhand_radial.open || g_radial.open;
-    slot = g_touch.finger.step(slot, hands_full, g_frame_dt);
+    // Nor does a finger that was already there when it came back pick anything.
+    slot = g_touch.finger.step(slot, hands_full || g_touch.hidden, g_frame_dt);
+    g_touch.hidden = !playing;
     if (slot >= 0) {
-        if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
-        g_touch.key = 30 + slot;  // SDL scancodes for 1-9
-        g_touch.press_frames = 3;
+        press_slot(slot);
         haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
 }
@@ -2215,6 +2288,7 @@ struct ItemInHand {
     std::vector<blocky::Vertex> mesh, next;
     uint64_t serial = 0;
     bool main = false;  // the hotbar's item, not the off hand's
+    float guard = 0;    // 0..1: how far it's turned to block
     GripEdit edit;      // where you moved its grips to
 } g_items[2];
 uint64_t g_item_mesh_serial = 1;
@@ -2262,7 +2336,7 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     for (int hand = 0; hand < 2; ++hand) {
         ItemInHand& in = g_items[hand];
         if (!setup.grip_valid[hand]) now[hand] = nullptr;
-        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.loaded = now[hand];
+        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.guard = 0, in.loaded = now[hand];
         in.main = hand == main || (in.loaded && in.loaded == now[main]);
         setup.own_item[hand] = in.loaded != nullptr;
         if (!in.loaded) continue;
@@ -2279,7 +2353,6 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const float k = item_unit(s) * std::max(s.world_scale, 0.1f);
         setup.own_reach = held->item.reach * k;
         setup.own_tail = held->item.tail * k;
-        setup.own_flash = held::flash_shift(held->item);
         setup.own_model = item_fix_key(held->item.info.id);
     }
 }
@@ -2628,11 +2701,23 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const Mat4 moved = edited_hold(s, in.edit);
         Mat4 axes = g_hmd * setup.grip[hand] * item_to_grip(item) * inverse_rigid(moved);
         const Mat4 palm = g_view.hands[hand].pose * translation(kPalm);
+        // Blocking with a shield if there's one, else with the weapon.
+        const Mat4 fist = axes;
+        const bool shield = item.info.kind == "shield";
+        const bool guard = s.guard_pose && g_blocking && !g_two_hands &&
+                           (shield || (!g_shield_ready && in.main && guards(item.info.kind, item.info.id)));
+        in.guard = std::clamp(in.guard + (guard ? 1.0f : -1.0f) * g_frame_dt / 0.12f, 0.0f, 1.0f);
+        if (in.guard > 0) {
+            const float eased = in.guard * in.guard * (3 - 2 * in.guard);
+            const Vec3 ahead = level_ahead(g_hmd);
+            axes = shield ? guard_shield(axes, ahead, eased) : guard_blade(axes, ahead, hand == 1, eased);
+            setup.grip[hand] = inverse_rigid(g_hmd) * axes * moved * inverse_rigid(item_to_grip(item));
+        }
         Mat4 mesh = axes * moved;
         if (item.bow && hand == main) {
             const HandView& string = g_view.hands[1 - hand];
             const Vec3 grip = position_of(axes);
-            const Vec3 fingers = hand_point(s, 1 - hand);
+            const Vec3 at = hand_point(s, 1 - hand), fingers = drawn_string(grip, at);
             in.state.nocked = g_bow.nocked && string.valid;
             if (in.state.nocked) {
                 // The arrow points from your fingers past the bow hand. A
@@ -2659,6 +2744,11 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
                 // The limbs bend as far as Hytale has drawn, so you see a shot
                 // gain its strength even when you pull faster than that. They
                 // are all the way back, and the string lights up, at full strength.
+                // Pulled further, your hand stays on the string where it stopped.
+                HandView& pulling = g_view.hands[1 - hand];
+                pulling.placed = true;
+                pulling.palm = translation(fingers - at) * pulling.pose * translation(kPalm);
+                pulling.fist = Mat4{};
                 in.state.draw = std::min(std::clamp(length(grip - fingers) / kFullPower, 0.0f, 1.0f), g_bow.power());
             }
             const float lit = g_bow.full() ? 1.0f : 0.0f;
@@ -2669,7 +2759,12 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (fix & 1) mesh = mesh * (item.aimed ? rotation_z(3.14159265f) : rotation_y(3.14159265f));
         if (fix & 2) mesh = mesh * rotation_x(3.14159265f);
         show_item(s, hand, mesh);
-        close_fist(s, hand, palm, axes, item.fist);
+        // Hytale's effects on it, a gun's muzzle flash moved to its barrel.
+        setup.own_place[hand] = inverse_rigid(g_hmd) * mesh * scale({unit, unit, unit}) *
+                                translation({0, held::flash_shift(item), 0}) * item.hold;
+        setup.own_placed[hand] = true;
+        // A shield turns around its handle inside the fist.
+        close_fist(s, hand, palm, shield ? fist : axes, item.fist);
     }
     // Your other hand on a two-handed item slides onto it.
     const int off = 1 - main;
@@ -3142,12 +3237,14 @@ std::string take_stutters() {
                   "%d stutters; frames shown for 1/2/3/more headset frames: %d/%d/%d/%d; slowest %.1f ms: %.1f ms in %d "
                   "draws (%.1f ms in %d for shadows), %.1f ms in %d checks of textures, %.1f ms waiting for SteamVR, "
                   "%.1f ms in our end of frame, %.1f ms getting the next one ready, %.1f ms in %d uploads, %.1f ms in %d "
-                  "shader builds, %.1f ms in %d waits for the GPU, %.1f ms in the rest of Hytale",
+                  "shader builds, %.1f ms in %d waits for the GPU, %.1f ms in the rest of Hytale; its slowest call took "
+                  "%.1f ms (%s)",
                   w.stutters, w.pace[0], w.pace[1], w.pace[2], w.pace[3], w.worst_ms, draws_ms, w.worst.draws,
                   ticks_ms(w.worst.shadow_ticks), w.worst.shadow_draws, ticks_ms(w.worst.check_ticks), w.worst.checks,
                   w.worst_wait_ms, w.worst_end_ms, w.worst_ready_ms, ticks_ms(w.worst.call_ticks[0]), w.worst.calls[0],
                   ticks_ms(w.worst.call_ticks[1]), w.worst.calls[1], ticks_ms(w.worst.call_ticks[2]), w.worst.calls[2],
-                  w.worst_ms - draws_ms - calls_ms - w.worst_wait_ms - w.worst_end_ms - w.worst_ready_ms);
+                  w.worst_ms - draws_ms - calls_ms - w.worst_wait_ms - w.worst_end_ms - w.worst_ready_ms,
+                  ticks_ms(w.worst.slowest_call_ticks), w.worst.slowest_call);
     g_timing = Timing{};
     return text;
 }
@@ -3169,6 +3266,14 @@ HeldGrips held_grips() {
     return out;
 }
 void show_grip_areas() { g_show_areas = 3; }
+void show_hotbar() { g_show_hotbar = 2; }
+std::string body_item(const Settings& s, int place) {
+    int slots[kBodyPlaces];
+    slots_on_body(s, slots);
+    const int slot = slots[place];
+    if (slot < 0) return "nothing";
+    return g_hotbar.known() ? g_hotbar.items[slot].name : "slot " + std::to_string(slot + 1);
+}
 
 void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     LARGE_INTEGER began, waiting;

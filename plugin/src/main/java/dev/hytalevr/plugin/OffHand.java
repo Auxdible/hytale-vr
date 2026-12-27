@@ -15,7 +15,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Hytale's utility slots, for the VR mod's off hand. Everything here must run on the player's world thread. */
+/** Hytale's utility slots, for the VR mod's off hand, and its hotbar. Everything here must run on the player's world thread. */
 final class OffHand {
     private OffHand() {}
 
@@ -30,6 +30,24 @@ final class OffHand {
         for (short slot = 0; slot < slots.getCapacity(); slot++) names.add(name(slots.getItemStack(slot), playerRef));
         return OffHandLine.format(utility.getActiveSlot(),
                 SwingHandler.leavesOffHandFree(SwingHandler.heldItem(player, store)), names);
+    }
+
+    /** What's in the hotbar, which the mod hangs on the player's body, or null for a player without one. */
+    static String describeHotbar(PlayerRef playerRef, Ref<EntityStore> player, Store<EntityStore> store) {
+        final InventoryComponent.Hotbar hotbar =
+                store.getComponent(player, InventoryComponent.Hotbar.getComponentType());
+        if (hotbar == null) return null;
+        final ItemContainer slots = hotbar.getInventory();
+        if (slots.getCapacity() <= 0) return null;
+        final List<String> kinds = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        for (short slot = 0; slot < slots.getCapacity(); slot++) {
+            final ItemStack stack = slots.getItemStack(slot);
+            final String name = name(stack, playerRef);
+            kinds.add(name.isEmpty() ? "" : SwingHandler.heldKind(stack));
+            names.add(name);
+        }
+        return OffHandLine.hotbar(hotbar.getActiveSlot(), kinds, names);
     }
 
     private static String name(ItemStack stack, PlayerRef playerRef) {

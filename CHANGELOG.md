@@ -2,7 +2,38 @@
 
 ## Unreleased
 
-- A bow's string and arrow follow your hand, even past a full draw.
+- Grab items off your body: squeeze a grip with your hand behind your right
+  shoulder for your sword, or behind the left one for your bow, gun or staff.
+  Tools hang at your hips: squeeze the right grip there and pull your hand away.
+  The same grab again puts it back and takes out what you held before. A light
+  buzz says your hand is at a shoulder with something on it. "Grab items off your
+  body" (VR menu) turns it off or picks what hangs where. The server plugin finds
+  the right items; without it they're hotbar slots 1 to 4. Not tried in a headset
+  yet.
+- Playing again after leaving a world, or joining another one, should no longer
+  stay slow until you restart Hytale. The mod could take one of Hytale's big
+  buffers for the old world's camera data and keep copying all of it. Not tried
+  in a headset yet.
+- Charged moves glow where they should: Hytale's rings, sparks and trails sit on
+  the blade, bow or barrel in your hand, where they used to float above it (half
+  a meter up on a bow), and each dagger gets its own. They also match the item's
+  size in your hand.
+- Blocking holds things in front of you: your shield turns around its handle to
+  face ahead, where it used to stay edge-on, and a sword, dagger, mace,
+  battleaxe or spear crosses in front of you. A weapon held in both hands stays
+  as you hold it. "Hold it in front of you while blocking" (VR menu) turns it off.
+- The item's name over the hand's hotbar is no longer cut off at the top.
+- A bow's string and arrow stop at a full pull, 38 cm back, and your hand stays
+  on the string when your real one goes further. That's also all the pull a full
+  strength shot needs.
+- The Combat Shortbow and a few other test bows of Hytale's need a real arrow
+  even in Creative, and don't shoot without one. The count beside them now says
+  how many you carry, red at 0, instead of endless.
+- The hotbar floats higher over your hand, 13 cm instead of 7.5, and touches
+  count on it and just above it, no longer below, so hands passing each other
+  don't switch items. "Hotbar height above your hand" (VR menu) changes it.
+- The hotbar on your hand is hidden while the VR menu is open. It shows for a
+  moment when you change how it looks.
 - Guns shoot from the middle of their barrel. The muzzle flash was a little above
   it, the aim was thrown off by sights and rails, and with the server plugin
   bullets now leave the barrel too, not your eye.

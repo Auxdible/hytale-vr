@@ -55,9 +55,9 @@ final class HeldItems {
     private HeldItems() {}
 
     /**
-     * Sends ITEM lines for the hands whose item changed, and an OFFHAND line
-     * when the utility slots did, since this client was
-     * last told. Must run on the player's world thread.
+     * Sends ITEM lines for the hands whose item changed, and OFFHAND and HOTBAR
+     * lines when those slots did, since this client was last told. Must run on
+     * the player's world thread.
      */
     static void send(BridgeServer.Client client, PlayerRef playerRef, World world) {
         final Ref<EntityStore> player = playerRef.getReference();
@@ -68,6 +68,8 @@ final class HeldItems {
         sendSlot(client, MAIN, SwingHandler.heldItem(player, store), player, store);
         final String slots = OffHand.describe(playerRef, player, store);
         if (slots != null && !slots.equals(client.sentOffHand) && client.send(slots)) client.sentOffHand = slots;
+        final String hotbar = OffHand.describeHotbar(playerRef, player, store);
+        if (hotbar != null && !hotbar.equals(client.sentHotbar) && client.send(hotbar)) client.sentHotbar = hotbar;
         sendSlot(client, OFF_HAND, utility != null ? utility.getActiveItem() : null, player, store);
     }
 
