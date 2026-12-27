@@ -120,6 +120,8 @@ struct ItemState {
     bool nocked = false;      // your other hand has the bow's string
     float draw = 0;           // 0..1: how far the bow bends
     Vec3 nock;                // where your string hand is, in the hand's item axes
+    bool fetched = false;     // that hand has an arrow, not on the string yet
+    Vec3 arrow_way{0, 0, 1};  // the way it points then
 };
 
 // The item's triangles as it is now, in the hand's item axes.

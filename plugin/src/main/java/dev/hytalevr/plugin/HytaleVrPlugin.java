@@ -36,6 +36,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     /** A failing teleport is asked about many times a second; its cause is logged once. */
     private volatile boolean teleportWarned;
     private volatile boolean moveWarned;
+    private volatile boolean moveFailed;
     private final QuickBow quickBow = new QuickBow();
     private PacketFilter bowWatcher;
     private final Strikes strikes = new Strikes();
@@ -72,6 +73,12 @@ public final class HytaleVrPlugin extends JavaPlugin {
         } catch (RuntimeException | LinkageError e) {
             getLogger().at(Level.WARNING).withCause(e).log("VR bullets start at the eye");
         }
+        try {
+            getEntityStoreRegistry().registerSystem(new Parry(this::onParry,
+                    e -> getLogger().at(Level.WARNING).withCause(e).log("VR parrying failed")));
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().at(Level.WARNING).withCause(e).log("VR parrying is off");
+        }
     }
 
     @Override
@@ -92,6 +99,13 @@ public final class HytaleVrPlugin extends JavaPlugin {
             strikesFailed = true;
             getLogger().at(Level.WARNING).withCause(e).log("VR strikes failed");
         }
+    }
+
+    /** Tells the mod that its player's weapon stopped a blow. */
+    private void onParry(UUID player) {
+        final BridgeServer.Client client = playing;
+        final PlayerRef vr = vrPlayer();
+        if (client != null && client.isOpen() && vr != null && player.equals(vr.getUuid())) client.send("PARRY");
     }
 
     private void info(String message) {
@@ -232,6 +246,27 @@ public final class HytaleVrPlugin extends JavaPlugin {
             });
             return;
         }
+        if (line.startsWith("THROW ")) {
+            final ThrowMessage thrown = ThrowMessage.parse(line);
+            if (thrown == null) return;
+            onWorld(client, "THROWN " + thrown.id() + " ", (player, world) -> Throwing.handle(player, world, thrown));
+            return;
+        }
+        if (line.startsWith("CATCH ")) {
+            final CatchMessage grab = CatchMessage.parse(line);
+            if (grab == null) return;
+            onWorld(client, "CATCH " + grab.hand() + " ", (player, world) -> Catching.handle(player, world, grab));
+            return;
+        }
+        if (line.startsWith("GUARD ")) {
+            final GuardMessage guard = GuardMessage.parse(line);
+            if (guard == null) return;
+            onWorld(null, "", (player, world) -> {
+                Parry.note(player, world, guard);
+                return "";
+            });
+            return;
+        }
         if (line.startsWith("SWING ")) {
             final SwingMessage swing = SwingMessage.parse(line);
             if (swing == null) return;
@@ -252,6 +287,33 @@ public final class HytaleVrPlugin extends JavaPlugin {
                 client.send("HIT " + result);
             });
         }
+    }
+
+    /** Something done for the VR player on their world's thread; the word for how it went. */
+    private interface Move {
+        String make(PlayerRef player, World world);
+    }
+
+    /** Makes a move on the world's thread and answers with how it went, unless {@code client} is null. */
+    private void onWorld(BridgeServer.Client client, String answer, Move move) {
+        final PlayerRef player = vrPlayer();
+        final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+        if (world == null) {
+            if (client != null) client.send(answer + "noplayer");
+            return;
+        }
+        world.execute(() -> {
+            String result;
+            try {
+                result = move.make(player, world);
+            } catch (RuntimeException | LinkageError e) {
+                // Another Hytale version may lack something this needs. Some come many times a second, so say it once.
+                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching or parrying failed");
+                moveFailed = true;
+                result = "error";
+            }
+            if (client != null) client.send(answer + result);
+        });
     }
 
     /** Makes bows quick once the VR player holds one, by when their game is surely in the world. */

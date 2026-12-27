@@ -127,12 +127,11 @@ const char* const kRopes[2] = {"Rope-Top", "Rope-Bot"};
 const char* const kStrings[2] = {"L-String", "R-String"};
 constexpr const char* kArrow = "ARROW-PLACEHOLDER";
 
-// The string from each limb's tip to your fingers, and the arrow from there
-// across the fist.
-void draw_string(const HeldItem& item, Vec3 nock, std::vector<Mat4>& frames) {
+// The arrow, from where the animation has it on the string: from your fingers
+// across the fist that holds the bow, or in your fingers the way it's given.
+void draw_arrow(const HeldItem& item, Vec3 nock, const Vec3* points, std::vector<Mat4>& frames) {
     const blocky::Model& model = item.model;
     const Vec3 to = transform_point(inverse_affine(item.hold), nock);
-    // The arrow first, from where the animation has it on the string.
     if (const int arrow = model.find(kArrow); arrow >= 0) {
         const Part& part = model.parts[static_cast<size_t>(arrow)];
         const Mat4& at = frames[static_cast<size_t>(arrow)];
@@ -145,9 +144,10 @@ void draw_string(const HeldItem& item, Vec3 nock, std::vector<Mat4>& frames) {
         Vec3 way = rest - to;
         const float gap = length(way);
         way = gap > 1 ? way * (1 / gap) : along * side;
+        if (points) way = normalize(transform_direction(inverse_affine(item.hold), *points));
         // Pulled further than the arrow is long, it's drawn longer rather than falling off the bow.
         const float ahead_of_bow = 6 / std::max(item.info.scale, 0.1f);
-        const float stretch = std::max(1.0f, (gap + ahead_of_bow) / std::max(2 * half, 1.0f));
+        const float stretch = points ? 1.0f : std::max(1.0f, (gap + ahead_of_bow) / std::max(2 * half, 1.0f));
         Mat4 turned = turn_between(along * side, way) * at;
         const Vec3 center = to + way * (half * stretch);
         const Vec3 pivot = center - transform_direction(turned, part.offset) * 1.0f;
@@ -155,6 +155,12 @@ void draw_string(const HeldItem& item, Vec3 nock, std::vector<Mat4>& frames) {
         turned = turned * scale({stretch, 1, 1});
         move_part(model, frames, arrow, turned);
     }
+}
+
+// The string from each limb's tip to your fingers.
+void draw_string(const HeldItem& item, Vec3 nock, std::vector<Mat4>& frames) {
+    const blocky::Model& model = item.model;
+    const Vec3 to = transform_point(inverse_affine(item.hold), nock);
     for (const char* name : kRopes) {
         const int rope = model.find(name);
         if (rope < 0) continue;
@@ -474,10 +480,12 @@ void pose_item(const HeldItem& item, const ItemState& state, std::vector<blocky:
     if (state.eating >= 0) play(item, item.eat, state.eating, pose);
     if (item.bow) {
         // Ten frames in, the arrow is on the string; from there to the end the limbs bend.
-        if (state.nocked && item.charging) {
+        if ((state.nocked || state.fetched) && item.charging) {
             constexpr float on_string = 10;
             const float end = std::max(item.charging.animation.duration, on_string);
-            item.charging.animation.apply(item.model, on_string + (end - on_string) * std::clamp(state.draw, 0.0f, 1.0f),
+            item.charging.animation.apply(item.model, 
+                                          on_string + (end - on_string) *
+                                                          (state.nocked ? std::clamp(state.draw, 0.0f, 1.0f) : 0.0f),
                                           false, pose);
         }
     } else if (state.charging >= 0 && item.charging) {
@@ -501,7 +509,10 @@ void pose_item(const HeldItem& item, const ItemState& state, std::vector<blocky:
             const int rope = item.model.find(name);
             if (rope >= 0) pose[static_cast<size_t>(rope)].stretch = {1, 1, 1};
         }
+        draw_arrow(item, state.nock, nullptr, frames);
         draw_string(item, state.nock, frames);
+    } else if (item.bow && state.fetched) {
+        draw_arrow(item, state.nock, &state.arrow_way, frames);
     }
     blocky::build(item.model, pose, frames, item.hold, item.width, item.height, out);
 }

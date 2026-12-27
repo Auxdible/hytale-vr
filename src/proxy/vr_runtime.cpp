@@ -30,6 +30,7 @@
 #include "../core/held_moves.h"
 #include "../core/guard_pose.h"
 #include "../core/body_grab.h"
+#include "../core/throw_arm.h"
 #include "../core/hotbar.h"
 #include "../core/offhand.h"
 #include "../core/radial.h"
@@ -448,6 +449,13 @@ bool carried_by_hands() {
 }
 bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 
+// Both hands on a weapon or tool (see two_hand_grip).
+bool g_two_hands = false;
+int item_hand(const Settings& s);
+bool g_throw_refused = false;  // the plugin couldn't throw this one: leave it to Hytale's button
+CatchHand g_catch[2];
+int g_guard_hand = 1;          // whose weapon or shield last moved
+
 void poll_plugin(const Settings& s) {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
@@ -485,7 +493,10 @@ void poll_plugin(const Settings& s) {
                 g_aim_look_valid = length(g_aim_look) > 0.5f;
             }
             const HeldState state = parse_held(held);
-            if (state.kind != g_held_kind) logf("Plugin: holding a %s", state.kind.c_str());
+            if (state.kind != g_held_kind) {
+                logf("Plugin: holding a %s", state.kind.c_str());
+                g_throw_refused = false;
+            }
             if (state.mounted != g_mounted) logf(state.mounted ? "Plugin: riding" : "Plugin: not riding");
             if (state.gliding != g_gliding) logf(state.gliding ? "Plugin: gliding" : "Plugin: not gliding");
             g_held_kind = state.kind;
@@ -533,6 +544,34 @@ void poll_plugin(const Settings& s) {
             continue;
         }
         if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar)) continue;
+        if (line.rfind("THROWN ", 0) == 0) {
+            const std::string went = line.substr(std::min(line.find(' ', 7), line.size() - 1) + 1);
+            // Too soon after the last one: it's still in your hand.
+            if (went == "wait") {
+                haptic(s, item_hand(s), 0.08f, 50.0f, 0.4f);
+            } else if (went != "thrown") {
+                logf("Plugin: couldn't throw it from your hand (%s), so Hytale throws it", went.c_str());
+                g_throw_refused = true;
+            }
+            continue;
+        }
+        if (line.rfind("CATCH ", 0) == 0 && line.size() > 8) {
+            if (line.compare(8, 7, "caught ") != 0) {
+                if (line.compare(8, 4, "none") != 0) logf("Plugin: %s", line.c_str());
+                continue;
+            }
+            const int hand = line[6] == '0' ? 0 : 1;
+            logf("Plugin: %s", line.c_str());
+            g_catch[hand].caught = true;
+            haptic(s, hand, 0.09f, 120.0f, 1.0f);
+            continue;
+        }
+        if (line == "PARRY") {
+            logf("Plugin: parried");
+            haptic(s, g_guard_hand, 0.12f, 170.0f, 1.0f);
+            haptic(s, 1 - g_guard_hand, 0.06f, 120.0f, g_two_hands ? 1.0f : 0.4f);
+            continue;
+        }
         // "STRIKE <cut|stab>[ hit]": Hytale's attack went off, and hit something.
         if (line.rfind("STRIKE ", 0) == 0) {
             if (!g_strikes_told) logf("Plugin: says when Hytale strikes");
@@ -973,8 +1012,6 @@ bool hand_pose(int hand, Mat4& pose) {
     return true;
 }
 
-// Both hands on a weapon or tool (see two_hand_grip).
-bool g_two_hands = false;
 bool g_reload_near = false;     // your other hand is at a crossbow's reload spot
 bool g_reload_touched = false;  // and just got there: reload
 bool g_two_hand_near = false;  // your other hand is close enough to the handle to take hold
@@ -1249,6 +1286,103 @@ void grab_off_body(const Settings& s, const bool down[2], const bool free[2], bo
     haptic(s, out.hand, 0.05f, 110.0f, 0.7f);
 }
 
+// Something in standing space as the plugin takes it: from Hytale's camera,
+// in Hytale's world axes. False without a camera to go by.
+bool plugin_axes(const Settings& s, const Vec3& origin, const Vec3& way, HandRay& ray, float look_axes[3]) {
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    if (!plugin().connected() || !g_world_frame || !g_hmd_valid ||
+        !stereo::engine_camera(engine_view, look, engine_position))
+        return false;
+    const Mat4 turn = rotation_y(g_yaw_offset);
+    const Vec3 offset = transform_direction(turn, origin - g_neutral) * s.world_scale + stereo::view_offset();
+    const Vec3 direction = transform_direction(turn, way);
+    ray.origin[0] = offset.x, ray.origin[1] = offset.y, ray.origin[2] = offset.z;
+    ray.direction[0] = direction.x, ray.direction[1] = direction.y, ray.direction[2] = direction.z;
+    look_axes[0] = look.x, look_axes[1] = look.y, look_axes[2] = look.z;
+    return true;
+}
+
+// Throwing what's in your hand yourself (see ThrowArm). The plugin starts the
+// projectile there; Hytale's button isn't pressed at all.
+ThrowArm g_throw_arm;
+bool throws_by_hand(const Settings& s) {
+    return s.throw_by_hand && g_plugin_connected && g_held.throws && !g_throw_refused && !g_two_hands &&
+           g_view.hands[item_hand(s)].valid;
+}
+
+void send_throw(const Settings& s, const Vec3& way, float power, bool pointed) {
+    static int id = 0;
+    HandRay ray;
+    float look[3];
+    const int hand = item_hand(s);
+    if (!plugin_axes(s, hand_point(s, hand), way, ray, look) ||
+        !plugin().send_line(format_throw_message(++id, ray, power, pointed, look)))
+        return;
+    logf("Threw a %s: %s, %.0f%% of Hytale's speed", g_held_kind.c_str(), pointed ? "where your hand points" : "by arm",
+         power * 100);
+    haptic(s, hand, 0.03f + 0.03f * power, 110.0f, 0.4f + 0.6f * power);
+}
+
+// An empty hand's grip grabs what flies past. free: whether the grip has
+// nothing else to hold.
+void catch_thrown(const Settings& s, const bool down[2], const bool free[2], bool can, float dt) {
+    for (int hand = 0; hand < 2; ++hand) {
+        const bool empty = hand == item_hand(s) ? g_held_kind == "none" : !stereo::offhand_item() && !g_two_hands;
+        if (!g_catch[hand].step(down[hand], can && s.catch_thrown && free[hand] && empty && g_view.hands[hand].valid, dt))
+            continue;
+        HandRay ray;
+        float look[3];
+        if (plugin_axes(s, hand_point(s, hand), {0, 0, -1}, ray, look))
+            plugin().send_line(format_catch_message(hand, ray.origin, look));
+    }
+}
+
+// Tells the plugin where your weapon or shield is while it moves, so it can
+// meet a blow.
+void send_guard(const Settings& s, bool can, float dt) {
+    static GuardMotion motion[2];
+    static uint64_t sent[2] = {};
+    const int main = item_hand(s);
+    for (int hand = 0; hand < 2; ++hand) {
+        const bool shield = hand == main ? g_held_kind == "shield" : g_shield_ready;
+        const bool armed = hand == main ? shield || g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff"
+                                        : shield || (g_held_kind == "weapon" && stereo::offhand_item());
+        Vec3 origin, way;
+        const bool known = can && s.parry && g_plugin_connected && armed && !(g_two_hands && hand != main) &&
+                           g_view.hands[hand].valid && swing_ray(hand, true, origin, way);
+        const float reach = shield ? 0.35f : std::max(stereo::held_item_reach(), 0.3f);
+        const Vec3 middle = known ? origin + way * (0.5f * reach / std::max(s.world_scale, 0.1f)) : Vec3{};
+        if (!motion[hand].step(known, middle, dt) || GetTickCount64() - sent[hand] < 25) continue;
+        // Around a shield's handle, not only up from it.
+        if (shield) origin = origin - way * 0.15f;
+        HandRay ray;
+        float look[3];
+        if (!plugin_axes(s, origin, way, ray, look)) continue;
+        const Vec3 moves = transform_direction(rotation_y(g_yaw_offset), motion[hand].velocity) * s.world_scale;
+        const float axes[3] = {moves.x, moves.y, moves.z};
+        plugin().send_line(format_guard_message(hand, ray, reach, shield ? 0.35f : 0.05f, axes, look));
+        sent[hand] = GetTickCount64();
+        g_guard_hand = hand;
+    }
+}
+
+// Whether a hand is over a shoulder, to take an arrow. Behind your head it can
+// drop out of the cameras' sight, so where it was counts for a moment.
+bool over_shoulder(const Settings& s, int hand, float dt) {
+    static bool there[2] = {};
+    static float unseen[2] = {};
+    if (g_view.hands[hand].valid && g_hmd_valid) {
+        const int place = body_place(on_body(g_hmd, g_body_facing.yaw, position_of(g_view.hands[hand].pose)),
+                                     s.left_handed ? 0 : 1, s.hip_drop, there[hand] ? 0.04f : 0.0f);
+        there[hand] = is_shoulder(place);
+        unseen[hand] = 0;
+    } else if ((unseen[hand] += dt) > 0.4f) {
+        there[hand] = false;
+    }
+    return there[hand];
+}
+
 void handle_events() {
     ::vr::VREvent_t event{};
     while (::vr::VRSystem()->PollNextEvent(&event, sizeof(event))) {
@@ -1327,13 +1461,16 @@ void controls(const FrameContext& context, float dt) {
         const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
                                 g_bow.nocked || g_bow.drawn;
         grab_off_body(s, down, at_rest, playing && !using_item && !g_gliding && !g_climb.moving(), dt);
-        const bool may_hold[2] = {free[0] && !g_body.holding[0], free[1] && !g_body.holding[1]};
+        const bool may_catch[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
+        catch_thrown(s, down, may_catch, playing && !g_gliding, dt);
+        const bool may_hold[2] = {free[0] && !g_body.holding[0] && !g_catch[0].caught,
+                                  free[1] && !g_body.holding[1] && !g_catch[1].caught};
         move_by_hands(s, down, may_hold, playing, dt);
     }
     const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0] &&
-                             !g_body.holding[0];
+                             !g_body.holding[0] && !g_catch[0].caught;
     const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) &&
-                            !g_climb.grip[1] && !g_body.holding[1];
+                            !g_climb.grip[1] && !g_body.holding[1] && !g_catch[1].caught;
     const bool chord_grip = chord_world && right_grip;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
@@ -1516,7 +1653,7 @@ void controls(const FrameContext& context, float dt) {
         const bool weapon =
             (g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff") && g_plugin_connected;
         // While the trigger charges a held move, a flick lets it go (below) instead.
-        const bool charging = s.swing_releases_charge && charges(g_held_kind) &&
+        const bool charging = (s.swing_releases_charge || throws_by_hand(s)) && charges(g_held_kind) &&
                               (s.left_handed ? left_trigger.down : right_trigger.down);
         for (int hand = 0; hand < 2; ++hand) {
             if (hand != attack_hand && !stereo::offhand_item()) continue;
@@ -1578,10 +1715,33 @@ void controls(const FrameContext& context, float dt) {
     TriggerStrike::Out strike;
     if (quick) strike = g_trigger_strike.step(attack_trigger.down, attack_trigger.pressed, g_attack_down, dt);
     else g_trigger_strike = TriggerStrike{};
+    // What your arm throws: the plugin lets it go from your hand, and Hytale's
+    // button stays up. A tap throws where you point, or stabs with a spear.
+    const bool arm_throws = g_world_frame && !pointer_mode && !context.menu_open && context.game_relative &&
+                            throws_by_hand(s) && !g_food.at_mouth;
+    bool stab = false;
+    if (arm_throws) {
+        const ThrowArm::Out let = g_throw_arm.step(attack_trigger.down, g_hand_velocity[attack_hand],
+                                                   normalize(transform_direction(g_hmd, {0, 0, -1})),
+                                                   s.swing_releases_charge, s.throw_strength, dt);
+        stab = let.tapped && g_held_kind == "spear";
+        if (let.threw) {
+            send_throw(s, let.way, let.power, false);
+        } else if (let.tapped && !stab) {
+            Vec3 from, points;
+            if (action_ray(s, false, from, points)) send_throw(s, points, 1, true);
+        }
+        primary = g_swing.click_frames > 0;
+        g_throw = Throw{};
+    } else {
+        g_throw_arm.reset();
+    }
     // Charged moves: hold the trigger, then swing or throw to let go. A
     // thrown item keeps the button down a few frames more while the camera
     // turns the way your hand threw.
-    if (s.swing_releases_charge && charges(g_held_kind) && g_world_frame && !pointer_mode && !context.menu_open &&
+    if (arm_throws) {
+        g_charge_primary = g_charge_use = ChargeRelease{};
+    } else if (s.swing_releases_charge && charges(g_held_kind) && g_world_frame && !pointer_mode && !context.menu_open &&
         context.game_relative) {
         const bool flick = g_hand_speed[attack_hand] > s.swing_speed;
         const int settle = thrown(g_held_kind) ? 8 : 0;
@@ -1628,8 +1788,17 @@ void controls(const FrameContext& context, float dt) {
         // Hytale has had a moment to take the new steps in.
         if (!g_bow.nocked && !g_bow.drawn)
             g_bow.quick = g_quick_bow_since && GetTickCount64() - g_quick_bow_since > 500;
+        // An arrow from over your shoulder: it stays in your fingers until it's on the string.
+        const bool back = over_shoulder(s, string_hand, dt);
+        if (s.back_arrows && back && grab.pressed && !g_bow.nocked && !g_bow.drawn) {
+            const bool have = g_held.spare != 0 || g_held.endless;
+            g_bow.carrying = have;
+            buzz(string_hand, have ? 0.05f : 0.12f, have ? 140.0f : 50.0f, have ? 0.8f : 0.4f);
+            if (!have) logf("No arrows left to take from your back");
+        }
         const bool was_drawn = g_bow.drawn;
-        const BowDraw::Out shot = g_bow.step_draw(tracked, grab.down, grab.pressed, length(fingers - at) < kStringReach,
+        const BowDraw::Out shot = g_bow.step_draw(tracked, grab.down, grab.pressed, 
+                                                  length(fingers - at) < kStringReach * (g_bow.carrying ? 1.5f : 1.0f),
                                                   pull, !g_act.aiming || g_act.pressing, !g_act.aiming || g_act.ready, dt);
         if (shot.took) {
             g_bow_way = normalize(transform_direction(bow.pose, {0, 0, -1}));
@@ -1659,7 +1828,7 @@ void controls(const FrameContext& context, float dt) {
         g_bow = BowDraw{};
     }
     if (in_world && g_held_kind != "bow") {
-        if (attack_trigger.pressed && !quick) g_taps.primary = 4;
+        if (arm_throws ? stab : attack_trigger.pressed && !quick) g_taps.primary = 4;
         if ((s.left_handed ? right_trigger : left_trigger).pressed) g_taps.use = 4;
         primary = primary || g_taps.primary > 0;
         use = use || g_taps.use > 0;
@@ -1809,6 +1978,7 @@ void controls(const FrameContext& context, float dt) {
     g_strike_line = 0, g_strike_hit = false;
     g_attack_held = attacking ? (g_attack_down ? g_attack_held + dt : 0) : 0;
     g_attack_down = attacking;
+    send_guard(s, in_world && !g_climb.moving() && !g_gliding, dt);
     input::mouse_button(1, attacking);
     g_blocking = in_world && (blocking || (use && through));
     input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
@@ -2733,6 +2903,7 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
             const Vec3 grip = position_of(axes);
             const Vec3 at = hand_point(s, 1 - hand), fingers = drawn_string(grip, at);
             in.state.nocked = g_bow.nocked && string.valid;
+            in.state.fetched = g_bow.carrying && string.valid;
             if (in.state.nocked) {
                 // The arrow points from your fingers past the bow hand. A
                 // string barely pulled doesn't turn the bow much yet.
@@ -2764,6 +2935,11 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
                 pulling.palm = translation(fingers - at) * pulling.pose * translation(kPalm);
                 pulling.fist = Mat4{};
                 in.state.draw = std::min(std::clamp(length(grip - fingers) / kFullPower, 0.0f, 1.0f), g_bow.power());
+            }
+            if (in.state.fetched) {
+                in.state.nock = transform_point(inverse_rigid(mesh), at) * (1 / unit);
+                in.state.arrow_way = transform_direction(inverse_rigid(mesh),
+                                                         normalize(transform_direction(string.pose, {0, 0, -1})));
             }
             const float lit = g_bow.full() ? 1.0f : 0.0f;
             in.state.glow = in.state.nocked ? in.state.glow + (lit - in.state.glow) * std::fmin(1.0f, 15.0f * g_frame_dt) : 0.0f;

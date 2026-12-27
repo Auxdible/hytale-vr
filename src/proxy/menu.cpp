@@ -487,9 +487,22 @@ void tab_world(Settings& s) {
     hint("With a weapon. Keep the trigger down to charge its held move after that. Off, Hytale strikes as you let go.");
     changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
+    changed |= ImGui::Checkbox("Throw with your arm", &s.throw_by_hand);
+    if (s.throw_by_hand) {
+        hint("Hold the trigger, throw, and let go: a spear, a bomb or a kunai leaves your hand the way and as fast as "
+             "it moved. Needs the server plugin.");
+        changed |= slider("Throwing strength", &s.throw_strength, 0.5f, 2.0f, "%.1fx");
+    }
+    changed |= ImGui::Checkbox("Catch thrown things", &s.catch_thrown);
+    hint("Squeeze the grip of an empty hand as a spear, a bomb or a stone flies past it.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
+    changed |= ImGui::Checkbox("Parry by moving", &s.parry);
+    hint("Move your weapon or shield into a blow to stop it. It costs no stamina.");
     changed |= ImGui::Checkbox("Hold it in front of you while blocking", &s.guard_pose);
     hint("Your shield turns to face ahead and your weapon crosses in front of you, as Hytale's characters block.");
+    changed |= ImGui::Checkbox("Take arrows from over your shoulder", &s.back_arrows);
+    hint("With a bow out, pull the trigger behind your shoulder, keep it down and bring the arrow to the string. "
+         "Taking the string itself still works too.");
     changed |= ImGui::Checkbox("Bows are ready as fast as you pull", &s.quick_bow);
     hint("Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull. Needs the server plugin.");
     changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);

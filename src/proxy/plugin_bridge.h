@@ -37,6 +37,18 @@ std::string format_teleport_message(bool jump, int id, const HandRay& ray, const
 // world axes (see MoveMessage in the plugin). Answered "MOVE id touch state
 // swim"; an older plugin doesn't answer.
 std::string format_move_message(int id, int climb, int hold, int hands, const float numbers[15]);
+// Lets go of the held item: "THROW id ox oy oz dx dy dz power arm|point" and
+// look. power 1 is as hard as Hytale throws, and pointed a tap that throws as
+// Hytale would. Answered "THROWN id thrown", or why it wasn't.
+std::string format_throw_message(int id, const HandRay& ray, float power, bool pointed, const float look[3]);
+// A hand closing on something flying: "CATCH hand px py pz" and look. Answered
+// "CATCH hand caught hand|bag <item>", or why it wasn't.
+std::string format_catch_message(int hand, const float palm[3], const float look[3]);
+// A moving weapon or shield, reach along the ray and width around it:
+// "GUARD hand ox oy oz dx dy dz reach width mx my mz" and look. "PARRY" comes
+// back when a blow met it.
+std::string format_guard_message(int hand, const HandRay& ray, float reach, float width, const float motion[3],
+                                 const float look[3]);
 // role names this client to the plugin.
 std::string format_hello_message(const std::string& role = "hytale-vr");
 

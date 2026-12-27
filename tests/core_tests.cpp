@@ -18,6 +18,7 @@
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/bow_draw.h"
+#include "../src/core/throw_arm.h"
 #include "../src/core/crossbow_string.h"
 #include "../src/core/item_fixes.h"
 #include "../src/core/two_hands.h"
@@ -2235,7 +2236,87 @@ void test_body_grab() {
     check(!s.body_grab && s.grab_hip == 9 && s.grab_other_hip == -1 && near(s.hip_drop, 0.9f), "settings stay in range");
 }
 
+void test_throw_arm() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    const Vec3 ahead{0, 0, -1};
+    // Winds up backward, throws forward and lets go at a given moment.
+    const auto arm = [&](bool by_itself, int let_go_at, ThrowArm::Out& out) {
+        ThrowArm a;
+        for (int i = 0; i < 80; ++i) {
+            Vec3 v;
+            if (i >= 15 && i < 30) v = {0, 1, 3};                                         // back and up
+            else if (i >= 30 && i < 48) v = Vec3{0.3f, 0.5f, -4} * std::sin((i - 30) / 18.0f * 3.14159f);
+            out = a.step(i < let_go_at, v, ahead, by_itself, 1, dt);
+            if (out.threw || out.tapped) return i;
+        }
+        return -1;
+    };
+    ThrowArm::Out out;
+    int at = arm(true, 80, out);
+    check(at > 38 && at < 46, "a throw goes off just past its fastest, not on the wind-up");
+    check(out.threw && dot(out.way, ahead) > 0.98f && out.way.y > 0, "the way the hand went");
+    check(out.power > 0.75f && out.power < 0.95f, "as hard as it went");
+    at = arm(false, 80, out);
+    check(at < 0, "it can wait for the trigger");
+    at = arm(false, 42, out);
+    check(at == 42 && out.threw && out.power > 0.75f, "letting go a little late still throws as hard");
+    at = arm(true, 36, out);
+    check(at == 36 && out.threw && out.power > 0.5f, "letting go early throws right then");
+    at = arm(true, 12, out);
+    check(at == 12 && out.tapped && !out.threw, "a short pull with a still hand is a tap");
+    {
+        ThrowArm a;
+        bool kept = true;
+        for (int i = 0; i < 60; ++i) kept = kept && !a.step(true, {0, 0.2f, 0}, ahead, true, 1, dt).threw;
+        const ThrowArm::Out let = a.step(false, {}, ahead, true, 1, dt);
+        check(kept && !let.threw && !let.tapped, "letting go of a held item with a still hand keeps it");
+    }
+    {
+        ThrowArm a;
+        int threw = 0;
+        for (int i = 0; i < 60; ++i) threw += a.step(i < 40, {0, 0, i > 15 && i < 22 ? -4.0f : 0}, ahead, true, 1, dt).threw;
+        check(threw == 1, "one pull throws once");
+    }
+    {
+        CatchHand c;
+        int tries = 0;
+        for (int i = 0; i < 72; ++i) tries += c.step(true, true, dt);
+        check(tries >= 6 && tries <= 12, "a closing hand keeps trying for a moment");
+        c.step(false, true, dt);
+        check(c.step(true, true, dt), "and tries again with the next squeeze");
+        c.caught = true;
+        check(!c.step(true, true, dt) && c.caught, "nothing more once it has something");
+        CatchHand full;
+        check(!full.step(true, false, dt) && !full.step(true, true, dt), "a grip that held something else doesn't catch");
+    }
+    {
+        GuardMotion g;
+        check(!g.step(true, {0, 1, 0}, dt), "a weapon just raised isn't moving yet");
+        bool moving = false;
+        for (int i = 1; i < 10; ++i) moving = g.step(true, {0.03f * i, 1, 0}, dt);
+        check(moving && g.velocity.x > 1.5f, "a sweeping one is");
+        for (int i = 0; i < 20; ++i) moving = g.step(true, {0.27f, 1, 0}, dt);
+        check(!moving, "and held still it isn't again");
+    }
+    check(parse_held("spear+throws+hp5/10").throws && !parse_held("spear").throws, "what the plugin can throw");
+    {
+        BowDraw bow;
+        bow.quick = true;
+        bow.carrying = true;
+        BowDraw::Out o = bow.step_draw(true, true, false, false, 0.6f, true, true, dt);
+        check(!bow.nocked && !bow.drawn && bow.carrying, "an arrow from your back waits for the string");
+        o = bow.step_draw(true, true, false, true, 0.1f, true, true, dt);
+        check(o.took && bow.nocked && !bow.carrying, "and goes on as it gets there");
+        BowDraw dropped;
+        dropped.carrying = true;
+        dropped.step_draw(true, false, false, true, 0.1f, true, true, dt);
+        check(!dropped.carrying && !dropped.nocked, "letting go on the way puts it back");
+    }
+}
+
 int main() {
+    test_throw_arm();
     test_body_grab();
     test_guard();
     test_strings();

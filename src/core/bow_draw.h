@@ -55,6 +55,7 @@ struct BowDraw {
     float from = 0;          // how far the string hand was when it took the string
     float rest = 0;          // seconds before the next draw, so Hytale sees the button up
     bool quick = false;      // Hytale draws as fast as you do; only change it between shots
+    bool carrying = false;   // an arrow from over your shoulder is in the string hand, on its way to the string
 
     struct Out {
         bool took = false;     // the string, just now
@@ -79,7 +80,9 @@ struct BowDraw {
             return out;
         }
         if (tracked && grab_down) {
-            if (!nocked && grab_pressed && at_string) nocked = out.took = true, from = pull;
+            // An arrow you carry goes on the string as it gets there.
+            if (!nocked && (grab_pressed || carrying) && at_string)
+                nocked = out.took = true, carrying = false, from = pull;
             // Hytale starts as soon as you pull, for the best chance to keep
             // up. A quick bow waits for a real pull, or a tug would shoot hard.
             if (nocked && !drawn && rest <= 0 && (pull > from + (quick ? 0.1f : kTug) || pull > 0.3f)) drawn = true;
@@ -92,6 +95,7 @@ struct BowDraw {
             }
             return out;
         }
+        carrying = false;
         if (quick && nocked && rest <= 0 && last_pull > from + kTug) drawn = true;  // a short tug shoots too
         if (drawn) {
             out.let_go = true;
