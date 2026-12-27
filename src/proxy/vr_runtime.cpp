@@ -804,7 +804,8 @@ void move_by_hands(const Settings& s, const bool down[2], const bool free[2], bo
         Vec3 off;
         if (g_climb.holder >= 0 && g_view.hands[puller].valid) {
             off = g_held_at - palm_offset(s, puller) - engine_position - body_offset();
-            g_hang.off = std::fmax(g_hang.off, length(off));
+            // Going over a ledge, the plugin takes you away from the hold.
+            if (!g_climb.over) g_hang.off = std::fmax(g_hang.off, length(off));
         }
         put(9, climb_speed(transform_direction(turn, g_hand_velocity[puller]) * s.world_scale, off), 39);
     }

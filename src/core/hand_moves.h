@@ -104,7 +104,7 @@ private:
 // your arm at once and your character catches up. How far the view may be from
 // Hytale's camera for that, in blocks: enough for a quick pull, or for your
 // character being stopped by a wall, without seeing far beyond where you are.
-constexpr float kHoldReach = 0.5f;
+constexpr float kHoldReach = 0.8f;
 
 // How fast your character should go while you hold on: opposite to the hand,
 // plus toward where the view is, off away from Hytale's camera. More than this
@@ -144,10 +144,10 @@ inline float stroke_share(Vec3 velocity, Vec3 look) {
 // What a hand's movement over dt pushes a swimmer by, blocks per second:
 // opposite to the hand, more for a quick stroke than a slow one. Water slows you
 // again within a second (see SWIM in the plugin's MoveHandler), so a pull with
-// both arms takes you about two blocks.
+// both arms takes you about three blocks.
 inline Vec3 stroke_push(Vec3 velocity, Vec3 look, float dt) {
     const float speed = length(velocity);
-    const float strength = 5.0f * std::clamp(speed / 1.5f, 0.5f, 1.4f);
+    const float strength = 8.0f * std::clamp(speed / 1.5f, 0.5f, 1.4f);
     Vec3 push = velocity * (-strength * stroke_share(velocity, look) * dt);
     // Lifting your arms for the next stroke doesn't sink you; to dive, look down.
     if (push.y < 0 && look.y > -0.3f) push.y = 0;
