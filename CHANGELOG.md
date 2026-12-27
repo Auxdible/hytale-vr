@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Both eyes get their own shadows and corner shading again. At some shading
+  settings the right eye was given the left eye's, so shadows looked like dark
+  or gray blobs floating close to your face.
 - The world should no longer vanish where you look while you attack something
   else: Hytale now draws what's where your head points, and its camera turns to
   your target for less time. "Keep the world drawn while you attack" (World tab,
