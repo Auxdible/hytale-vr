@@ -3,8 +3,11 @@
 // throw, and what the plugin says about the held item and your character.
 #pragma once
 
+#include <cmath>
 #include <cstdlib>
 #include <string>
+
+#include "vrmath.h"
 
 namespace hvr {
 
