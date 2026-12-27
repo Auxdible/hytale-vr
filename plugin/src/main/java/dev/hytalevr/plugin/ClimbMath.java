@@ -24,6 +24,8 @@ public final class ClimbMath {
     static final double LOST = 1.25;
     /** Fastest that strokes make you swim. Hytale's own swimming is about 3.3. */
     static final double MAX_SWIM = 7;
+    /** Upward for a swimmer, against Hytale's sinking (1.35 a second), and for how long a stroke does that. */
+    static final double FLOAT = 1.2, FLOAT_SECONDS = 1.5;
     /** How much of a stroke's speed is left after each of Hytale's 60 steps a second. */
     static final double GLIDE = 0.965;
     /** Upward while you hang: what gravity takes off on average between two messages. */
@@ -93,6 +95,15 @@ public final class ClimbMath {
             }
         }
         return free;
+    }
+
+    /**
+     * What to add to the upward speed that keeps a swimmer from sinking, given
+     * what's left of it. None when their strokes take them down.
+     */
+    static double afloat(double lift, double sinceStroke, double strokesUp) {
+        if (sinceStroke > FLOAT_SECONDS || strokesUp < -0.3) return 0;
+        return Math.max(0, FLOAT - lift);
     }
 
     /** What's left of a stroke's speed after this many seconds. */

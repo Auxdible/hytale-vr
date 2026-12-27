@@ -25,8 +25,8 @@
   moves with your arm at once and your character follows. You can also climb
   sideways along a wall and around its corners, and going sideways at the top no
   longer pulls you up over it.
-- Swimming with your arms works: a stroke with both arms takes you about two
-  blocks. Hytale slowed each stroke down before it could show.
+- Swimming with your arms works: a stroke with both arms takes you about three
+  blocks, and you don't sink while you keep swimming. Hytale slowed each stroke down before it could show.
 - Pick your off hand's item from its own radial menu: hold Y and choose "Off
   hand", or touch its slot on the hand's hotbar. Push the right stick toward an
   item and let the stick go, or choose "Nothing" to put it away. The right grip

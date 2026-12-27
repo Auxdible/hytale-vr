@@ -1153,7 +1153,7 @@ void test_hand_moves() {
     const Vec3 ahead{0, 0, -1};
     Vec3 swum;
     for (int i = 0; i < 45; ++i) swum = swum + stroke_push({0, 0, 1.5f}, ahead, 1 / 90.0f);
-    check(swum.z < -2 && swum.z > -4 && near(swum.y, 0), "pulling back swims ahead");
+    check(swum.z < -4 && swum.z > -7 && near(swum.y, 0), "pulling back swims ahead");
     check(near(length(stroke_push({0, 0, -1.5f}, ahead, 0.01f)), 0), "reaching ahead doesn't swim back");
     check(near(length(stroke_push({0, 0, 0.3f}, ahead, 0.01f)), 0), "nor do still hands");
     check(stroke_push({0, -1.5f, 0}, ahead, 0.01f).y > 0, "pushing down goes up");

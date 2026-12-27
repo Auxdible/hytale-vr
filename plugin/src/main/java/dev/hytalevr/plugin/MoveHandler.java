@@ -45,6 +45,8 @@ final class MoveHandler {
     private static double[] over;        // where the feet go over a ledge
     private static long overSince, heard;
     private static double[] glide = new double[3];  // what's left of the strokes' speed
+    private static double lift;          // and of what keeps you from sinking
+    private static long strokeAt;
 
     private static final VelocityConfig HOLD = config(0.97f);
     private static final VelocityConfig FLING = config(0.98f);
@@ -66,8 +68,11 @@ final class MoveHandler {
             holding = lost = 0;
             over = null;
             glide = new double[3];
+            lift = 0;
+            strokeAt = now - 10_000_000_000L;
         }
         glide = ClimbMath.glide(glide, (now - heard) * 1e-9);
+        lift = ClimbMath.glide(new double[] {0, lift, 0}, (now - heard) * 1e-9)[1];
         who = player;
         heard = now;
 
@@ -155,6 +160,13 @@ final class MoveHandler {
             if (push != null) {
                 glide = add(glide, push);
                 velocity.addInstruction(new Vector3d(push[0], push[1], push[2]), SWIM, ChangeVelocityType.Add);
+                strokeAt = now;
+            }
+            // Swimming keeps you up, not only strokes that push down.
+            final double up = states.swimming ? ClimbMath.afloat(lift, (now - strokeAt) * 1e-9, glide[1]) : 0;
+            if (up > 0) {
+                lift += up;
+                velocity.addInstruction(new Vector3d(0, up, 0), SWIM, ChangeVelocityType.Add);
             }
         }
         return touch + " none" + swim;
@@ -171,6 +183,7 @@ final class MoveHandler {
     /** Takes the place of the player's speed and of every push before it, strokes too. */
     private static void set(Velocity velocity, double[] speed, VelocityConfig config) {
         glide = new double[3];
+        lift = 0;
         // A Set with a config leaves the player's own speed alone, and gravity adds to that one.
         velocity.addInstruction(new Vector3d(), null, ChangeVelocityType.Set);
         velocity.addInstruction(new Vector3d(speed[0], speed[1], speed[2]), config, ChangeVelocityType.Set);
