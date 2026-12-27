@@ -1064,7 +1064,9 @@ struct HotbarTouch {
     SlotTouch finger;
     int key = 0;          // the number key being pressed for it
     int press_frames = 0;
+    bool hidden = false;  // the hotbar wasn't there last frame
 } g_touch;
+float g_show_hotbar = 0;  // seconds left to show the hotbar with the VR menu open
 
 Vec3 g_anchor_head{0, 1.6f, 0};
 Vec3 g_anchor_forward{0, 0, -1};
@@ -2101,11 +2103,14 @@ void submit_world(int eye, GLuint fbo, int width, int height) {
 void place_hotbar(const Settings& s) {
     const HandView& hand = g_view.hands[s.left_handed ? 1 : 0];
     // With the inventory, a chest or another of Hytale's screens open, that
-    // part of the HUD is a piece of the screen. Our own menu keeps it, to set it up by.
-    const bool screen_open = !g_context.game_relative && !g_context.menu_open;
-    g_view.hotbar = s.hotbar_on_hand && hand.valid && !screen_open;
+    // part of the HUD is a piece of the screen. In front of our own menu it's
+    // only in the way, except while you change how it looks.
+    g_show_hotbar = g_context.menu_open ? std::fmax(g_show_hotbar - g_frame_dt, 0.0f) : 0.0f;
+    const bool playing = g_context.game_relative && !g_context.menu_open;
+    g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
     if (!g_view.hotbar) {
         g_touch.finger = {};
+        g_touch.hidden = true;
         return;
     }
     const float u0 = s.hotbar_left, u1 = s.hotbar_right;
@@ -2118,7 +2123,7 @@ void place_hotbar(const Settings& s) {
                                     ? g_context.render_aspect
                                     : 16.0f / 9.0f;
     const float aspect = (u1 - u0) * window_aspect / (v1 - v0);
-    const Vec3 at = position_of(hand.pose) + Vec3{0, 0.075f, 0};
+    const Vec3 at = position_of(hand.pose) + Vec3{0, s.hotbar_height, 0};
     // Face the eye: the quad's +Z points from the panel to your head.
     const Vec3 back = normalize(g_view.eye - at);
     Vec3 up{0, 1, 0};
@@ -2136,17 +2141,18 @@ void place_hotbar(const Settings& s) {
     const int finger_hand = s.left_handed ? 0 : 1;
     const HandView& finger = g_view.hands[finger_hand];
     int slot = -1;
-    if (finger.valid && g_context.game_relative && !g_context.menu_open) {
+    if (finger.valid && playing) {
         const Vec3 local = transform_point(inverse(g_view.hotbar_model), position_of(finger.pose));
-        if (std::fabs(local.z) < 0.04f && std::fabs(local.x) <= 0.5f && std::fabs(local.y) <= 0.8f)
-            slot = hotbar_slot(local.x + 0.5f);
+        if (on_hotbar(local.x, local.y, local.z)) slot = hotbar_slot(local.x + 0.5f);
         // The off hand's only shows what's in it. Hands brush past it all the
         // time, and its menu takes over the stick; the radial menu opens that.
         if (slot == kOffhandSlot) slot = -1;
     }
     // With both hands on a weapon or a bow's string, the hotbar only gets in the way.
     const bool hands_full = g_two_hands || g_bow.nocked || g_bow.drawn || g_offhand_radial.open || g_radial.open;
-    slot = g_touch.finger.step(slot, hands_full, g_frame_dt);
+    // Nor does a finger that was already there when it came back pick anything.
+    slot = g_touch.finger.step(slot, hands_full || g_touch.hidden, g_frame_dt);
+    g_touch.hidden = !playing;
     if (slot >= 0) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
         g_touch.key = 30 + slot;  // SDL scancodes for 1-9
@@ -3174,6 +3180,7 @@ HeldGrips held_grips() {
     return out;
 }
 void show_grip_areas() { g_show_areas = 3; }
+void show_hotbar() { g_show_hotbar = 2; }
 
 void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     LARGE_INTEGER began, waiting;

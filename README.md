@@ -103,7 +103,7 @@ puts it back.
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
-| Touch the hotbar | Pick that slot. The off hand's slot at the left only shows what's in it; hold Y to change that. Does nothing while both hands hold a weapon or a bow's string |
+| Touch the hotbar | Pick that slot. The off hand's slot at the left only shows what's in it; hold Y to change that. Does nothing while both hands hold a weapon or a bow's string, and it's hidden while the VR menu is open |
 | Off hand items: push the right stick toward one, let the stick go | Take it out, or "Nothing" to put it away. Y or B closes |
 | Right stick click | Recenter |
 
