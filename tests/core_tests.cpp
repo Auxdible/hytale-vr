@@ -1705,7 +1705,7 @@ void shoot(float pull, float seconds, float dt, float& late, float& counted, boo
 
 void test_bow() {
     using namespace hvr;
-    check(bow_strength(0.05f) == 1 && bow_strength(0.45f) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.3f) == 3,
+    check(bow_strength(0.05f) == 1 && bow_strength(kFullPower) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.25f) == 3,
           "a longer pull asks for a stronger shot");
     for (const float dt : {1 / 90.0f, 1 / 25.0f}) {
         float late, counted;
@@ -1723,6 +1723,12 @@ void test_bow() {
         shoot(0.16f, 0.35f, dt, late, counted, true);
         check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
+    const Vec3 short_pull = drawn_string({0, 1, 0}, {0, 1, 0.3f}), long_pull = drawn_string({0, 1, 0}, {0, 1, 0.9f});
+    check(near(short_pull.z, 0.3f) && near(long_pull.z, kFullPower) && near(long_pull.y, 1),
+          "the string follows your fingers, but stops at a full pull");
+    float far_late, far_counted;
+    shoot(0.9f, 0.5f, 1 / 90.0f, far_late, far_counted, true);
+    check(far_late == 0 && far_counted > kQuickDraw, "and a hand that went further still shoots at full strength");
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
     bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);

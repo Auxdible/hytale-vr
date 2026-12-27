@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- A bow's string and arrow follow your hand, even past a full draw.
+- A bow's string and arrow stop at a full pull, 38 cm back, and your hand stays
+  on the string when your real one goes further. That's also all the pull a full
+  strength shot needs.
+- The Combat Shortbow and a few other test bows of Hytale's need a real arrow
+  even in Creative, and don't shoot without one. The count beside them now says
+  how many you carry, red at 0, instead of endless.
 - Guns shoot from the middle of their barrel. The muzzle flash was a little above
   it, the aim was thrown off by sights and rails, and with the server plugin
   bullets now leave the barrel too, not your eye.

@@ -1558,7 +1558,7 @@ void controls(const FrameContext& context, float dt) {
         }
         // The string creaks harder the further it's pulled.
         if (g_bow.nocked && g_bow.drawn && (g_bow.buzz -= dt) <= 0) {
-            const float tension = std::clamp(pull / kFullDraw, 0.0f, 1.0f);
+            const float tension = std::clamp(pull / kFullPower, 0.0f, 1.0f);
             buzz(string_hand, 0.01f, 90.0f + 80.0f * tension, 0.08f + 0.35f * tension);
             g_bow.buzz = 0.06f;
         }
@@ -2632,7 +2632,7 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (item.bow && hand == main) {
             const HandView& string = g_view.hands[1 - hand];
             const Vec3 grip = position_of(axes);
-            const Vec3 fingers = hand_point(s, 1 - hand);
+            const Vec3 at = hand_point(s, 1 - hand), fingers = drawn_string(grip, at);
             in.state.nocked = g_bow.nocked && string.valid;
             if (in.state.nocked) {
                 // The arrow points from your fingers past the bow hand. A
@@ -2659,6 +2659,11 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
                 // The limbs bend as far as Hytale has drawn, so you see a shot
                 // gain its strength even when you pull faster than that. They
                 // are all the way back, and the string lights up, at full strength.
+                // Pulled further, your hand stays on the string where it stopped.
+                HandView& pulling = g_view.hands[1 - hand];
+                pulling.placed = true;
+                pulling.palm = translation(fingers - at) * pulling.pose * translation(kPalm);
+                pulling.fist = Mat4{};
                 in.state.draw = std::min(std::clamp(length(grip - fingers) / kFullPower, 0.0f, 1.0f), g_bow.power());
             }
             const float lit = g_bow.full() ? 1.0f : 0.0f;
