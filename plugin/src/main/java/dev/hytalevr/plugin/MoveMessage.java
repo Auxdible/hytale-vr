@@ -5,8 +5,9 @@ package dev.hytalevr.plugin;
  * three numbers. climb is what may be climbed (0 nothing, 1 ladders and vines,
  * 2 any block), hold the hand holding on (0 none, 1 left, 2 right) and hands
  * which ones are tracked (1 left + 2 right). Then Hytale's look direction, where
- * the left and right palms are from the player's eye, how fast the holding hand
- * moves, and what swim strokes push since the last message (blocks a second),
+ * the left and right palms are from the player's eye, how fast the player
+ * should go for the hand to stay on its hold (or, just let go, how it throws
+ * them), and what swim strokes push since the last message (blocks a second),
  * all in the client's axes.
  */
 public record MoveMessage(int id, int climb, int hold, int hands, double[] look, double[] left, double[] right,

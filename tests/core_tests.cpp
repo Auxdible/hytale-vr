@@ -1143,6 +1143,10 @@ void test_hand_moves() {
     check(stroke_push({0, -1.5f, 0}, ahead, 0.01f).y > 0, "pushing down goes up");
     check(near(stroke_push({0, 1.5f, 0}, ahead, 0.01f).y, 0), "lifting your arms doesn't sink you");
     check(stroke_push({0, 1.5f, 0}, normalize({0, -1, -0.5f}), 0.01f).y < 0, "looking down it dives");
+    check(near(climb_speed({0, -1, 0}, {}).y, 1), "pulling down takes you up as fast");
+    check(climb_speed({}, {0.1f, 0, 0}).x > 0, "and toward where the view is");
+    check(near(reach_after_hold(0.5f, 0.12f, 0.1f), 0.35f) && near(reach_after_hold(0.13f, 0.12f, 0.1f), 0.12f),
+          "after a hold the view eases back");
     check(near((stroke_push({1, 0, 1}, ahead, 0.01f) + stroke_push({-1, 0, 1}, ahead, 0.01f)).x, 0),
           "a breaststroke goes straight");
     check(swings_in_water({0, -1, -2}, ahead) && !swings_in_water({0, 0, 2}, ahead) && !swings_in_water({}, ahead),

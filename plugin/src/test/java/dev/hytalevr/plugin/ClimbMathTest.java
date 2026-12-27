@@ -26,44 +26,110 @@ class ClimbMathTest {
         return boxes;
     }
 
-    /** Hangs from a hold and pulls the hand down, with gravity and late, stepwise speeds. */
-    private static double[] pull(double seconds, double handSpeed, int lateSteps) {
-        final double dt = 1.0 / 90;
-        double feet = 0, speed = 0, hand = 2.0, worst = 0;
-        final double anchor = 2.0;
-        final ArrayDeque<double[]> seen = new ArrayDeque<>();
-        for (int i = 0; i * dt < seconds; i++) {
-            hand -= handSpeed * dt;
-            seen.add(new double[] {feet + hand});
-            if (seen.size() > lateSteps) {
-                final double old = seen.remove()[0];
-                if (i % 3 == 0) {
-                    speed = ClimbMath.hold(new double[] {0, anchor, 0}, new double[] {0, old, 0},
-                            new double[] {0, -handSpeed, 0})[1];
+    /**
+     * Holds on and moves the hand, as Hytale's client and the mod do it: 60 steps
+     * a second, a new speed every other one that arrives late, gravity on the
+     * player's own speed until the next, and the wall stopping what goes into it.
+     * Returns where the feet end, and how far they were from where the hand wants
+     * them at most in the second half.
+     */
+    private static double[] pull(double[] feet, double[] handSpeed, double seconds, int late, List<double[]> solid) {
+        final double dt = 1.0 / 60;
+        final double[] start = feet.clone(), wanted = feet.clone();
+        double[] speed = new double[3];
+        double fall = 0, worst = 0;
+        final ArrayDeque<double[]> sent = new ArrayDeque<>();
+        for (int step = 0; step * dt < seconds; step++) {
+            final double[] ask = new double[3];
+            for (int i = 0; i < 3; i++) {
+                wanted[i] -= handSpeed[i] * dt;
+                ask[i] = 5 * (wanted[i] - feet[i]) - handSpeed[i];  // climb_speed in hand_moves.h
+            }
+            ask[1] += ClimbMath.LIFT;
+            sent.add(ask);
+            if (sent.size() > late) {
+                final double[] arrived = sent.remove();
+                if (step % 2 == 0) {
+                    speed = ClimbMath.along(feet, ClimbMath.limit(arrived, ClimbMath.MAX_SPEED), solid);
+                    fall = 0;
                 }
             }
-            speed -= 32 * dt;
-            feet += speed * dt;
-            if (i * dt > 0.4) worst = Math.max(worst, Math.abs(feet + hand - anchor));
+            fall -= 32 * dt;
+            for (int i = 0; i < 3; i++) {
+                final double from = feet[i];
+                feet[i] += (speed[i] + (i == 1 ? fall : 0)) * dt;
+                if (inside(feet, solid)) feet[i] = from;
+                speed[i] *= 0.97;
+            }
+            if (step * dt > seconds / 2) worst = Math.max(worst, Math.hypot(feet[0] - wanted[0], feet[1] - wanted[1]));
         }
-        return new double[] {feet, worst};
+        return new double[] {feet[0] - start[0], feet[1] - start[1], feet[2] - start[2], worst};
+    }
+
+    private static boolean inside(double[] feet, List<double[]> solid) {
+        for (double[] b : solid) {
+            if (feet[0] + 0.3 > b[0] && feet[0] - 0.3 < b[3] && feet[1] + 1.8 > b[1] && feet[1] < b[4]
+                    && feet[2] + 0.3 > b[2] && feet[2] - 0.3 < b[5]) return true;
+        }
+        return false;
     }
 
     @Test
-    void pullingDownLiftsYouAsFar() {
-        final double[] slow = pull(1.0, 0.6, 7);  // answers about 80 ms late
-        assertEquals(0.6, slow[0], 0.2);
-        assertTrue(slow[1] < 0.2, "the hand stays on its hold, off by " + slow[1]);
-        final double[] still = pull(2.0, 0, 7);
-        assertTrue(still[1] < 0.15, "hanging still sags " + still[1]);
+    void youGoWithYourHand() {
+        final int late = 6;  // a tenth of a second
+        final double[] up = pull(new double[] {0.5, 0, 0.31}, new double[] {0, -0.8, 0}, 1, late, List.of());
+        assertEquals(0.8, up[1], 0.15);
+        assertTrue(up[3] < 0.2, "off by " + up[3]);
+        final double[] still = pull(new double[] {0.5, 0, 0.31}, new double[3], 2, late, List.of());
+        assertTrue(still[3] < 0.15, "hanging still sags " + still[3]);
+    }
+
+    @Test
+    void goesSidewaysAlongAWall() {
+        // Pulling yourself at the wall a bit at the same time, as you would.
+        final double[] side = pull(new double[] {0, 1, 0.31}, new double[] {-0.8, 0, 0.4}, 1, 6, wall(4));
+        assertEquals(0.8, side[0], 0.15);
+        assertEquals(0, side[2], 0.02);
+    }
+
+    @Test
+    void goesAroundACorner() {
+        // Along the wall past its end, then in around it.
+        final List<double[]> corner = List.of(block(0, 0, -1), block(0, 1, -1), block(0, 2, -1));
+        final double[] feet = {0.8, 0.5, 0.31};
+        pull(feet, new double[] {-0.8, 0, 0.2}, 1, 6, corner);
+        assertTrue(feet[0] > 1.3, "past the corner, at " + feet[0]);
+        pull(feet, new double[] {0.2, 0, 0.8}, 1, 6, corner);
+        assertTrue(feet[2] < -0.2 && feet[0] >= 1.3, "around it, at " + feet[0] + " " + feet[2]);
+    }
+
+    @Test
+    void onlyTheWallsWayStops() {
+        final double[] feet = {0.5, 1, 0.3};
+        assertArrayEquals(new double[] {2, 3, 0}, ClimbMath.along(feet, new double[] {2, 3, -4}, wall(4)), 1e-9);
+        assertArrayEquals(new double[] {2, 3, 4}, ClimbMath.along(feet, new double[] {2, 3, 4}, wall(4)), 1e-9);
+        assertArrayEquals(new double[] {0, 0, -4}, ClimbMath.along(new double[] {0.5, 1, 1.5}, new double[] {0, 0, -4},
+                wall(4)), 1e-9, "far enough off it's still free");
     }
 
     @Test
     void speedsAreLimited() {
         final double[] none = {0, 0, 0};
-        assertEquals(9, ClimbMath.hold(none, none, new double[] {0, -30, 0})[1], 1e-9);
+        assertEquals(10, ClimbMath.hold(none, none, new double[] {0, 30, 0})[1], 1e-9);
         assertNull(ClimbMath.hold(none, new double[] {0, 1.5, 0}, none));
-        assertArrayEquals(new double[] {0, 8, 0}, ClimbMath.fling(new double[] {0, -20, 0}), 1e-9);
+        assertArrayEquals(new double[] {0, 8, 0}, ClimbMath.fling(new double[] {0, 20, 0}), 1e-9);
+    }
+
+    @Test
+    void aStrokeTakesYouABitAndEnds() {
+        double[] speed = {0, 0, -5};
+        double went = 0;
+        for (int step = 0; step < 120; step++) {
+            went -= speed[2] / 60;
+            speed = ClimbMath.glide(speed, 1.0 / 60);
+        }
+        assertTrue(went > 2 && went < 2.7, "went " + went);
+        assertTrue(-speed[2] < 0.2);
     }
 
     @Test
@@ -109,8 +175,8 @@ class ClimbMathTest {
     void strokesAddUpToAMost() {
         final double[] still = {0, 0, 0};
         assertArrayEquals(new double[] {0, 0, -2}, ClimbMath.stroke(still, new double[] {0, 0, -2}), 1e-9);
-        assertArrayEquals(new double[] {0, 0, -1}, ClimbMath.stroke(new double[] {0, 0, -4}, new double[] {0, 0, -2}), 1e-9);
-        assertNull(ClimbMath.stroke(new double[] {0, 0, -6}, new double[] {0, 0, -2}));
+        assertArrayEquals(new double[] {0, 0, -1}, ClimbMath.stroke(new double[] {0, 0, -6}, new double[] {0, 0, -2}), 1e-9);
+        assertNull(ClimbMath.stroke(new double[] {0, 0, -8}, new double[] {0, 0, -2}));
         // One the other way always stops you.
         assertArrayEquals(new double[] {0, 0, 2}, ClimbMath.stroke(new double[] {0, 0, -6}, new double[] {0, 0, 2}), 1e-9);
         assertNull(ClimbMath.stroke(still, still));
