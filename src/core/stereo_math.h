@@ -136,18 +136,19 @@ inline CornerFit eye_corners(const Vec3 mono[4], const Mat4& mono_p, const Mat4&
 }
 
 // Drives Hytale's camera toward the headset's direction with mouse motion,
-// learning how far one mouse count turns the camera.
+// learning how far one mouse count turns the camera and how many frames later.
+// Knowing both, it counts the motion still on its way: the camera can go all
+// the way at once and never swings past what it's meant to look at.
 struct MouseFollower {
+    static constexpr int kLags = 5;  // frames from sending motion to seeing it, 1 to this many
+
     float gain_yaw = -0.0025f;    // radians per count, sign included (mouse right turns right)
     float gain_pitch = -0.0025f;  // radians per count (mouse down looks down)
-    float last_yaw = 0, last_pitch = 0, last_error_yaw = 0;
     bool have_last = false;
-    float pull = 0.3f;  // part of the gap closed per frame
-    // Learning: what the camera did over a stretch of frames against what was
-    // sent, so the camera answering a frame or two late, or bobbing while you
-    // walk, can't teach it the wrong gain (or sign).
-    float moved_yaw = 0, moved_pitch = 0;
-    int counts_x = 0, counts_y = 0, window = 0;
+    float pull = 0.3f;   // part of the gap closed per frame, once the camera's answer is known
+    bool known = false;  // how the camera answers is clear
+    int lag = 1;
+    bool arrived = false;  // the motion sent before this step was enough to be on target
 
     static float wrap(float a) {
         const float pi = 3.14159265f;
@@ -156,53 +157,118 @@ struct MouseFollower {
         return a;
     }
 
-    static void learn(float& gain, float moved, int counts) {
-        if (std::abs(counts) < 60) return;
-        const float observed = moved / static_cast<float>(counts);
-        if (!std::isfinite(observed) || std::fabs(observed) < 2e-5f || std::fabs(observed) > 0.05f) return;
-        // Opposite sign: the camera clearly went the other way; take it.
-        if ((observed > 0) != (gain > 0)) gain = observed;
-        else gain += (observed - gain) * 0.4f;
-    }
+    // Something else turned the camera (a teleport, a menu): start over from
+    // where it is, but keep what was learned.
+    void lose_track() { have_last = false; }
 
     // Engine and target angles in radians. Returns counts to send now.
     void step(float engine_yaw, float engine_pitch, float target_yaw, float target_pitch, int& out_x, int& out_y) {
-        if (have_last) {
-            moved_yaw += wrap(engine_yaw - last_yaw);
-            moved_pitch += engine_pitch - last_pitch;
-            if (++window >= 10) {
-                learn(gain_yaw, moved_yaw, counts_x);
-                learn(gain_pitch, moved_pitch, counts_y);
-                moved_yaw = moved_pitch = 0;
-                counts_x = counts_y = window = 0;
-            }
+        if (!have_last) {
+            for (int i = 0; i <= kLags; ++i) x_[i] = y_[i] = 0, yaw_at_[i] = engine_yaw, pitch_at_[i] = engine_pitch;
+            sent_yaw_ = engine_yaw;
+            sent_pitch_ = engine_pitch;
+            last_error_yaw_ = 0;
+            tracked_ = 0;
+        } else {
+            ++tracked_;
+            learn(wrap(engine_yaw - last_yaw_), engine_pitch - last_pitch_);
+            // Where the camera is against where it should be by now. Its own
+            // small moves (bobbing, a late frame) only count in part.
+            const float off_yaw = wrap(engine_yaw - yaw_at_[lag - 1]) * 0.35f;
+            const float off_pitch = (engine_pitch - pitch_at_[lag - 1]) * 0.35f;
+            sent_yaw_ = wrap(sent_yaw_ + off_yaw);
+            sent_pitch_ += off_pitch;
+            for (int i = 0; i <= kLags; ++i) yaw_at_[i] = wrap(yaw_at_[i] + off_yaw), pitch_at_[i] += off_pitch;
         }
-        last_yaw = engine_yaw;
-        last_pitch = engine_pitch;
+        last_yaw_ = engine_yaw;
+        last_pitch_ = engine_pitch;
         have_last = true;
-        float yaw_error = wrap(target_yaw - engine_yaw);
-        float pitch_error = target_pitch - engine_pitch;
+
+        // Right after losing track, motion may be on its way that isn't counted.
+        const bool sure = known && tracked_ >= lag;
+        float yaw_error = wrap(target_yaw - (sure ? sent_yaw_ : engine_yaw));
+        float pitch_error = target_pitch - (sure ? sent_pitch_ : engine_pitch);
         // Near half a turn away, keep turning the way we were going instead
         // of flipping back and forth across the far side.
         const float pi = 3.14159265f;
-        if (std::fabs(yaw_error) > 2.6f && last_error_yaw * yaw_error < 0)
+        if (std::fabs(yaw_error) > 2.6f && last_error_yaw_ * yaw_error < 0)
             yaw_error += yaw_error > 0 ? -2 * pi : 2 * pi;
-        last_error_yaw = yaw_error;
+        last_error_yaw_ = yaw_error;
+        arrived = sure && std::fabs(yaw_error) < 0.012f && std::fabs(pitch_error) < 0.012f;
         // Tiny errors are left alone, so the character doesn't jitter.
         const float deadband = 0.004f;  // about a quarter of a degree
         if (std::fabs(yaw_error) < deadband) yaw_error = 0;
         if (std::fabs(pitch_error) < deadband) pitch_error = 0;
-        // Close part of the gap per frame. The camera answers a frame or more
-        // late, and closing too much at once overshoots and sways.
-        float x = pull * yaw_error / gain_yaw;
-        float y = pull * pitch_error / gain_pitch;
-        x = std::fmax(-400.0f, std::fmin(400.0f, x));
-        y = std::fmax(-400.0f, std::fmin(400.0f, y));
-        out_x = static_cast<int>(std::lround(x));
-        out_y = static_cast<int>(std::lround(y));
-        counts_x += out_x;
-        counts_y += out_y;
+        // Until the camera's answer is known, only part of the gap: too much
+        // at once would overshoot and sway.
+        const float part = sure ? pull : 0.3f;
+        out_x = counts(part * yaw_error, gain_yaw);
+        out_y = counts(part * pitch_error, gain_pitch);
+
+        sent_yaw_ = wrap(sent_yaw_ + static_cast<float>(out_x) * gain_yaw);
+        // Hytale's camera stops straight up and down.
+        sent_pitch_ = std::fmax(-1.5708f, std::fmin(1.5708f, sent_pitch_ + static_cast<float>(out_y) * gain_pitch));
+        for (int i = kLags; i > 0; --i) {
+            x_[i] = x_[i - 1], y_[i] = y_[i - 1];
+            yaw_at_[i] = yaw_at_[i - 1], pitch_at_[i] = pitch_at_[i - 1];
+        }
+        x_[0] = static_cast<float>(out_x), y_[0] = static_cast<float>(out_y);
+        yaw_at_[0] = sent_yaw_, pitch_at_[0] = sent_pitch_;
     }
+
+private:
+    // What the camera did against what was sent, for each number of frames it
+    // might be late. Older frames fade out.
+    struct Fit {
+        float counts2 = 0, both = 0, moved2 = 0;
+        void add(float counts, float moved) {
+            constexpr float kKeep = 0.97f;
+            counts2 = counts2 * kKeep + counts * counts;
+            both = both * kKeep + counts * moved;
+            moved2 = moved2 * kKeep + moved * moved;
+        }
+        float gain() const { return counts2 > 0 ? both / counts2 : 0; }
+        // How much of the camera's motion this explains, 0 to 1.
+        float share() const { return counts2 > 0 && moved2 > 0 ? both * both / (counts2 * moved2) : 0; }
+        // Whether enough was sent to tell, and it explains nearly all of it.
+        bool clear() const {
+            const float g = std::fabs(gain());
+            return counts2 > 3000 && share() > 0.85f && g > 2e-5f && g < 0.05f;
+        }
+    };
+
+    int counts(float angle, float gain) const {
+        const float most = known ? std::fmin(1.5f / std::fabs(gain), 20000.0f) : 400.0f;
+        return static_cast<int>(std::lround(std::fmax(-most, std::fmin(most, angle / gain))));
+    }
+
+    void learn(float moved_yaw, float moved_pitch) {
+        // At its limit straight up or down, the camera doesn't answer.
+        const bool free = std::fabs(last_pitch_) < 1.45f && std::fabs(last_pitch_ + moved_pitch) < 1.45f;
+        int best = 0;
+        float most = 0;
+        for (int i = 0; i < kLags; ++i) {
+            yaw_[i].add(x_[i], moved_yaw);
+            if (free) pitch_[i].add(y_[i], moved_pitch);
+            const float share = std::fmax(yaw_[i].clear() ? yaw_[i].share() : 0.0f,
+                                          pitch_[i].clear() ? pitch_[i].share() : 0.0f);
+            if (share > most) most = share, best = i;
+        }
+        if (most <= 0) return;  // nothing clear: keep what was learned before
+        known = true;
+        // Another number of frames only when it fits clearly better.
+        const float now = std::fmax(yaw_[lag - 1].share(), pitch_[lag - 1].share());
+        if (best != lag - 1 && most > now + 0.02f) lag = best + 1;
+        if (yaw_[lag - 1].clear()) gain_yaw = yaw_[lag - 1].gain();
+        if (pitch_[lag - 1].clear()) gain_pitch = pitch_[lag - 1].gain();
+    }
+
+    int tracked_ = 0;  // frames since it last lost track
+    float last_yaw_ = 0, last_pitch_ = 0, last_error_yaw_ = 0;
+    float sent_yaw_ = 0, sent_pitch_ = 0;  // where the camera ends up with all that was sent
+    float x_[kLags + 1] = {}, y_[kLags + 1] = {};                 // counts sent, newest first
+    float yaw_at_[kLags + 1] = {}, pitch_at_[kLags + 1] = {};     // and where they lead
+    Fit yaw_[kLags], pitch_[kLags];
 };
 
 // Room-scale walking: when your head moves away from where your character

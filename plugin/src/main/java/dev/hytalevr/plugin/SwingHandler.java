@@ -44,6 +44,16 @@ final class SwingHandler {
 
     private SwingHandler() {}
 
+    /**
+     * The client's axes as they're known from every look so far, or a guess
+     * from this one. A wrong guess (looking straight down or along an axis)
+     * would mirror the target and turn the client's camera away from it.
+     */
+    private static AxisMapping axes(double[] clientLook, double[] serverLook) {
+        final AxisMapping known = HeadCheck.AXES.note(clientLook, serverLook);
+        return known != null ? known : AxisMapping.find(clientLook, serverLook);
+    }
+
     /** Must run on the player's world thread. Returns "block", "entity", "none" or an error word. */
     static String handle(PlayerRef playerRef, World world, SwingMessage swing) {
         final Ref<EntityStore> player = playerRef.getReference();
@@ -56,7 +66,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "nolook";
-        final AxisMapping mapping = AxisMapping.find(swing.look(), serverLook);
+        final AxisMapping mapping = axes(swing.look(), serverLook);
         if (mapping == null) return "axes";
 
         final double[] offset = mapping.apply(swing.origin());
@@ -212,8 +222,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "none " + kind;
-        HeadCheck.AXES.note(aim.look(), serverLook);  // so the axes are known by the time a head leans
-        final AxisMapping mapping = AxisMapping.find(aim.look(), serverLook);
+        final AxisMapping mapping = axes(aim.look(), serverLook);
         if (mapping == null) return "none " + kind;
         final double[] offset = mapping.apply(aim.origin());
         final double[] direction = mapping.apply(aim.direction());
