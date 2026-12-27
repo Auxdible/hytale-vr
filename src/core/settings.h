@@ -94,6 +94,8 @@ struct Settings {
     int grab_hip = 0;
     int grab_other_hip = 0;
     float hip_drop = 0.65f;         // meters from your eyes down to your hips
+    bool held_map = true;           // Hytale's map is a sheet in your other hand, not on the panel
+    float held_map_width = 0.6f;    // meters
     bool aim_with_hand = false;     // Hytale aims (and breaks and places) where the right controller points
     bool swing_to_hit = true;       // a quick swing of the right controller attacks
     float swing_speed = 2.2f;       // meters per second

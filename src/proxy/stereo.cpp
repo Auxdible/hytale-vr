@@ -223,6 +223,9 @@ struct ProgramInfo {
     GLint bodies_unit = -1;  // and that buffer texture's unit
     GLint ui_matrix = -1;    // uMVPMatrix, in the program that draws the HUD
     bool world_text = false; // names over players and the like
+    bool map_tiles = false;   // draws the squares of Hytale's map
+    bool draws_pages = false; // draws the HUD and Hytale's screens, never the world's picture
+    int page_units[2] = {-1, -1};  // and the units it takes a whole screen's texture from
     GLint shading = -1;   // uSSAOTexture, in the program that lights the picture
     GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
     GLint other_hand = -1, held_at = -1;  // hvrOtherHand and hvrHeldAt, for held items' effects
@@ -314,6 +317,8 @@ int g_shading_w = 0, g_shading_h = 0;  // the size of its shading, once found no
 int g_window_w = 0, g_window_h = 0;
 bool g_composited = false;
 bool g_hud_since_composite = false;
+bool g_page_drawn = false;   // one of Hytale's full screens (map, chapters) went on the panel this frame
+bool g_tiles_drawn = false;  // squares of its map were drawn
 bool g_world_drawn = false;  // something was drawn with Hytale's camera into its 3D targets this frame
 int g_stereo_draws = 0, g_composites = 0;
 Mono g_mono;
@@ -778,6 +783,19 @@ ProgramInfo& program_info(GLuint program) {
             info.ui_matrix = glr.glGetUniformLocation(program, "uMVPMatrix");
         else
             info.world_text = glr.glGetUniformLocation(program, "uFogParams") >= 0;
+    }
+    info.map_tiles = glr.glGetUniformLocation(program, "uTileOriginChunks") >= 0;
+    // Noesis, which Hytale's newer screens (map, chapters) are made with, names its uniforms like this.
+    info.draws_pages = info.ui_matrix >= 0 || glr.glGetUniformLocation(program, "cbuffer0_vs") >= 0;
+    if (info.draws_pages) {
+        int found = 0;
+        for (const char* name : {"uTexture", "pattern", "image"}) {
+            const GLint sampler = glr.glGetUniformLocation(program, name);
+            if (sampler < 0 || found == 2) continue;
+            GLfloat unit = -1;
+            glr.glGetUniformfv(program, sampler, &unit);
+            info.page_units[found++] = static_cast<int>(unit);
+        }
     }
     GLint uniforms = 0;
     glr.glGetProgramiv(program, gl::ACTIVE_UNIFORMS, &uniforms);
@@ -1342,6 +1360,14 @@ bool samples_stereo_texture() {
     return false;
 }
 
+// Whether a draw of the HUD takes from a texture as big as the picture. Units
+// the program doesn't use may still hold the world's.
+bool shows_page(const ProgramInfo& info) {
+    for (int unit : info.page_units)
+        if (unit >= 0 && unit < kUnits && twin_of(t.tex2d[unit])) return true;
+    return false;
+}
+
 // Blend, scissor and rasterizer-discard state as Hytale sets it, so draws
 // don't have to ask the driver (each question makes it wait for the GPU).
 // The first answers are checked against the driver; any mismatch goes back
@@ -1729,6 +1755,8 @@ FrameResult end_frame(int window_w, int window_h) {
         }
         result.hud_texture = g_hud.texture();
         result.hud_fbo = g_hud.fbo();
+        result.page = g_page_drawn;
+        result.map_tiles = g_tiles_drawn;
         result.width = g_window_w;
         result.height = g_window_h;
         fill_view(result);
@@ -1765,6 +1793,7 @@ FrameResult end_frame(int window_w, int window_h) {
     g_composited = false;
     g_hud_since_composite = false;
     g_world_drawn = false;
+    g_page_drawn = g_tiles_drawn = false;
     g_stereo_draws = g_composites = 0;
     g_window_w = window_w;
     g_window_h = window_h;
@@ -2388,7 +2417,10 @@ bool draw_begin(GLenum mode, GLsizei count) {
     g_draw_indices = count;
     g_pending = Pending{};
     if (!active()) return false;
-    if (t.program) note_first_person_draw(count);
+    if (t.program) {
+        note_first_person_draw(count);
+        if (!g_tiles_drawn && program_info(t.program).map_tiles) g_tiles_drawn = true;
+    }
     // Simulation passes (transform feedback with rasterizing off) must run once.
     if (mode == gl::POINTS && cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) {
         relax_culling();
@@ -2405,8 +2437,21 @@ bool draw_begin(GLenum mode, GLsizei count) {
     } else {
         const bool fullscreen = (mode == gl::TRIANGLES || mode == gl::TRIANGLE_STRIP) && count > 0 && count <= 6;
         // Only a frame with the world in it has a final picture: a loading screen's
-        // own images aren't one, whatever textures they use.
-        if (g_world_drawn && fullscreen && (!g_composited || !g_hud_since_composite) && samples_stereo_texture()) {
+        // own images aren't one, whatever textures they use. Nor is a screen like
+        // the map or the chapters: Hytale draws those into a texture as big as the
+        // picture first, and that belongs on the panel.
+        const bool picture = g_world_drawn && fullscreen && (!g_composited || !g_hud_since_composite) &&
+                             samples_stereo_texture();
+        const bool page = picture && t.program && program_info(t.program).draws_pages;
+        if (page && shows_page(program_info(t.program))) {
+            static bool logged[2] = {};
+            if (!logged[g_composited])
+                logf(g_composited ? "Stereo: one of Hytale's full screens goes on the panel"
+                                  : "Stereo: one of Hytale's full screens came without the world behind it");
+            logged[g_composited] = true;
+            g_page_drawn = true;
+        }
+        if (picture && !page) {
             p.kind = Kind::Composite;
         } else if (g_composited) {
             p.kind = Kind::Hud;

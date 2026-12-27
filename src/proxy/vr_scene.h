@@ -43,6 +43,7 @@ struct ItemView {
 
 struct SceneView {
     Screen screen;
+    bool sheet = false;  // the screen is a map held in a hand: paper around and behind it
     bool floor = true;
     Vec3 eye;
     HandView hands[2];
