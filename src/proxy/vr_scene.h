@@ -73,6 +73,10 @@ struct SceneView {
     Mat4 ammo_model;
     const AmmoPicture* ammo_picture = nullptr;
     uint64_t ammo_serial = 0;  // changes with the picture
+    // The word over an empty crossbow's reload spot.
+    bool reload_label = false;
+    Mat4 reload_label_model;
+    const AmmoPicture* reload_picture = nullptr;  // never changes
     // Behind the blade in each hand while it's swung (standing space).
     std::vector<TrailVertex> trails[2];
     // A line from the item hand to what Hytale will interact with.
@@ -148,9 +152,11 @@ private:
     } items_[2];
     void draw_trails(const Mat4& vp, const SceneView& scene);
     GLuint trail_vao_ = 0, trail_vbo_ = 0;
-    void draw_ammo(const Mat4& vp, const SceneView& scene);
-    GLuint ammo_texture_ = 0;
-    uint64_t ammo_image_ = 0;  // the serial of what's on the GPU
+    struct Label {
+        GLuint texture = 0;
+        uint64_t image = 0;  // the serial of what's on the GPU
+    } ammo_label_, reload_label_;
+    void draw_label(Label& label, const Mat4& vp, const Mat4& model, const AmmoPicture* picture, uint64_t serial);
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
     int light_age_ = 0;  // frames since it was copied

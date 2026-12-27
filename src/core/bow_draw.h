@@ -14,6 +14,16 @@ constexpr int kBowStepCount = static_cast<int>(std::size(kBowSteps));
 // From pressing the button until Hytale starts counting: it takes the arrow
 // first (0.1 s), and the press takes a frame or two to arrive.
 constexpr float kBowLead = 0.17f;
+// With the server plugin, Hytale's bows reach full strength this fast instead
+// (the plugin's BowSteps.QUICK), so your pull is what counts.
+constexpr float kQuickDraw = 0.18f;
+// How long the button has to be held for each strength. A quick bow's steps are
+// close together, so a weak shot leaves early in its step, and a full one a
+// little late, in case a frame was.
+constexpr float bow_hold(int step, bool quick) {
+    if (!quick) return kBowLead + kBowSteps[step];
+    return 0.15f + kBowSteps[step] * kQuickDraw / kBowSteps[kBowStepCount - 1] + (step == kBowStepCount - 1 ? 0.04f : 0.0f);
+}
 constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
 
 // The strength a pull (meters) asks for, 1 to 5. The last fifth or so of the
@@ -33,6 +43,7 @@ struct BowDraw {
     int wanted = 0;          // the strength you let go at
     float from = 0;          // how far the string hand was when it took the string
     float rest = 0;          // seconds before the next draw, so Hytale sees the button up
+    bool quick = false;      // Hytale draws as fast as you do; only change it between shots
 
     struct Out {
         bool took = false;     // the string, just now
@@ -49,7 +60,7 @@ struct BowDraw {
         Out out;
         rest = std::max(rest - dt, 0.0f);
         if (drawn && pressing) held += dt;
-        while (drawn && step < kBowStepCount && held >= kBowLead + kBowSteps[step]) ++step, out.stepped = true;
+        while (drawn && step < kBowStepCount && held >= bow_hold(step, quick)) ++step, out.stepped = true;
         if (letting_go) {
             late += dt;
             if (step >= wanted && (on_target || late > 0.3f)) finish();
@@ -57,11 +68,13 @@ struct BowDraw {
         }
         if (tracked && grab_down) {
             if (!nocked && grab_pressed && at_string) nocked = out.took = true, from = pull;
-            // Hytale starts as soon as you pull, for the best chance to keep up.
-            if (nocked && !drawn && rest <= 0 && (pull > from + 0.03f || pull > 0.3f)) drawn = true;
+            // Hytale starts as soon as you pull, for the best chance to keep
+            // up. A quick bow waits for a real pull, or a tug would shoot hard.
+            if (nocked && !drawn && rest <= 0 && (pull > from + (quick ? 0.1f : kTug) || pull > 0.3f)) drawn = true;
             last_pull = pull;
             return out;
         }
+        if (quick && nocked && rest <= 0 && last_pull > from + kTug) drawn = true;  // a short tug shoots too
         if (drawn) {
             out.let_go = true;
             nocked = false;
@@ -75,13 +88,18 @@ struct BowDraw {
     }
 
     // How strong a shot would be now, 0 to 1, rising smoothly between steps.
-    float power() const { return std::clamp((held - kBowLead) / kBowSteps[kBowStepCount - 1], 0.0f, 1.0f); }
+    float power() const {
+        return std::clamp((held - kBowLead) / (bow_hold(kBowStepCount - 1, quick) - kBowLead), 0.0f, 1.0f);
+    }
 
 private:
+    static constexpr float kTug = 0.03f;  // meters of pull before it's a shot
     float last_pull = 0;
     float late = 0;  // seconds since you let go
     void finish() {
+        const bool was_quick = quick;
         *this = BowDraw{};
+        quick = was_quick;
         rest = 0.12f;
     }
 };

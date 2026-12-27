@@ -1345,6 +1345,7 @@ void test_ammo() {
     check(one.width == 7 * 6 && one.height == 9 * 6 && more.width > one.width && more.height == one.height,
           "the picture is as wide as its text");
     check(draw_ammo("", false).rgba.empty(), "no text, no picture");
+    check(draw_ammo("RELOAD", false).width == draw_ammo("000000", false).width, "every letter of the reload label is drawn");
     // The foot of a 1 is its second cell row from the bottom: bottom row first.
     const auto at = [](const AmmoPicture& p, int cell_x, int cell_y) {
         return &p.rgba[static_cast<size_t>(((cell_y * 6 + 3) * p.width + cell_x * 6 + 3) * 4)];
@@ -1472,8 +1473,9 @@ void test_two_hands() {
 
 // Draws a bow for a while at a pull, lets go, and says after how long Hytale's
 // button came up and what it had counted by then.
-void shoot(float pull, float seconds, float dt, float& late, float& counted) {
+void shoot(float pull, float seconds, float dt, float& late, float& counted, bool quick = false) {
     hvr::BowDraw bow;
+    bow.quick = quick;
     float t = 0;
     counted = late = 0;
     bow.step_draw(true, true, true, true, 0.1f, false, true, dt);
@@ -1482,6 +1484,8 @@ void shoot(float pull, float seconds, float dt, float& late, float& counted) {
         bow.step_draw(true, true, false, false, now, bow.drawn, true, dt);
         if (bow.drawn) counted += dt;
     }
+    bow.step_draw(true, false, false, false, 0.1f, bow.drawn, true, dt);
+    if (bow.drawn) counted += dt, late += dt;
     while (bow.drawn && late < 5) {
         bow.step_draw(true, false, false, false, 0.1f, true, true, dt);
         if (bow.drawn) counted += dt, late += dt;
@@ -1501,6 +1505,13 @@ void test_bow() {
         check(late == 0, "one held long enough shoots at once");
         shoot(0.16f, 0.35f, dt, late, counted);
         check(late < 0.3f && counted < 0.6f, "a small pull stays a small shot");
+        // With bows made quick by the plugin (full strength after kQuickDraw).
+        shoot(0.55f, 0.5f, dt, late, counted, true);
+        check(late == 0 && counted + dt >= kQuickDraw, "a quick bow shoots a full pull the moment you let go");
+        shoot(0.55f, 0.27f, dt, late, counted, true);
+        check(late < 0.35f && counted + dt >= kQuickDraw, "even one snapped back waits hardly at all");
+        shoot(0.16f, 0.35f, dt, late, counted, true);
+        check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
