@@ -207,7 +207,8 @@ Files at runtime:
 
 Items from mods are held in VR by the grip in their model: the first part named
 `R-Attachment` or `L-Attachment` is where the hand goes, as in Hytale's own
-items. To change it for VR only, put a file beside the model with the same name
+items. If that leaves the item beside the hand, it's brought to the hand, by its
+stick if it has one. To change it for VR only, put a file beside the model with the same name
 and `.hytalevr.json` at the end (`Sword.hytalevr.json` for
 `Sword.blockymodel`). Every key is optional:
 

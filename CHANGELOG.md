@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Items that floated beside or above your hand are held now. Skewers, roasted
+  corn, a candy cane and meat on the bone are held by their stick or bone, and
+  trapdoors, shelves, signs, helmets, armor and the like touch the hand. All of
+  Hytale's items were checked against their models. A grip you moved yourself
+  stays where you put it. Not tried in a headset yet.
 - Other players see your arms move: wave, point or hold something up, and your
   character does it too. They need no mod. It works in worlds your own PC hosts,
   so friends who join you see you; in a world someone else hosts, they don't yet.
