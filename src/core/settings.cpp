@@ -62,6 +62,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("move_mode", s.move_mode);
     visit("climb_mode", s.climb_mode);
     visit("swim_strokes", s.swim_strokes);
+    visit("glider_lean", s.glider_lean);
     visit("move_with", s.move_with);
     visit("seated", s.seated);
     visit("real_crouch", s.real_crouch);
@@ -105,6 +106,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_drop", s.key_drop);
     visit("key_creative", s.key_creative);
     visit("swing_releases_charge", s.swing_releases_charge);
+    visit("trigger_strikes", s.trigger_strikes);
     visit("raise_shield", s.raise_shield);
     visit("quick_bow", s.quick_bow);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);

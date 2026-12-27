@@ -33,7 +33,9 @@
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
 #include "../core/teleport.h"
+#include "../core/trigger_attack.h"
 #include "../core/hand_moves.h"
+#include "../core/glider.h"
 #include "../core/two_hands.h"
 #include "../core/view_cover.h"
 #include "avatar.h"
@@ -369,6 +371,16 @@ struct HandAction {
     Vec3 direction{0, 0, -1};  // where the camera should look, standing space
 } g_act;
 HeldAim g_held_primary, g_held_use;
+// Attacks with the trigger (see trigger_attack.h).
+TriggerStrike g_trigger_strike;
+StrikeStreak g_strike_streak;
+bool g_attack_down = false;          // Hytale has the attack button, as of last frame
+float g_attack_held = 0;             // seconds it has been down
+uint64_t g_attack_trigger_at = 0;    // when the attack trigger was last down
+uint64_t g_swing_clicked_at = 0;     // when a real swing last clicked
+bool g_strikes_told = false;         // the plugin says when Hytale strikes
+int g_strike_line = 0;               // what it just said: 1 a cut, 2 a stab
+bool g_strike_hit = false;           // and that something was hit
 float g_light = 1;  // how lit the hands are, following the world's brightness
 // A bow draws like a real one: your string hand takes the string at the bow
 // (its trigger, on the yellow mark), pulls back, and lets go to shoot.
@@ -420,10 +432,13 @@ struct Carried {
     Vec3 from, pushed;
     float off = 0;
 } g_hang, g_swum;
-// Your hands, water or a leap carry you: the view goes along with your
+GliderSteer g_glider;
+GliderSteer::Out g_glide;   // what it says now
+KeyBlend g_glide_keys;
+// Your hands, water, a glider or a leap carry you: the view goes along with your
 // character, and no steps are taken after your head.
 bool carried_by_hands() {
-    return g_climb.moving() || g_climb.swim || (g_leapt_at && GetTickCount64() - g_leapt_at < 700);
+    return g_climb.moving() || g_climb.swim || g_gliding || (g_leapt_at && GetTickCount64() - g_leapt_at < 700);
 }
 bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 
@@ -512,6 +527,14 @@ void poll_plugin(const Settings& s) {
             continue;
         }
         if (parse_offhand(line, g_offhand)) continue;
+        // "STRIKE <cut|stab>[ hit]": Hytale's attack went off, and hit something.
+        if (line.rfind("STRIKE ", 0) == 0) {
+            if (!g_strikes_told) logf("Plugin: says when Hytale strikes");
+            g_strikes_told = true;
+            g_strike_line = line.rfind("STRIKE stab", 0) == 0 ? 2 : 1;
+            if (line.size() > 4 && line.compare(line.size() - 4, 4, " hit") == 0) g_strike_hit = true;
+            continue;
+        }
         if (line.rfind("BOW ", 0) == 0) {
             const bool quick = line == "BOW quick";
             if (quick != (g_quick_bow_since != 0)) logf(quick ? "Bows are as quick as your pull" : "Bows take their time");
@@ -554,6 +577,7 @@ void poll_plugin(const Settings& s) {
     if (!now) {
         if (was) items::forget();
         g_bow_asked = -1, g_quick_bow_since = 0;
+        g_strikes_told = false;
         g_held_kind = "none", g_aim_asks.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
@@ -978,6 +1002,19 @@ bool swings_to_hit() {
 // out: a hoe tills, a sickle reaps, shears shear, a shield bashes.
 bool clicks_on_swing() { return g_held_kind == "farm" || g_held_kind == "shield"; }
 
+// Kinds a trigger strikes with: what a flick swings, and anything else that
+// Hytale punches with. Not what's shot, thrown or drilled with.
+bool strikes_by_trigger() {
+    return swings_to_hit() || g_held_kind == "block" || g_held_kind == "item" || g_held_kind == "food";
+}
+
+// Shows an attack made with the trigger: a streak where it goes, and a thump.
+// Swinging your arm as you pull the trigger leaves its own streak.
+void show_strike(const Settings& s, int hand, bool stab) {
+    if (g_hand_speed[hand] < s.swing_speed) g_strike_streak.start(stab);
+    haptic(s, hand, 0.035f, 130.0f, 0.55f);
+}
+
 // Hold the trigger to charge a held move, then swing or throw to let it go
 // (see ChargeRelease). For the attack button and the use button (a kunai
 // is thrown with use).
@@ -1022,8 +1059,7 @@ struct Crouch {
 } g_crouch;
 Vec3 body_offset() { return {g_body_offset.x, g_crouch.lift, g_body_offset.z}; }
 
-// Touching a hotbar slot with the other hand picks it (number keys 1-9), and
-// touching the off hand's opens its radial.
+// Touching a hotbar slot with the other hand picks it (number keys 1-9).
 struct HotbarTouch {
     SlotTouch finger;
     int key = 0;          // the number key being pressed for it
@@ -1454,6 +1490,14 @@ void controls(const FrameContext& context, float dt) {
     }
     bool primary = (s.left_handed ? left_trigger.down : right_trigger.down) || g_swing.click_frames > 0;
     bool use = s.left_handed ? right_trigger.down : left_trigger.down;
+    // A pull of the trigger strikes with a weapon at once, and holding it on
+    // charges the weapon's held move (see TriggerStrike).
+    const Pressed& attack_trigger = s.left_handed ? left_trigger : right_trigger;
+    const bool quick = s.trigger_strikes && g_held_kind == "weapon" && g_world_frame && !pointer_mode &&
+                       !context.menu_open && context.game_relative;
+    TriggerStrike::Out strike;
+    if (quick) strike = g_trigger_strike.step(attack_trigger.down, attack_trigger.pressed, g_attack_down, dt);
+    else g_trigger_strike = TriggerStrike{};
     // Charged moves: hold the trigger, then swing or throw to let go. A
     // thrown item keeps the button down a few frames more while the camera
     // turns the way your hand threw.
@@ -1462,13 +1506,13 @@ void controls(const FrameContext& context, float dt) {
         const bool flick = g_hand_speed[attack_hand] > s.swing_speed;
         const int settle = thrown(g_held_kind) ? 8 : 0;
         bool fired_primary = false, fired_use = false;
-        const bool primary_held = g_charge_primary.step(s.left_handed ? left_trigger.down : right_trigger.down, flick,
-                                                        dt, settle, fired_primary);
+        const bool primary_held = g_charge_primary.step(quick ? strike.charging : attack_trigger.down, flick, dt, settle,
+                                                        fired_primary);
         // Only thrown items let the use button go on a flick (a kunai).
         const bool use_held = g_held_kind == "throw"
                                   ? g_charge_use.step(use, flick, dt, settle, fired_use)
                                   : use;
-        primary = primary_held || g_swing.click_frames > 0;
+        primary = primary_held || strike.button || g_swing.click_frames > 0;
         use = use_held;
         if ((fired_primary || fired_use) && settle > 0 && length(g_hand_velocity[attack_hand]) > 0.5f)
             g_throw = Throw{settle, normalize(g_hand_velocity[attack_hand])};
@@ -1476,6 +1520,7 @@ void controls(const FrameContext& context, float dt) {
             haptic(s, attack_hand, 0.05f, 110.0f, 0.8f);
         }
     } else {
+        if (quick) primary = strike.button || g_swing.click_frames > 0;
         g_charge_primary = ChargeRelease{};
         g_charge_use = ChargeRelease{};
         g_throw = Throw{};
@@ -1534,7 +1579,7 @@ void controls(const FrameContext& context, float dt) {
         g_bow = BowDraw{};
     }
     if (in_world && g_held_kind != "bow") {
-        if ((s.left_handed ? left_trigger : right_trigger).pressed) g_taps.primary = 4;
+        if (attack_trigger.pressed && !quick) g_taps.primary = 4;
         if ((s.left_handed ? right_trigger : left_trigger).pressed) g_taps.use = 4;
         primary = primary || g_taps.primary > 0;
         use = use || g_taps.use > 0;
@@ -1661,7 +1706,30 @@ void controls(const FrameContext& context, float dt) {
     }
     g_item_charging = in_world && primary && through && g_held_kind != "bow";
     g_item_eating = in_world && g_held_kind == "food" && (food.eat || (use && through));
-    input::mouse_button(1, primary && through);
+    const bool attacking = primary && through;
+    if (attack_trigger.down) g_attack_trigger_at = GetTickCount64();
+    if (g_swing.click_frames > 0) g_swing_clicked_at = GetTickCount64();
+    if (in_world && strikes_by_trigger()) {
+        // Hytale's word for it first: it knows of the strikes a held trigger
+        // goes on making, and when a charged one goes off. Without it, as the
+        // button gets to Hytale, or comes up for what strikes then.
+        const uint64_t now = GetTickCount64();
+        const bool by_trigger = now - g_attack_trigger_at < 700 && now - g_swing_clicked_at > 700;
+        const bool waits = g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff";
+        const bool down = attacking && !g_attack_down, up = !attacking && g_attack_down;
+        bool shown = false;
+        if (g_strike_line && by_trigger && !g_strike_streak.recent(0.3f))
+            show_strike(s, attack_hand, g_strike_line == 2), shown = true;
+        else if (by_trigger && !g_strike_streak.recent(0.1f) &&
+                 (strike.struck || (!waits && down) ||
+                  (up && !g_strikes_told && waits && (quick ? g_attack_held > 0.17f : g_attack_held < 0.35f))))
+            show_strike(s, attack_hand, quick && up), shown = true;
+        if (g_strike_hit && by_trigger && !shown) haptic(s, attack_hand, 0.06f, 90.0f, 0.9f);
+    }
+    g_strike_line = 0, g_strike_hit = false;
+    g_attack_held = attacking ? (g_attack_down ? g_attack_held + dt : 0) : 0;
+    g_attack_down = attacking;
+    input::mouse_button(1, attacking);
     input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
@@ -1705,6 +1773,36 @@ void controls(const FrameContext& context, float dt) {
     g_stick_moving = move.forward || move.back || move.left || move.right;
     g_motion = g_stick_moving ? std::fmin(1.0f, std::sqrt(mx * mx + my * my)) : 0.0f;
     if (play && !g_stick_moving && !g_mounted) move = g_room_keys;
+    // An open glider goes the way you hold it. The stick still flies it, too.
+    bool dive = false;
+    if (!g_gliding) {
+        g_glider = {}, g_glide = {}, g_glide_keys = {};
+    } else if (s.glider_lean && play && !pointer_mode && g_world_frame && g_hmd_valid) {
+        const HandView& left = g_view.hands[0];
+        const HandView& right = g_view.hands[1];
+        const bool was_diving = g_glide.dive;
+        g_glide = left.valid && right.valid
+                      ? g_glider.step(position_of(left.pose * translation(kPalm)),
+                                      position_of(right.pose * translation(kPalm)),
+                                      transform_direction(left.pose, {0, 0, -1}), transform_direction(right.pose, {0, 0, -1}),
+                                      transform_direction(g_hmd, {0, 0, -1}), dt)
+                      : g_glider.lost();
+        dive = g_glide.dive;
+        if (dive != was_diving) {
+            logf(dive ? "Glider: diving" : "Glider: out of the dive");
+            for (int hand = 0; hand < 2; ++hand) haptic(s, hand, 0.04f, 90.0f, 0.5f);
+        }
+        g_yaw_offset = MouseFollower::wrap(g_yaw_offset - g_glide.turn * 75.0f * GliderSteer::kDegree * dt);
+        g_motion = std::fmax(g_motion, std::fabs(g_glide.turn));
+        Mat4 engine_view;
+        Vec3 engine_forward, engine_position;
+        if (!g_stick_moving && stereo::engine_camera(engine_view, engine_forward, engine_position)) {
+            const float turn = MouseFollower::wrap(yaw_of(g_glide.ahead) + g_yaw_offset - yaw_of(engine_forward));
+            move = g_glide_keys.step(turn, dt);
+            // Without a key it slows down, and sinks as gently.
+            if (g_glide.brake) move = {};
+        }
+    }
     input::key(s.key_forward, move.forward);
     input::key(s.key_back, move.back);
     input::key(s.key_left, move.left);
@@ -1793,7 +1891,8 @@ void controls(const FrameContext& context, float dt) {
         if (play && sprint_button.pressed) g_sprinting = !g_sprinting;
         if (!play || !g_stick_moving) g_sprinting = false;
     }
-    const bool sprint = play && (s.toggle_sprint ? g_sprinting : sprint_button.down);
+    // Hytale's glider dives while Sprint is held.
+    const bool sprint = play && (dive || (s.toggle_sprint ? g_sprinting : sprint_button.down));
     if (s.key_sprint == 225 /* left Shift */) {
         input::key(225, sprint || shift);
     } else {
@@ -2041,20 +2140,17 @@ void place_hotbar(const Settings& s) {
         const Vec3 local = transform_point(inverse(g_view.hotbar_model), position_of(finger.pose));
         if (std::fabs(local.z) < 0.04f && std::fabs(local.x) <= 0.5f && std::fabs(local.y) <= 0.8f)
             slot = hotbar_slot(local.x + 0.5f);
+        // The off hand's only shows what's in it. Hands brush past it all the
+        // time, and its menu takes over the stick; the radial menu opens that.
+        if (slot == kOffhandSlot) slot = -1;
     }
     // With both hands on a weapon or a bow's string, the hotbar only gets in the way.
     const bool hands_full = g_two_hands || g_bow.nocked || g_bow.drawn || g_offhand_radial.open || g_radial.open;
     slot = g_touch.finger.step(slot, hands_full, g_frame_dt);
     if (slot >= 0) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
-        g_touch.key = 0;
-        if (slot == kOffhandSlot) {
-            open_offhand();
-            if (g_offhand_radial.open) make_way_for_radial(s);
-        } else {
-            g_touch.key = 30 + slot;  // SDL scancodes for 1-9
-            g_touch.press_frames = 3;
-        }
+        g_touch.key = 30 + slot;  // SDL scancodes for 1-9
+        g_touch.press_frames = 3;
         haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
 }
@@ -2432,6 +2528,16 @@ void step_trails(const Settings& s, int main) {
                           1.3f * s.swing_speed, g_frame_dt);
         trails[hand].build(g_view.trails[hand]);
     }
+    // An attack with the trigger, from the hand it was pulled with toward what
+    // the hand points at. A blade's own length, or an arm's for a fist.
+    Vec3 from, way;
+    if (s.swing_trail && !g_context.menu_open && g_context.game_relative && action_ray(s, false, from, way)) {
+        const float blade = g_places.known && !g_places.aimed ? g_places.tip : 0;
+        g_strike_streak.step(from, way, std::clamp(blade, 0.5f, 1.2f), g_frame_dt, g_view.strike);
+    } else {
+        g_strike_streak.clear();
+        g_view.strike.clear();
+    }
 }
 
 // The line something pointed shoots along, for the next frame's clicks.
@@ -2602,7 +2708,10 @@ bool draw_glider(const Settings& s) {
         }
         if (length(points[1] - points[0]) < 0.05f) return false;
         const float unit = item_unit(s);
-        const Mat4 placed = held::glider_pose(points[0], points[1], {0, 1, 0}, bars[0], bars[1], unit);
+        // Tipped as you tip it.
+        const float nose = s.glider_lean ? std::clamp(g_glide.nose, -0.6f, 0.6f) : 0.0f;
+        const Vec3 up = Vec3{0, 1, 0} * std::cos(nose) - g_glide.ahead * std::sin(nose);
+        const Mat4 placed = held::glider_pose(points[0], points[1], up, bars[0], bars[1], unit);
         ItemInHand& in = g_items[0];
         if (in.loaded != loaded) in.state = {}, in.string = {}, in.loaded = loaded;
         g_items[1].loaded = nullptr;
@@ -3175,7 +3284,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.light = 1;
         g_view.target = g_view.arc = g_view.ammo = g_view.reload_label = false;
         g_view.grip_area = g_view.reload_area = 0;
-        g_view.trails[0].clear(), g_view.trails[1].clear();
+        g_view.trails[0].clear(), g_view.trails[1].clear(), g_view.strike.clear();
         for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());
         if (g_hmd_valid) {

@@ -292,6 +292,7 @@ int g_frame = 0;
 GLsizei g_draw_indices = 0;  // the current draw's vertex or index count
 bool g_failed_frame = false;
 int g_main_w = 0, g_main_h = 0;    // Hytale's full-resolution 3D target size
+int g_shading_w = 0, g_shading_h = 0;  // the size of its shading, once found not to be doubled
 int g_window_w = 0, g_window_h = 0;
 bool g_composited = false;
 bool g_hud_since_composite = false;
@@ -377,13 +378,11 @@ void clear_errors() {
     }
 }
 
-// Hytale's render resolution: its G-buffer once seen, else the window.
+// Hytale's render resolution: its G-buffer once seen, else the window. What's
+// made from the picture (shadows and corners, glow) can be any part of that.
 bool main_size_match(int w, int h) {
     const int mw = g_main_w ? g_main_w : g_window_w, mh = g_main_h ? g_main_h : g_window_h;
-    if (mw <= 0 || mh <= 0) return false;
-    for (int k = 0; k <= 5; ++k)
-        if (w == (mw >> k) && h == (mh >> k)) return true;
-    return false;
+    return same_picture_shape(w, h, mw, mh) || (w == g_shading_w && h == g_shading_h && w > 0);
 }
 
 void restore_texture_binding(int unit) {
@@ -439,6 +438,27 @@ void pick_format(GLenum internal, GLenum& format, GLenum& type) {
         default:
             format = gl::RGBA, type = gl::UNSIGNED_BYTE;
     }
+}
+
+// The lighting read its shading from this texture. If only the left eye has
+// it, targets of its size are doubled from the next frame on: the right eye
+// would see the left's shadows, off by the distance between the eyes.
+void learn_shading_size(GLuint texture) {
+    static GLuint checked = 0;
+    static int checked_epoch = -1;
+    if (!texture || (texture < g_textures.size() && g_textures[texture].twin)) return;
+    if (checked == texture && checked_epoch == g_layout_epoch) return;
+    checked = texture;
+    checked_epoch = g_layout_epoch;
+    if (texture_target(texture) != gl::TEXTURE_2D) return;
+    const int w = texture_level_param(texture, gl::TEXTURE_2D, 0, gl::TEXTURE_WIDTH);
+    const int h = texture_level_param(texture, gl::TEXTURE_2D, 0, gl::TEXTURE_HEIGHT);
+    logf("Stereo: only the left eye had shading (%dx%d, while Hytale renders at %dx%d)", w, h, g_main_w, g_main_h);
+    // Tiny ones are what Hytale binds with shading off.
+    if (w < 32 || h < 32 || (w == g_shading_w && h == g_shading_h)) return;
+    g_shading_w = w;
+    g_shading_h = h;
+    ++g_layout_epoch;  // look at all targets again
 }
 
 // Makes (or checks) the right eye's copy of a 2D or 2D-array texture.
@@ -667,6 +687,16 @@ FboInfo* classify(GLenum target, GLuint fb) {
     info.shadow = !usable && !info.occluder && now.size() == 1 && now[0].point == gl::DEPTH_ATTACHMENT;
     if (!usable) {
         info.stereo = false;
+        // Something made from what's in view that both eyes would share shows
+        // up in the wrong place in one of them: say what isn't doubled.
+        static std::vector<std::pair<int, int>> logged;
+        if (g_wanted && g_main_w && colors > 0 && !now.empty() && logged.size() < 16) {
+            const std::pair<int, int> size{now[0].width, now[0].height};
+            if (std::find(logged.begin(), logged.end(), size) == logged.end()) {
+                logged.push_back(size);
+                logf("Stereo: both eyes share a %dx%d target (format 0x%X)", size.first, size.second, now[0].format);
+            }
+        }
         return nullptr;
     }
     if (info.twin && now == info.attachments) {
@@ -1096,7 +1126,11 @@ void set_patches(ProgramInfo& info, int eye) {
     if (info.shading >= 0 && g_shading_frame != g_frame) {
         GLfloat unit = -1;
         glr.glGetUniformfv(t.program, info.shading, &unit);
-        if (unit >= 0 && unit < kUnits) g_shading_texture = t.tex2d[static_cast<int>(unit)], g_shading_frame = g_frame;
+        if (unit >= 0 && unit < kUnits) {
+            g_shading_texture = t.tex2d[static_cast<int>(unit)];
+            g_shading_frame = g_frame;
+            learn_shading_size(g_shading_texture);
+        }
     }
     for (UniformPatch& patch : info.patches) {
         if (!patch.have_mono) fetch_mono(t.program, patch);
@@ -1623,9 +1657,13 @@ EyeReport eye_report() {
     }
     report.camera_view = g_previous[0].mono_view;
     report.camera = g_previous[0].camera;
-    if (g_shading_texture >= g_textures.size() || g_frame - g_shading_frame > 1) return report;
+    const bool seen = g_shading_texture && g_shading_texture < g_textures.size() && g_frame - g_shading_frame <= 1;
+    if (!seen || !g_textures[g_shading_texture].twin) {
+        logf("Stereo: no shading to save: texture %u, seen %d frames ago, right eye's %u", g_shading_texture,
+             g_frame - g_shading_frame, g_shading_texture < g_textures.size() ? g_textures[g_shading_texture].twin : 0);
+        return report;
+    }
     const TextureInfo& info = g_textures[g_shading_texture];
-    if (!info.twin) return report;
     report.shading[0] = g_shading_texture;
     report.shading[1] = info.twin;
     report.shading_width = info.width;

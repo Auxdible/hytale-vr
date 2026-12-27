@@ -44,6 +44,7 @@ struct Settings {
     int move_mode = 0;              // the stick moves you by 0 walking or 1 teleporting (needs the plugin)
     int climb_mode = 2;             // a grip at a block takes hold: 0 off, 1 ladders and vines, 2 any block (needs the plugin)
     bool swim_strokes = true;       // your arms swim (needs the plugin)
+    bool glider_lean = true;        // a glider flies the way you hold and tip it (needs the plugin)
     int move_with = 0;              // the stick walks where 0 your head or 1 your other hand points
     bool seated = false;            // playing sitting down: no crouching or walking by moving your head
     bool real_crouch = true;        // crouching in your room crouches your character
@@ -136,6 +137,7 @@ struct Settings {
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.
     bool swing_releases_charge = true;
+    bool trigger_strikes = true;  // a pull of the trigger strikes at once with a weapon; held on, it charges
     // Raising your other hand in front of you with a shield there blocks.
     bool raise_shield = true;
     // A bow shoots as hard as you pulled it the moment you let go, instead of

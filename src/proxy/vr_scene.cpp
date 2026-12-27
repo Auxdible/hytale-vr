@@ -463,7 +463,7 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
 
 // The streaks behind swung blades, in the depth the hands are in.
 void Scene::draw_trails(const Mat4& vp, const SceneView& scene) {
-    if (scene.trails[0].empty() && scene.trails[1].empty()) return;
+    if (scene.trails[0].empty() && scene.trails[1].empty() && scene.strike.empty()) return;
     if (!trail_vao_) {
         glr.glGenVertexArrays(1, &trail_vao_);
         glr.glGenBuffers(1, &trail_vbo_);
@@ -483,11 +483,11 @@ void Scene::draw_trails(const Mat4& vp, const SceneView& scene) {
     glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
     glr.glUniform1f(u_light_, scene.light);
     const float white[4] = {1.0f, 1.0f, 1.0f, 0.65f};
-    for (const std::vector<TrailVertex>& trail : scene.trails) {
-        if (trail.empty()) continue;
-        glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(trail.size() * sizeof(TrailVertex)), trail.data(),
+    for (const std::vector<TrailVertex>* trail : {&scene.trails[0], &scene.trails[1], &scene.strike}) {
+        if (trail->empty()) continue;
+        glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(trail->size() * sizeof(TrailVertex)), trail->data(),
                          0x88E0 /* STREAM_DRAW */);
-        draw(0, static_cast<int>(trail.size()), vp, Mat4{}, 9, white);
+        draw(0, static_cast<int>(trail->size()), vp, Mat4{}, 9, white);
     }
     glr.glDepthMask(1);
     glr.glBindVertexArray(vao_);

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Touching the off hand's slot on the hand's hotbar no longer opens its menu, as
+  it kept opening by accident. Hold Y and choose "Off hand", or hold the right
+  grip and flick the right stick.
+- Fly gliders with your body: an open glider goes the way you hold it, wherever
+  you look. Lower one hand to bank and turn that way, tip your hands down to
+  dive, level out to turn that speed into height, and tip them up to slow down.
+  The stick still works. "Fly gliders with your body" (World tab, on) turns it
+  off. Needs the server plugin.
+- Both eyes get their own shadows and corner shading again. At some shading
+  settings the right eye was given the left eye's, so shadows looked like dark
+  or gray blobs floating close to your face.
 - The world should no longer vanish where you look while you attack something
   else: Hytale now draws what's where your head points, and its camera turns to
   your target for less time. "Keep the world drawn while you attack" (World tab,
@@ -9,6 +20,15 @@
 - After walking around in your room, grabbing a wall, swimming or opening a menu
   no longer slides you away from where you stand. Your character now comes under
   your head while you climb.
+- Attacking with the trigger shows: a streak goes out from your hand the way the
+  attack does, with a thump in the controller and a stronger one when it hits.
+  A stab's streak goes straight ahead. With the server plugin it also shows for
+  each blow while you hold the trigger, and when a charged move goes off. The
+  streak setting covers both swings and the trigger.
+- A pull of the trigger strikes at once with a weapon. Hytale only struck as you
+  let go, and turned a pull longer than about 0.17 seconds into a sword's charged
+  thrust, so the same pull did one or the other. Keep the trigger down after the
+  strike to charge the held move. "The trigger strikes at once" turns it off.
 - Shadows close to you should look less like soft gray patches: their blurry
   edges are narrower, and shadows and corners are smoothed so the faint grain
   that moved with your head doesn't show. "Crisp shadows" (World tab, on) turns
@@ -33,7 +53,7 @@
 - Swimming with your arms works: a stroke with both arms takes you about three
   blocks, and you don't sink while you keep swimming. Hytale slowed each stroke down before it could show.
 - Pick your off hand's item from its own radial menu: hold Y and choose "Off
-  hand", or touch its slot on the hand's hotbar. Push the right stick toward an
+  hand". Push the right stick toward an
   item and let the stick go, or choose "Nothing" to put it away. The right grip
   with a flick of the right stick still goes to the next one.
 - Switching the off hand no longer flashes Hytale's item wheel. The server

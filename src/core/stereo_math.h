@@ -41,6 +41,16 @@ inline Mat4 inverse(const Mat4& a) {
     return r;
 }
 
+// Whether a target could hold the whole picture at a smaller size: the same
+// shape, give or take the rounding of its sides, down to a 32nd.
+inline bool same_picture_shape(int w, int h, int whole_w, int whole_h) {
+    if (w <= 0 || h <= 0 || whole_w <= 0 || whole_h <= 0 || w > whole_w || h > whole_h) return false;
+    if (w < whole_w / 32 || h < whole_h / 32) return false;
+    const float exact_w = static_cast<float>(h) * static_cast<float>(whole_w) / static_cast<float>(whole_h);
+    const float exact_h = static_cast<float>(w) * static_cast<float>(whole_h) / static_cast<float>(whole_w);
+    return std::fabs(static_cast<float>(w) - exact_w) <= 1.01f || std::fabs(static_cast<float>(h) - exact_h) <= 1.01f;
+}
+
 // True for a perspective matrix (as opposed to a 2D/fullscreen ortho one).
 inline bool is_perspective(const Mat4& a) { return std::fabs(a.at(3, 2)) > 1e-4f || std::fabs(a.at(3, 0)) > 1e-4f || std::fabs(a.at(3, 1)) > 1e-4f; }
 

@@ -19,6 +19,7 @@
 #include "../src/core/item_fixes.h"
 #include "../src/core/two_hands.h"
 #include "../src/core/swing_trail.h"
+#include "../src/core/trigger_attack.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
@@ -26,6 +27,7 @@
 #include "../src/core/text_entry.h"
 #include "../src/core/teleport.h"
 #include "../src/core/hand_moves.h"
+#include "../src/core/glider.h"
 #include "../src/core/view_cover.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
@@ -358,6 +360,14 @@ void test_stereo_math() {
         }
         check(worst_late < 0.02f, "mouse follower settles with unknown gain and sign, a late camera and bobbing");
     }
+    check(same_picture_shape(3552, 1998, 3552, 1998) && same_picture_shape(1776, 999, 3552, 1998) &&
+              same_picture_shape(888, 500, 3552, 1998) && same_picture_shape(888, 499, 3552, 1998) &&
+              same_picture_shape(2664, 1498, 3552, 1998) && same_picture_shape(1920, 1080, 3552, 1998) &&
+              same_picture_shape(111, 62, 3552, 1998),
+          "smaller copies of the picture are recognized");
+    check(!same_picture_shape(512, 256, 3552, 1998) && !same_picture_shape(4096, 1024, 3552, 1998) &&
+              !same_picture_shape(1024, 1024, 3552, 1998) && !same_picture_shape(16, 9, 3552, 1998),
+          "shadow maps and the like aren't");
     for (int late = 1; late <= 4; ++late) {
         // Attack after attack toward a hand off to the side: the camera goes
         // there and back without swinging past, however late it answers.
@@ -1176,6 +1186,51 @@ void test_damage_buzz() {
     check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
 }
 
+void test_glider() {
+    using namespace hvr;
+    const float dt = 1 / 72.0f;
+    const Vec3 gaze{0, 0, -1}, level{0, 0.2f, -1};
+    const auto fly = [&](GliderSteer& g, Vec3 left, Vec3 right, Vec3 way, Vec3 look, float seconds) {
+        GliderSteer::Out out;
+        for (float t = 0; t < seconds; t += dt) out = g.step(left, right, normalize(way), normalize(way), look, dt);
+        return out;
+    };
+    const Vec3 l{-0.25f, 1.7f, -0.3f}, r{0.25f, 1.7f, -0.3f};
+    GliderSteer g;
+    GliderSteer::Out out = fly(g, l, r, level, gaze, 2.5f);
+    check(near(out.turn, 0) && !out.dive && !out.brake && out.ahead.z < -0.99f, "held level it flies straight on");
+    out = fly(g, l, r, level, {1, 0, -0.5f}, 1);
+    check(out.ahead.z < -0.99f, "looking aside doesn't steer it");
+    check(fly(g, l, r - Vec3{0, 0.4f, 0}, level, gaze, 1).turn > 0.9f, "the right hand lower turns right");
+    check(fly(g, l - Vec3{0, 0.4f, 0}, r, level, gaze, 1).turn < -0.9f, "the left one left");
+    check(near(fly(g, l, r - Vec3{0, 0.05f, 0}, level, gaze, 1).turn, 0, 0.01f), "a little uneven is still level");
+    check(fly(g, l, r, {0, -0.4f, -1}, gaze, 1).dive, "tipped down it dives");
+    out = fly(g, l, r, level, gaze, 1);
+    check(!out.dive && !out.brake, "and levels out");
+    check(fly(g, l, r, {0, 1.2f, -1}, gaze, 1).brake, "tipped up it slows down");
+    check(fly(g, {0, 1.7f, -0.55f}, {0, 1.7f, -0.05f}, level, {1, 0, 0}, 1).ahead.x > 0.99f, "turning your body turns it");
+    check(fly(g, r, l, level, gaze, 1).ahead.z < -0.99f, "crossed hands leave it to where you look");
+    GliderSteer steep;
+    out = fly(steep, l, r, {0, 0.7f, -1}, gaze, 3);
+    check(!out.dive && !out.brake, "how you hold it at first is level");
+
+    for (const float turn : {0.0f, 0.3f, -0.6f, 1.2f, 2.9f}) {
+        KeyBlend blend;
+        float x = 0, y = 0;
+        for (int i = 0; i < 720; ++i) {
+            const MoveKeys k = blend.step(turn, dt);
+            const float kx = (k.right ? 1.0f : 0.0f) - (k.left ? 1.0f : 0.0f);
+            const float ky = (k.forward ? 1.0f : 0.0f) - (k.back ? 1.0f : 0.0f);
+            const float size = std::sqrt(kx * kx + ky * ky);
+            if (size > 0) x += kx / size, y += ky / size;
+        }
+        float want_x, want_y;
+        rotate_stick(0, 1, turn, want_x, want_y);
+        const float went = std::sqrt(x * x + y * y);
+        check(went > 0 && (x * want_x + y * want_y) / went > 0.999f, "the keys average out to the way it faces");
+    }
+}
+
 void test_hand_moves() {
     using namespace hvr;
     MoveAnswer a;
@@ -1777,6 +1832,74 @@ void test_swing_trail() {
     check(mesh.empty(), "a jump in tracking leaves none");
 }
 
+// Attacks with the trigger: one strike for each pull, however long, and a
+// streak where it goes.
+void test_trigger_attack() {
+    using namespace hvr;
+    for (const float dt : {1 / 120.0f, 1 / 72.0f, 1 / 25.0f}) {
+        // Pulls the trigger for so long, with the camera late by some frames.
+        const auto pull = [&](float seconds, int late, float& longest, bool& charged) {
+            TriggerStrike strike;
+            bool went = false;
+            int waited = 0, struck = 0;
+            float held = 0;
+            longest = 0, charged = false;
+            for (int i = 0; i * dt < 1.5f; ++i) {
+                const bool down = i * dt < seconds;
+                const TriggerStrike::Out out = strike.step(down, i == 0, went, dt);
+                struck += out.struck;
+                waited = out.button ? waited + 1 : 0;
+                went = out.button && waited > late;
+                held = went ? held + dt : 0;
+                charged = charged || out.charging;
+                if (!out.charging) longest = std::fmax(longest, held);
+            }
+            check(!went, "the button is up in the end");
+            return struck;
+        };
+        for (const int late : {0, 3, 9})
+            for (const float seconds : {0.02f, 0.1f, 0.25f, 0.9f}) {
+                float longest;
+                bool charged;
+                check(pull(seconds, late, longest, charged) == 1, "a pull strikes once");
+                check(longest > 0.05f && longest < 0.17f, "too short for a sword to charge, long enough to be seen");
+                check(charged == (seconds > 0.6f), "only a trigger kept down charges");
+            }
+    }
+    TriggerStrike twice;
+    int struck = 0;
+    bool went = false;
+    for (int i = 0; i < 60; ++i) {
+        const TriggerStrike::Out out = twice.step(i < 2 || i == 3, i == 0 || i == 3, went, 1 / 72.0f);
+        struck += out.struck, went = out.button;
+    }
+    check(struck == 2, "a second pull during the first strike isn't lost");
+
+    const Vec3 way = normalize(Vec3{1, 0.2f, -1});
+    std::vector<TrailVertex> mesh;
+    for (const bool stab : {false, true}) {
+        StrikeStreak streak;
+        streak.step({}, way, 1, 1 / 72.0f, mesh);
+        check(mesh.empty(), "no streak without an attack");
+        for (const float dt : {1 / 90.0f, 1 / 20.0f}) {
+            streak.start(stab);
+            int shown = 0;
+            float furthest = 0, along = 0;
+            for (float t = 0; t < 0.6f; t += dt) {
+                streak.step({}, way, 1, dt, mesh);
+                shown += !mesh.empty();
+                for (const TrailVertex& v : mesh) {
+                    furthest = std::fmax(furthest, length(Vec3{v.x, v.y, v.z}));
+                    along = std::fmax(along, dot(Vec3{v.x, v.y, v.z}, way));
+                }
+            }
+            check(shown >= 3, "an attack's streak shows for a moment");
+            check(along > 0.95f && furthest < 1.35f, "ahead of the hand, about as far as the blade");
+            check(mesh.empty(), "and goes away");
+        }
+    }
+}
+
 // What Hytale's turned camera covers of your view, and how far it may turn.
 void test_view_cover() {
     using namespace hvr;
@@ -1895,6 +2018,7 @@ int main() {
     test_strings();
     test_world_ui();
     test_swing_trail();
+    test_trigger_attack();
     test_two_hands();
     test_bow();
     test_ammo();
@@ -1910,6 +2034,7 @@ int main() {
     test_damage_buzz();
     test_teleport();
     test_hand_moves();
+    test_glider();
     test_comfort();
     test_window_fit();
     test_food_use();

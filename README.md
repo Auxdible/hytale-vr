@@ -73,7 +73,7 @@ puts it back.
 | Control | Action |
 | --- | --- |
 | Laser + right trigger | Click what you point at |
-| Right trigger | Attack / break (left click) |
+| Right trigger | Attack / break (left click). A weapon strikes at once, with a streak where it goes |
 | Left trigger | Use / place (right click) |
 | Left stick | Move (a light push walks slowly), click to sprint |
 | Left stick click in menus | SteamVR's keyboard, to type in the text box you clicked (B or another click closes it) |
@@ -87,6 +87,8 @@ puts it back.
 | Left grip | Crouch (or crouch for real) |
 | Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull a ledge down to your chest to get up on it |
 | In water, pull your hands back or down | Swim where you look, or up |
+| Gliding, lower one hand | Turn that way |
+| Gliding, tip both hands down or up | Dive, or slow down |
 | Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Hold food to your mouth, or hold left trigger | Eat (not in Creative) |
@@ -97,11 +99,11 @@ puts it back.
 | Right grip + right stick left or right | Rotate the block you're placing |
 | Right grip + right stick up or down | Next item in your other hand (shield, torch), from the utility slots in your inventory |
 | Right grip + left stick click | Open chat and the keyboard; Enter sends |
-| Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
+| Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust (after its first strike), a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
-| Touch the hotbar | Pick that slot, or open the off hand items on the slot at the left. Does nothing while both hands hold a weapon or a bow's string |
+| Touch the hotbar | Pick that slot. The off hand's slot at the left only shows what's in it; hold Y to change that. Does nothing while both hands hold a weapon or a bow's string |
 | Off hand items: push the right stick toward one, let the stick go | Take it out, or "Nothing" to put it away. Y or B closes |
 | Right stick click | Recenter |
 
