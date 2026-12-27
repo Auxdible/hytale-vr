@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Shadows no longer look like soft gray patches close to you: their blurry
-  edges are narrower, and the faint grain in shadows and corners, which sat at
-  the same place in both eyes' pictures and moved with your head, is gone.
-  "Crisp shadows" (World tab, on) turns the narrower edges off.
+- Shadows close to you should look less like soft gray patches: their blurry
+  edges are narrower, and shadows and corners are smoothed so the faint grain
+  that moved with your head doesn't show. "Crisp shadows" (World tab, on) turns
+  the narrower edges off.
 - "Save what my eyes see" (General tab) saves both eyes' pictures and their
   shading to the logs folder once the menu is closed, to track down things that
   only look wrong in the headset. It also happens by itself 45 seconds and 4
