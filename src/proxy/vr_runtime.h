@@ -60,5 +60,7 @@ struct HeldGrips {
 };
 HeldGrips held_grips();
 void show_grip_areas();  // for this frame, at full strength
+// Shows the hotbar on your hand for a moment, though the menu is open.
+void show_hotbar();
 
 }  // namespace hvr::session

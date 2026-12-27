@@ -45,6 +45,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("show_ammo", s.show_ammo);
     visit("hotbar_on_hand", s.hotbar_on_hand);
     visit("hotbar_width", s.hotbar_width);
+    visit("hotbar_height", s.hotbar_height);
     visit("hotbar_left", s.hotbar_left);
     visit("hotbar_right", s.hotbar_right);
     visit("hotbar_top", s.hotbar_top);
@@ -108,6 +109,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("trigger_strikes", s.trigger_strikes);
     visit("raise_shield", s.raise_shield);
+    visit("guard_pose", s.guard_pose);
     visit("quick_bow", s.quick_bow);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
     visit("crossbow_touch_reload", s.crossbow_touch_reload);
@@ -158,6 +160,7 @@ void clamp(Settings& s) {
     s.world_scale = std::clamp(s.world_scale, 0.25f, 4.0f);
     s.render_scale = std::clamp(s.render_scale, 1.0f, 2.5f);
     s.hotbar_width = std::clamp(s.hotbar_width, 0.08f, 0.6f);
+    s.hotbar_height = std::clamp(s.hotbar_height, 0.03f, 0.35f);
     s.hotbar_left = std::clamp(s.hotbar_left, 0.0f, 0.95f);
     s.hotbar_right = std::clamp(s.hotbar_right, s.hotbar_left + 0.05f, 1.0f);
     s.hotbar_top = std::clamp(s.hotbar_top, 0.0f, 0.95f);
@@ -241,6 +244,9 @@ Settings parse_settings(const std::string& text) {
         s.hotbar_top = defaults.hotbar_top;
         s.hotbar_width *= (defaults.hotbar_right - defaults.hotbar_left) / 0.38f;
     }
+    // After that it still cut off the top of the item's name, which shows when you pick a slot.
+    if (s.hotbar_left == 0.2604f && s.hotbar_right == 0.69f && s.hotbar_top == 0.862f && s.hotbar_bottom == 0.995f)
+        s.hotbar_top = Settings{}.hotbar_top;
     clamp(s);
     return s;
 }

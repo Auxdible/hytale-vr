@@ -27,6 +27,7 @@
 #include "../core/item_shape.h"
 #include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
+#include "../core/guard_pose.h"
 #include "../core/hotbar.h"
 #include "../core/offhand.h"
 #include "../core/radial.h"
@@ -391,6 +392,7 @@ Vec3 g_bow_way{0, 0, -1};  // where it pointed when you let go, standing space
 Vec3 g_string_at;          // where its string is, in the bow hand's controller's frame
 bool g_string_known = false;
 // What the triggers do with the held item, for its own animations.
+bool g_blocking = false;  // Hytale's use button is held for a block, if what you hold has one
 bool g_item_charging = false, g_item_eating = false;
 bool g_sprinting = false;
 SoftWalk g_soft_walk;
@@ -1064,7 +1066,9 @@ struct HotbarTouch {
     SlotTouch finger;
     int key = 0;          // the number key being pressed for it
     int press_frames = 0;
+    bool hidden = false;  // the hotbar wasn't there last frame
 } g_touch;
+float g_show_hotbar = 0;  // seconds left to show the hotbar with the VR menu open
 
 Vec3 g_anchor_head{0, 1.6f, 0};
 Vec3 g_anchor_forward{0, 0, -1};
@@ -1558,7 +1562,7 @@ void controls(const FrameContext& context, float dt) {
         }
         // The string creaks harder the further it's pulled.
         if (g_bow.nocked && g_bow.drawn && (g_bow.buzz -= dt) <= 0) {
-            const float tension = std::clamp(pull / kFullDraw, 0.0f, 1.0f);
+            const float tension = std::clamp(pull / kFullPower, 0.0f, 1.0f);
             buzz(string_hand, 0.01f, 90.0f + 80.0f * tension, 0.08f + 0.35f * tension);
             g_bow.buzz = 0.06f;
         }
@@ -1730,6 +1734,7 @@ void controls(const FrameContext& context, float dt) {
     g_attack_held = attacking ? (g_attack_down ? g_attack_held + dt : 0) : 0;
     g_attack_down = attacking;
     input::mouse_button(1, attacking);
+    g_blocking = in_world && (blocking || (use && through));
     input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
@@ -2101,11 +2106,14 @@ void submit_world(int eye, GLuint fbo, int width, int height) {
 void place_hotbar(const Settings& s) {
     const HandView& hand = g_view.hands[s.left_handed ? 1 : 0];
     // With the inventory, a chest or another of Hytale's screens open, that
-    // part of the HUD is a piece of the screen. Our own menu keeps it, to set it up by.
-    const bool screen_open = !g_context.game_relative && !g_context.menu_open;
-    g_view.hotbar = s.hotbar_on_hand && hand.valid && !screen_open;
+    // part of the HUD is a piece of the screen. In front of our own menu it's
+    // only in the way, except while you change how it looks.
+    g_show_hotbar = g_context.menu_open ? std::fmax(g_show_hotbar - g_frame_dt, 0.0f) : 0.0f;
+    const bool playing = g_context.game_relative && !g_context.menu_open;
+    g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
     if (!g_view.hotbar) {
         g_touch.finger = {};
+        g_touch.hidden = true;
         return;
     }
     const float u0 = s.hotbar_left, u1 = s.hotbar_right;
@@ -2118,7 +2126,7 @@ void place_hotbar(const Settings& s) {
                                     ? g_context.render_aspect
                                     : 16.0f / 9.0f;
     const float aspect = (u1 - u0) * window_aspect / (v1 - v0);
-    const Vec3 at = position_of(hand.pose) + Vec3{0, 0.075f, 0};
+    const Vec3 at = position_of(hand.pose) + Vec3{0, s.hotbar_height, 0};
     // Face the eye: the quad's +Z points from the panel to your head.
     const Vec3 back = normalize(g_view.eye - at);
     Vec3 up{0, 1, 0};
@@ -2136,17 +2144,18 @@ void place_hotbar(const Settings& s) {
     const int finger_hand = s.left_handed ? 0 : 1;
     const HandView& finger = g_view.hands[finger_hand];
     int slot = -1;
-    if (finger.valid && g_context.game_relative && !g_context.menu_open) {
+    if (finger.valid && playing) {
         const Vec3 local = transform_point(inverse(g_view.hotbar_model), position_of(finger.pose));
-        if (std::fabs(local.z) < 0.04f && std::fabs(local.x) <= 0.5f && std::fabs(local.y) <= 0.8f)
-            slot = hotbar_slot(local.x + 0.5f);
+        if (on_hotbar(local.x, local.y, local.z)) slot = hotbar_slot(local.x + 0.5f);
         // The off hand's only shows what's in it. Hands brush past it all the
         // time, and its menu takes over the stick; the radial menu opens that.
         if (slot == kOffhandSlot) slot = -1;
     }
     // With both hands on a weapon or a bow's string, the hotbar only gets in the way.
     const bool hands_full = g_two_hands || g_bow.nocked || g_bow.drawn || g_offhand_radial.open || g_radial.open;
-    slot = g_touch.finger.step(slot, hands_full, g_frame_dt);
+    // Nor does a finger that was already there when it came back pick anything.
+    slot = g_touch.finger.step(slot, hands_full || g_touch.hidden, g_frame_dt);
+    g_touch.hidden = !playing;
     if (slot >= 0) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
         g_touch.key = 30 + slot;  // SDL scancodes for 1-9
@@ -2215,6 +2224,7 @@ struct ItemInHand {
     std::vector<blocky::Vertex> mesh, next;
     uint64_t serial = 0;
     bool main = false;  // the hotbar's item, not the off hand's
+    float guard = 0;    // 0..1: how far it's turned to block
     GripEdit edit;      // where you moved its grips to
 } g_items[2];
 uint64_t g_item_mesh_serial = 1;
@@ -2262,7 +2272,7 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     for (int hand = 0; hand < 2; ++hand) {
         ItemInHand& in = g_items[hand];
         if (!setup.grip_valid[hand]) now[hand] = nullptr;
-        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.loaded = now[hand];
+        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.guard = 0, in.loaded = now[hand];
         in.main = hand == main || (in.loaded && in.loaded == now[main]);
         setup.own_item[hand] = in.loaded != nullptr;
         if (!in.loaded) continue;
@@ -2279,7 +2289,6 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const float k = item_unit(s) * std::max(s.world_scale, 0.1f);
         setup.own_reach = held->item.reach * k;
         setup.own_tail = held->item.tail * k;
-        setup.own_flash = held::flash_shift(held->item);
         setup.own_model = item_fix_key(held->item.info.id);
     }
 }
@@ -2628,11 +2637,23 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const Mat4 moved = edited_hold(s, in.edit);
         Mat4 axes = g_hmd * setup.grip[hand] * item_to_grip(item) * inverse_rigid(moved);
         const Mat4 palm = g_view.hands[hand].pose * translation(kPalm);
+        // Blocking with a shield if there's one, else with the weapon.
+        const Mat4 fist = axes;
+        const bool shield = item.info.kind == "shield";
+        const bool guard = s.guard_pose && g_blocking && !g_two_hands &&
+                           (shield || (!g_shield_ready && in.main && guards(item.info.kind, item.info.id)));
+        in.guard = std::clamp(in.guard + (guard ? 1.0f : -1.0f) * g_frame_dt / 0.12f, 0.0f, 1.0f);
+        if (in.guard > 0) {
+            const float eased = in.guard * in.guard * (3 - 2 * in.guard);
+            const Vec3 ahead = level_ahead(g_hmd);
+            axes = shield ? guard_shield(axes, ahead, eased) : guard_blade(axes, ahead, hand == 1, eased);
+            setup.grip[hand] = inverse_rigid(g_hmd) * axes * moved * inverse_rigid(item_to_grip(item));
+        }
         Mat4 mesh = axes * moved;
         if (item.bow && hand == main) {
             const HandView& string = g_view.hands[1 - hand];
             const Vec3 grip = position_of(axes);
-            const Vec3 fingers = hand_point(s, 1 - hand);
+            const Vec3 at = hand_point(s, 1 - hand), fingers = drawn_string(grip, at);
             in.state.nocked = g_bow.nocked && string.valid;
             if (in.state.nocked) {
                 // The arrow points from your fingers past the bow hand. A
@@ -2659,6 +2680,11 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
                 // The limbs bend as far as Hytale has drawn, so you see a shot
                 // gain its strength even when you pull faster than that. They
                 // are all the way back, and the string lights up, at full strength.
+                // Pulled further, your hand stays on the string where it stopped.
+                HandView& pulling = g_view.hands[1 - hand];
+                pulling.placed = true;
+                pulling.palm = translation(fingers - at) * pulling.pose * translation(kPalm);
+                pulling.fist = Mat4{};
                 in.state.draw = std::min(std::clamp(length(grip - fingers) / kFullPower, 0.0f, 1.0f), g_bow.power());
             }
             const float lit = g_bow.full() ? 1.0f : 0.0f;
@@ -2669,7 +2695,12 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (fix & 1) mesh = mesh * (item.aimed ? rotation_z(3.14159265f) : rotation_y(3.14159265f));
         if (fix & 2) mesh = mesh * rotation_x(3.14159265f);
         show_item(s, hand, mesh);
-        close_fist(s, hand, palm, axes, item.fist);
+        // Hytale's effects on it, a gun's muzzle flash moved to its barrel.
+        setup.own_place[hand] = inverse_rigid(g_hmd) * mesh * scale({unit, unit, unit}) *
+                                translation({0, held::flash_shift(item), 0}) * item.hold;
+        setup.own_placed[hand] = true;
+        // A shield turns around its handle inside the fist.
+        close_fist(s, hand, palm, shield ? fist : axes, item.fist);
     }
     // Your other hand on a two-handed item slides onto it.
     const int off = 1 - main;
@@ -3171,6 +3202,7 @@ HeldGrips held_grips() {
     return out;
 }
 void show_grip_areas() { g_show_areas = 3; }
+void show_hotbar() { g_show_hotbar = 2; }
 
 void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     LARGE_INTEGER began, waiting;

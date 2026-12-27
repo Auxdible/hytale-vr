@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <iterator>
 
+#include "vrmath.h"
+
 namespace hvr {
 
 // How long Hytale draws to reach each strength, seconds.
@@ -24,8 +26,15 @@ constexpr float bow_hold(int step, bool quick) {
     if (!quick) return kBowLead + kBowSteps[step];
     return 0.15f + kBowSteps[step] * kQuickDraw / kBowSteps[kBowStepCount - 1] + (step == kBowStepCount - 1 ? 0.04f : 0.0f);
 }
-constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
-constexpr float kFullPower = 0.75f * kFullDraw;  // a pull this long already shoots as hard as it can
+constexpr float kFullPower = 0.38f;  // meters of pull: the string stops there, and a shot is as hard as it can be
+
+// Where the string is while a hand holds it: with the fingers, but no further
+// from the bow than a full pull. Only what's drawn; the pull itself is the hand's.
+inline Vec3 drawn_string(Vec3 grip, Vec3 fingers) {
+    const Vec3 back = fingers - grip;
+    const float pull = length(back);
+    return pull > kFullPower ? grip + back * (kFullPower / pull) : fingers;
+}
 
 // The strength a pull (meters) asks for, 1 to 5. The last fifth or so of the
 // way is all full strength, so short arms and a hand at the cheek reach it.

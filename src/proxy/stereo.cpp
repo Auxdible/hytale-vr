@@ -225,6 +225,8 @@ struct ProgramInfo {
     bool world_text = false; // names over players and the like
     GLint shading = -1;   // uSSAOTexture, in the program that lights the picture
     GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
+    GLint other_hand = -1, held_at = -1;  // hvrOtherHand and hvrHeldAt, for held items' effects
+    uint64_t other_hand_serial = 0;       // which g_held_effects they hold; 0 is off, as linked
     std::vector<UniformPatch> patches;
 };
 std::unordered_map<GLuint, ProgramInfo> g_programs;
@@ -240,10 +242,13 @@ float g_fp_model[16] = {};                 // the last uModelMatrix set in a fir
 // identity. The held item is moved to your hand by its model matrix, which
 // particles don't use, so this carries them along: it takes Hytale's own
 // first-person space to where the held item was moved.
-Mat4 g_fp_particle_view;
-uint64_t g_fp_particle_serial = 1;  // bumped when it changes; 0 stands for identity
-int g_fp_particle_frame = -100;     // the frame it was last set
-bool g_fp_particle_main = false;    // set this frame by the item in your main hand
+struct HeldEffects {
+    Mat4 view;
+    Vec3 at;           // where Hytale holds the item, in that first-person space
+    int frame = -100;  // the frame it was last set
+};
+HeldEffects g_held_effects[2];     // [0] your main hand's, [1] the other's
+uint64_t g_held_effects_serial = 1;  // bumped when they change; 0 stands for none
 
 // --- SceneData buffers ---
 
@@ -756,6 +761,8 @@ ProgramInfo& program_info(GLuint program) {
         std::lock_guard lock(g_relink_mutex);
         info.first_person = g_fp_programs.count(program) > 0;
         info.cull = glr.glGetUniformLocation(program, "hvrCull");
+        info.other_hand = glr.glGetUniformLocation(program, "hvrOtherHand");
+        info.held_at = glr.glGetUniformLocation(program, "hvrHeldAt");
         if (info.first_person) info.model_matrix = glr.glGetUniformLocation(program, "uModelMatrix");
     }
     info.shading = glr.glGetUniformLocation(program, "uSSAOTexture");
@@ -1096,21 +1103,38 @@ EyeUbo* refresh_scene(GLuint buffer, GLintptr offset, GLsizeiptr size) {
     return &ubo;
 }
 
+bool held_effects_fresh(int i) { return g_setup.hytale_hand && g_frame - g_held_effects[i].frame <= 2; }
+
 // Puts the held item's move into the eye copies' FirstPersonViewMatrix, so
 // first-person particles follow the item into your hand instead of staying in
 // front of your face. Back to Hytale's identity once no item has been moved
 // for a couple of frames.
 void sync_fp_particle_view(EyeUbo& ubo) {
-    const bool fresh = g_setup.hytale_hand && g_frame - g_fp_particle_frame <= 2;
-    const uint64_t want = fresh ? g_fp_particle_serial : 0;
+    const bool main = held_effects_fresh(0), other = held_effects_fresh(1);
+    // The item in your main hand, or else the other one.
+    const uint64_t want = main || other ? g_held_effects_serial * 4 + main + 2 * other : 0;
     if (ubo.fp_view_serial == want) return;
-    const Mat4 view = fresh ? g_fp_particle_view : Mat4{};
+    const Mat4 view = main ? g_held_effects[0].view : other ? g_held_effects[1].view : Mat4{};
     for (GLuint b : ubo.buffer) {
         glr.glBindBuffer(gl::COPY_WRITE_BUFFER, b);
         glr.glBufferSubData(gl::COPY_WRITE_BUFFER, sd::kFirstPersonView * 4, sizeof(view.m), view.m);
     }
     glr.glBindBuffer(gl::COPY_WRITE_BUFFER, t.buffers[buffer_slot(gl::COPY_WRITE_BUFFER)]);
     ubo.fp_view_serial = want;
+}
+
+// With an item in each hand, the effects' shaders sort out whose is whose (see
+// add_held_effects_fix).
+void sync_other_hand(ProgramInfo& info) {
+    if (info.other_hand < 0 || info.held_at < 0) return;
+    const bool both = held_effects_fresh(0) && held_effects_fresh(1);
+    const uint64_t want = both ? g_held_effects_serial : 0;
+    if (info.other_hand_serial == want) return;
+    info.other_hand_serial = want;
+    const Vec3 a = g_held_effects[0].at, b = g_held_effects[1].at;
+    const GLfloat at[8] = {a.x, a.y, a.z, 1, b.x, b.y, b.z, both ? 1.0f : 0.0f};
+    glr.glUniform4fv(info.held_at, 2, at);
+    if (both) glr.glUniformMatrix4fv(info.other_hand, 1, gl::FALSE_, g_held_effects[1].view.m);
 }
 
 void bind_eye_ubo(const Pending& p, int eye) {
@@ -2414,7 +2438,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
                 g_pending = Pending{};
                 return false;
             }
-            if (p.eye_ubo) sync_fp_particle_view(*p.eye_ubo);
+            if (p.eye_ubo) sync_fp_particle_view(*p.eye_ubo), sync_other_hand(info);
             if (p.eye_ubo) {
                 p.ubo_index = info.scene_binding;
                 bind_eye_ubo(p, p.first);
@@ -2715,6 +2739,28 @@ ItemShape learn_item_shape(GLsizei count, const DrawElements& elements, int side
 float held_item_reach() { return g_frame - g_held_reach_frame < 30 ? g_held_reach : 0.0f; }
 float held_item_tail() { return g_frame - g_held_reach_frame < 30 ? g_held_tail : 0.0f; }
 
+namespace {
+
+// Which of Hytale's hands holds what it's drawing. Its left is at -x, but arms
+// cross in some moves (two daggers drawn back for a leap), so an item seen on
+// one side for a while stays that hand's.
+bool drawn_by_right_hand(float x, const DrawElements& elements, GLsizei count) {
+    struct Seen {
+        int score = 0;  // frames on the right, less those on the left
+        int frame = -100;
+    };
+    static std::map<std::tuple<GLint, uintptr_t, GLsizei>, Seen> seen;
+    if (t.vao < 0) glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &t.vao);
+    if (seen.size() > 64) seen.clear();
+    Seen& item = seen[{t.vao, reinterpret_cast<uintptr_t>(elements.indices) + static_cast<uintptr_t>(elements.base_vertex), count}];
+    if (g_frame - item.frame > 10) item.score = 0;
+    item.score = std::clamp(item.score + (x >= 0 ? 1 : -1), -300, 300);
+    item.frame = g_frame;
+    return std::abs(item.score) >= 30 ? item.score > 0 : x >= 0;
+}
+
+}  // namespace
+
 bool move_first_person(GLsizei count, const DrawElements& elements) {
     g_fp_moved_location = -1;
     if (!g_setup.hytale_hand || !t.program || !active()) return false;
@@ -2728,7 +2774,7 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
     int side = g_setup.item_hand;
     // Hytale's off-hand item (its left, at -x) goes in your other hand when
     // it's holding one in each.
-    const bool hytale_right = model.at(0, 3) >= 0;
+    const bool hytale_right = drawn_by_right_hand(model.at(0, 3), elements, count);
     const bool arm = is_arm_piece(model, size);
     if (g_setup.own_model && g_setup.own_item[g_setup.item_hand]) {
         g_held_model = g_setup.own_model, g_held_model_frame = g_frame, g_held_slender = false;
@@ -2755,28 +2801,23 @@ bool move_first_person(GLsizei count, const DrawElements& elements) {
         for (int r = 0; r < 3; ++r) grip.at(r, 3) *= g_setup.world_scale;
         const float k = size * g_setup.item_size * 0.7f;
         const bool main = side == g_setup.item_hand;
-        // Particles follow the item in your main hand, or else the other one.
+        // Its effects go with it.
         const auto carry_particles = [&](const Mat4& placed) {
-            if (g_fp_particle_frame != g_frame) g_fp_particle_main = false;
-            if (!main && g_fp_particle_main) return;
+            HeldEffects& effects = g_held_effects[main ? 0 : 1];
             const Mat4 view = placed * inverse(model);
-            if (std::memcmp(view.m, g_fp_particle_view.m, sizeof(view.m)) != 0) {
-                g_fp_particle_view = view;
-                ++g_fp_particle_serial;
+            const Vec3 at = transform_point(inverse(view), position_of(grip));
+            if (std::memcmp(view.m, effects.view.m, sizeof(view.m)) != 0 ||
+                std::memcmp(&at, &effects.at, sizeof(at)) != 0) {
+                effects.view = view, effects.at = at;
+                ++g_held_effects_serial;
             }
-            g_fp_particle_frame = g_frame;
-            g_fp_particle_main = main;
+            effects.frame = g_frame;
         };
         if (g_setup.own_item[side]) {
-            // We draw this one: Hytale's stays hidden. A model's own axes in
-            // the grip's: up is z, ahead x (or for a crossbow -y and z).
-            Mat4 axes;
-            for (int i = 0; i < 3; ++i) axes.at(i, i) = 0;
-            if (g_setup.held == EyeSetup::Held::Crossbow || g_setup.held == EyeSetup::Held::Aimed)
-                axes.at(0, 0) = -1, axes.at(1, 1) = -1, axes.at(2, 2) = 1;
-            else
-                axes.at(1, 0) = 1, axes.at(2, 1) = 1, axes.at(0, 2) = 1;
-            carry_particles(grip * axes * scale({k, k, k}) * translation({0, main ? g_setup.own_flash : 0.0f, 0}));
+            // We draw this one: Hytale's stays hidden. Hytale's matrix takes
+            // the same units the model is made in, its grip not at 0.
+            const float ws = g_setup.world_scale;
+            if (g_setup.own_placed[side]) carry_particles(scale({ws, ws, ws}) * g_setup.own_place[side]);
             glr.glUniformMatrix4fv(info.model_matrix, 1, gl::FALSE_, moved.m);
             g_fp_moved_location = info.model_matrix;
             return true;

@@ -185,6 +185,31 @@ inline bool add_culling_fix(std::string& source) {
     return true;
 }
 
+// Hytale places the effects of what you hold (a charging blade's rings and
+// sparks, a strike's trail) with FirstPersonViewMatrix, one for all of them.
+// With an item in each hand they need one each: hvrOtherHand is your other
+// hand's, for effects nearer to where Hytale holds that item (hvrHeldAt[1])
+// than to the main one (hvrHeldAt[0]). hvrHeldAt[1].w 0 turns it off. Items are
+// drawn smaller in your hand than Hytale's, and sprites that face you shrink
+// with them.
+inline bool add_held_effects_fix(std::string& source) {
+    const std::string view = "mat4 viewMatrix = isFirstPerson == 1 ? FirstPersonViewMatrix : ViewMatrix;";
+    const std::string sprite = "positionVS.xyz += offsetVS;", begin = "void beginFXVertex(";
+    if (source.find("hvrOtherHand") != std::string::npos) return false;
+    const size_t begin_at = source.find(begin), view_at = source.find(view);
+    if (begin_at == std::string::npos || view_at == std::string::npos || view_at < begin_at) return false;
+    // Where the effect comes from. A trail may not say, so go by its strip.
+    std::string at = "vec3 hvrAt = worldMatrix[3].xyz;\n    ";
+    if (source.find("vertTopLeftPosition;") != std::string::npos)
+        at += "if (dot(hvrAt, hvrAt) < 1e-6) hvrAt = (worldMatrix * vec4((vertTopLeftPosition + vertBottomRightPosition) * 0.5, 1.0)).xyz;\n    ";
+    replace_all(source, view,
+                at + "bool hvrOther = hvrHeldAt[1].w > 0.5 && distance(hvrAt, hvrHeldAt[1].xyz) < distance(hvrAt, hvrHeldAt[0].xyz);\n"
+                     "    mat4 viewMatrix = isFirstPerson == 1 ? (hvrOther ? hvrOtherHand : FirstPersonViewMatrix) : ViewMatrix;");
+    replace_all(source, sprite, "positionVS.xyz += isFirstPerson == 1 ? offsetVS * length(viewMatrix[0].xyz) : offsetVS;");
+    source.insert(begin_at, "uniform mat4 hvrOtherHand;\nuniform vec4 hvrHeldAt[2];\n");
+    return true;
+}
+
 // Returns true when the shader had Hytale's light cluster code and was changed.
 inline bool add_light_fix(std::string& source) {
     const char* fetch = "void fetchClusterData(vec2 screenUV, float depthVS, isampler3D lightGridTexture";

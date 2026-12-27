@@ -427,12 +427,16 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Ammo count beside bows, crossbows and guns", &s.show_ammo);
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
-        changed |= slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
+        bool moved = slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
+        moved |= slider("Hotbar height above your hand", &s.hotbar_height, 0.03f, 0.35f, "%.2f m");
+        hint("It's hidden while this menu is open, and shows for a moment when you change it.");
         hint("Where the hotbar is on your monitor, from the off hand's slot to the last one, to cut it out of the HUD:");
-        changed |= slider("Hotbar left edge", &s.hotbar_left, 0.0f, 0.95f, "%.2f");
-        changed |= slider("Hotbar right edge", &s.hotbar_right, 0.05f, 1.0f, "%.2f");
-        changed |= slider("Hotbar top edge", &s.hotbar_top, 0.0f, 0.95f, "%.2f");
-        changed |= slider("Hotbar bottom edge", &s.hotbar_bottom, 0.02f, 1.0f, "%.2f");
+        moved |= slider("Hotbar left edge", &s.hotbar_left, 0.0f, 0.95f, "%.2f");
+        moved |= slider("Hotbar right edge", &s.hotbar_right, 0.05f, 1.0f, "%.2f");
+        moved |= slider("Hotbar top edge", &s.hotbar_top, 0.0f, 0.95f, "%.2f");
+        moved |= slider("Hotbar bottom edge", &s.hotbar_bottom, 0.02f, 1.0f, "%.2f");
+        if (moved) session::show_hotbar();
+        changed |= moved;
     }
     changed |= ImGui::Checkbox("Aim with your hand", &s.aim_with_hand);
     hint("Hytale aims, breaks and places where your right controller points instead of where you look.");
@@ -444,6 +448,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
+    changed |= ImGui::Checkbox("Hold it in front of you while blocking", &s.guard_pose);
+    hint("Your shield turns to face ahead and your weapon crosses in front of you, as Hytale's characters block.");
     changed |= ImGui::Checkbox("Bows are ready as fast as you pull", &s.quick_bow);
     hint("Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull. Needs the server plugin.");
     changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);

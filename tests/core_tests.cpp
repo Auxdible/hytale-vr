@@ -9,6 +9,7 @@
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/gaze_cull.h"
+#include "../src/core/guard_pose.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
@@ -165,6 +166,19 @@ void test_stick() {
                              "maxDepth = max(depth < hvrCull.z ? max(1.0, hvrCull.z) : depth, maxDepth);\n",
               "hidden things tested for both eyes");
         check(!add_culling_fix(culling), "culling fix only once");
+        std::string trail = "void beginFXVertex(out int config)\n{\n}\np = vertTopLeftPosition;\n"
+                            "mat4 viewMatrix = isFirstPerson == 1 ? FirstPersonViewMatrix : ViewMatrix;\n";
+        std::string sparks = "void beginFXVertex(out int config)\n{\n}\n"
+                             "mat4 viewMatrix = isFirstPerson == 1 ? FirstPersonViewMatrix : ViewMatrix;\n"
+                             "positionVS.xyz += offsetVS;\n";
+        check(add_held_effects_fix(trail) && add_held_effects_fix(sparks) &&
+                  trail.rfind("uniform mat4 hvrOtherHand;\nuniform vec4 hvrHeldAt[2];\nvoid beginFXVertex", 0) == 0 &&
+                  trail.find("(hvrOther ? hvrOtherHand : FirstPersonViewMatrix)") != std::string::npos &&
+                  trail.find("vertBottomRightPosition") != std::string::npos &&
+                  sparks.find("vertBottomRightPosition") == std::string::npos &&
+                  sparks.find("offsetVS * length(viewMatrix[0].xyz)") != std::string::npos,
+              "each hand's item has its own effects");
+        check(!add_held_effects_fix(trail) && !add_held_effects_fix(sparks), "held effects fix only once");
         std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
                              "sin(texCoords.y * uDistortionFrequency)\n";
         check(add_ripple_fix(ripple) && ripple.find("(texCoords.x + hvrViewCenter.x)") != std::string::npos,
@@ -291,6 +305,8 @@ void test_settings_round_trip() {
     for (int i = 0; i < 9; ++i) all = all && slot_at(609.0f + 78.0f * (i + 0.5f)) == i;
     check(all, "the middle of each hotbar slot picks it");
     check(hotbar_slot(-0.1f) == -1 && hotbar_slot(1.1f) == -1, "nothing beside the hotbar");
+    check(on_hotbar(0, 0, 0) && on_hotbar(0.45f, -0.45f, 0.03f) && on_hotbar(0, 0.7f, 0), "a finger on or just above the hotbar touches it");
+    check(!on_hotbar(0, -0.6f, 0) && !on_hotbar(0, 0, 0.05f) && !on_hotbar(0.6f, 0, 0), "one below it, in front of it or beside it doesn't");
 }
 
 void test_stereo_math() {
@@ -1705,7 +1721,7 @@ void shoot(float pull, float seconds, float dt, float& late, float& counted, boo
 
 void test_bow() {
     using namespace hvr;
-    check(bow_strength(0.05f) == 1 && bow_strength(0.45f) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.3f) == 3,
+    check(bow_strength(0.05f) == 1 && bow_strength(kFullPower) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.25f) == 3,
           "a longer pull asks for a stronger shot");
     for (const float dt : {1 / 90.0f, 1 / 25.0f}) {
         float late, counted;
@@ -1723,6 +1739,12 @@ void test_bow() {
         shoot(0.16f, 0.35f, dt, late, counted, true);
         check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
+    const Vec3 short_pull = drawn_string({0, 1, 0}, {0, 1, 0.3f}), long_pull = drawn_string({0, 1, 0}, {0, 1, 0.9f});
+    check(near(short_pull.z, 0.3f) && near(long_pull.z, kFullPower) && near(long_pull.y, 1),
+          "the string follows your fingers, but stops at a full pull");
+    float far_late, far_counted;
+    shoot(0.9f, 0.5f, 1 / 90.0f, far_late, far_counted, true);
+    check(far_late == 0 && far_counted > kQuickDraw, "and a hand that went further still shoots at full strength");
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
     bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);
@@ -2025,7 +2047,36 @@ static void test_strings() {
         }
 }
 
+static void test_guard() {
+    using namespace hvr;
+    check(guards("weapon", "Weapon_Sword_Iron") && guards("weapon", "Weapon_Battleaxe_Iron") && guards("spear", "Weapon_Spear_Iron") &&
+              !guards("weapon", "Weapon_Axe_Iron") && !guards("weapon", "Weapon_Longsword_Iron") && !guards("food", "Fish"),
+          "only what Hytale blocks with");
+    // Item axes in a hand pointing ahead (-z): +x to the left, +y up, +z ahead.
+    const Mat4 hand = translation({0.2f, 1.2f, -0.4f}) * rotation_y(3.14159265f);
+    const Vec3 ahead = level_ahead(Mat4{});
+    const Mat4 shield = guard_shield(hand, ahead, 1);
+    check(length(transform_direction(shield, {1, 0, 0}) - ahead) < 1e-4f, "a shield faces ahead");
+    check(length(transform_direction(shield, {0, 1, 0}) - Vec3{0, 1, 0}) < 1e-4f &&
+              length(position_of(shield) - position_of(hand)) < 1e-5f, "around its handle, in the same hand");
+    check(length(transform_direction(guard_shield(shield, ahead, 1), {1, 0, 0}) - ahead) < 1e-4f, "one that does already stays");
+    check(length(transform_direction(guard_shield(hand, ahead, 0), {1, 0, 0}) - Vec3{-1, 0, 0}) < 1e-4f, "nothing turns without a block");
+    const Vec3 right = transform_direction(guard_blade(hand, ahead, true, 1), {0, 1, 0});
+    const Vec3 left = transform_direction(guard_blade(hand, ahead, false, 1), {0, 1, 0});
+    check(right.x < -0.5f && right.y > 0.3f && std::fabs(right.z) < 0.1f, "a blade in the right hand crosses to the left");
+    check(std::fabs(left.x + right.x) < 1e-4f, "and in the left to the right");
+    const Mat4 blade = guard_blade(hand * rotation_x(1.2f), ahead, true, 0.5f);
+    const Vec3 x = transform_direction(blade, {1, 0, 0}), y = transform_direction(blade, {0, 1, 0}), z = transform_direction(blade, {0, 0, 1});
+    check(std::fabs(length(x) - 1) < 1e-4f && std::fabs(dot(y, z)) < 1e-4f && length(cross(x, y) - z) < 1e-4f, "it only turns on the way");
+    check(length(level_ahead(rotation_x(1.5707963f))) == 0, "no way ahead looking straight up");
+    // The name of the item you pick, 40 high from 126 up, fits in the hotbar's piece.
+    check((1 - Settings{}.hotbar_top) * 1080 > 166, "the item's name fits over the hotbar");
+    check(near(parse_settings("hotbar_left = 0.2604\nhotbar_right = 0.69\nhotbar_top = 0.862\nhotbar_bottom = 0.995\n").hotbar_top,
+               Settings{}.hotbar_top), "a saved place that cut it off grows");
+}
+
 int main() {
+    test_guard();
     test_strings();
     test_world_ui();
     test_swing_trail();
