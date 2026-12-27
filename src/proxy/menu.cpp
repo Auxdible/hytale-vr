@@ -448,6 +448,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
+    changed |= ImGui::Checkbox("Hold it in front of you while blocking", &s.guard_pose);
+    hint("Your shield turns to face ahead and your weapon crosses in front of you, as Hytale's characters block.");
     changed |= ImGui::Checkbox("Bows are ready as fast as you pull", &s.quick_bow);
     hint("Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull. Needs the server plugin.");
     changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);

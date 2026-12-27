@@ -109,6 +109,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("trigger_strikes", s.trigger_strikes);
     visit("raise_shield", s.raise_shield);
+    visit("guard_pose", s.guard_pose);
     visit("quick_bow", s.quick_bow);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
     visit("crossbow_touch_reload", s.crossbow_touch_reload);
@@ -243,6 +244,9 @@ Settings parse_settings(const std::string& text) {
         s.hotbar_top = defaults.hotbar_top;
         s.hotbar_width *= (defaults.hotbar_right - defaults.hotbar_left) / 0.38f;
     }
+    // After that it still cut off the top of the item's name, which shows when you pick a slot.
+    if (s.hotbar_left == 0.2604f && s.hotbar_right == 0.69f && s.hotbar_top == 0.862f && s.hotbar_bottom == 0.995f)
+        s.hotbar_top = Settings{}.hotbar_top;
     clamp(s);
     return s;
 }

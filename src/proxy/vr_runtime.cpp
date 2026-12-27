@@ -27,6 +27,7 @@
 #include "../core/item_shape.h"
 #include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
+#include "../core/guard_pose.h"
 #include "../core/hotbar.h"
 #include "../core/offhand.h"
 #include "../core/radial.h"
@@ -391,6 +392,7 @@ Vec3 g_bow_way{0, 0, -1};  // where it pointed when you let go, standing space
 Vec3 g_string_at;          // where its string is, in the bow hand's controller's frame
 bool g_string_known = false;
 // What the triggers do with the held item, for its own animations.
+bool g_blocking = false;  // Hytale's use button is held for a block, if what you hold has one
 bool g_item_charging = false, g_item_eating = false;
 bool g_sprinting = false;
 SoftWalk g_soft_walk;
@@ -1732,6 +1734,7 @@ void controls(const FrameContext& context, float dt) {
     g_attack_held = attacking ? (g_attack_down ? g_attack_held + dt : 0) : 0;
     g_attack_down = attacking;
     input::mouse_button(1, attacking);
+    g_blocking = in_world && (blocking || (use && through));
     input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
@@ -2221,6 +2224,7 @@ struct ItemInHand {
     std::vector<blocky::Vertex> mesh, next;
     uint64_t serial = 0;
     bool main = false;  // the hotbar's item, not the off hand's
+    float guard = 0;    // 0..1: how far it's turned to block
     GripEdit edit;      // where you moved its grips to
 } g_items[2];
 uint64_t g_item_mesh_serial = 1;
@@ -2268,7 +2272,7 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     for (int hand = 0; hand < 2; ++hand) {
         ItemInHand& in = g_items[hand];
         if (!setup.grip_valid[hand]) now[hand] = nullptr;
-        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.loaded = now[hand];
+        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.guard = 0, in.loaded = now[hand];
         in.main = hand == main || (in.loaded && in.loaded == now[main]);
         setup.own_item[hand] = in.loaded != nullptr;
         if (!in.loaded) continue;
@@ -2634,6 +2638,18 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const Mat4 moved = edited_hold(s, in.edit);
         Mat4 axes = g_hmd * setup.grip[hand] * item_to_grip(item) * inverse_rigid(moved);
         const Mat4 palm = g_view.hands[hand].pose * translation(kPalm);
+        // Blocking with a shield if there's one, else with the weapon.
+        const Mat4 fist = axes;
+        const bool shield = item.info.kind == "shield";
+        const bool guard = s.guard_pose && g_blocking && !g_two_hands &&
+                           (shield || (!g_shield_ready && in.main && guards(item.info.kind, item.info.id)));
+        in.guard = std::clamp(in.guard + (guard ? 1.0f : -1.0f) * g_frame_dt / 0.12f, 0.0f, 1.0f);
+        if (in.guard > 0) {
+            const float eased = in.guard * in.guard * (3 - 2 * in.guard);
+            const Vec3 ahead = level_ahead(g_hmd);
+            axes = shield ? guard_shield(axes, ahead, eased) : guard_blade(axes, ahead, hand == 1, eased);
+            setup.grip[hand] = inverse_rigid(g_hmd) * axes * moved * inverse_rigid(item_to_grip(item));
+        }
         Mat4 mesh = axes * moved;
         if (item.bow && hand == main) {
             const HandView& string = g_view.hands[1 - hand];
@@ -2680,7 +2696,8 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (fix & 1) mesh = mesh * (item.aimed ? rotation_z(3.14159265f) : rotation_y(3.14159265f));
         if (fix & 2) mesh = mesh * rotation_x(3.14159265f);
         show_item(s, hand, mesh);
-        close_fist(s, hand, palm, axes, item.fist);
+        // A shield turns around its handle inside the fist.
+        close_fist(s, hand, palm, shield ? fist : axes, item.fist);
     }
     // Your other hand on a two-handed item slides onto it.
     const int off = 1 - main;

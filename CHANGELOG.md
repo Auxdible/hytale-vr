@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Blocking holds things in front of you: your shield turns around its handle to
+  face ahead, where it used to stay edge-on, and a sword, dagger, mace,
+  battleaxe or spear crosses in front of you. A weapon held in both hands stays
+  as you hold it. "Hold it in front of you while blocking" (VR menu) turns it off.
+- The item's name over the hand's hotbar is no longer cut off at the top.
 - A bow's string and arrow stop at a full pull, 38 cm back, and your hand stays
   on the string when your real one goes further. That's also all the pull a full
   strength shot needs.

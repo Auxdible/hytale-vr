@@ -9,6 +9,7 @@
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/gaze_cull.h"
+#include "../src/core/guard_pose.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
@@ -2033,7 +2034,36 @@ static void test_strings() {
         }
 }
 
+static void test_guard() {
+    using namespace hvr;
+    check(guards("weapon", "Weapon_Sword_Iron") && guards("weapon", "Weapon_Battleaxe_Iron") && guards("spear", "Weapon_Spear_Iron") &&
+              !guards("weapon", "Weapon_Axe_Iron") && !guards("weapon", "Weapon_Longsword_Iron") && !guards("food", "Fish"),
+          "only what Hytale blocks with");
+    // Item axes in a hand pointing ahead (-z): +x to the left, +y up, +z ahead.
+    const Mat4 hand = translation({0.2f, 1.2f, -0.4f}) * rotation_y(3.14159265f);
+    const Vec3 ahead = level_ahead(Mat4{});
+    const Mat4 shield = guard_shield(hand, ahead, 1);
+    check(length(transform_direction(shield, {1, 0, 0}) - ahead) < 1e-4f, "a shield faces ahead");
+    check(length(transform_direction(shield, {0, 1, 0}) - Vec3{0, 1, 0}) < 1e-4f &&
+              length(position_of(shield) - position_of(hand)) < 1e-5f, "around its handle, in the same hand");
+    check(length(transform_direction(guard_shield(shield, ahead, 1), {1, 0, 0}) - ahead) < 1e-4f, "one that does already stays");
+    check(length(transform_direction(guard_shield(hand, ahead, 0), {1, 0, 0}) - Vec3{-1, 0, 0}) < 1e-4f, "nothing turns without a block");
+    const Vec3 right = transform_direction(guard_blade(hand, ahead, true, 1), {0, 1, 0});
+    const Vec3 left = transform_direction(guard_blade(hand, ahead, false, 1), {0, 1, 0});
+    check(right.x < -0.5f && right.y > 0.3f && std::fabs(right.z) < 0.1f, "a blade in the right hand crosses to the left");
+    check(std::fabs(left.x + right.x) < 1e-4f, "and in the left to the right");
+    const Mat4 blade = guard_blade(hand * rotation_x(1.2f), ahead, true, 0.5f);
+    const Vec3 x = transform_direction(blade, {1, 0, 0}), y = transform_direction(blade, {0, 1, 0}), z = transform_direction(blade, {0, 0, 1});
+    check(std::fabs(length(x) - 1) < 1e-4f && std::fabs(dot(y, z)) < 1e-4f && length(cross(x, y) - z) < 1e-4f, "it only turns on the way");
+    check(length(level_ahead(rotation_x(1.5707963f))) == 0, "no way ahead looking straight up");
+    // The name of the item you pick, 40 high from 126 up, fits in the hotbar's piece.
+    check((1 - Settings{}.hotbar_top) * 1080 > 166, "the item's name fits over the hotbar");
+    check(near(parse_settings("hotbar_left = 0.2604\nhotbar_right = 0.69\nhotbar_top = 0.862\nhotbar_bottom = 0.995\n").hotbar_top,
+               Settings{}.hotbar_top), "a saved place that cut it off grows");
+}
+
 int main() {
+    test_guard();
     test_strings();
     test_world_ui();
     test_swing_trail();
