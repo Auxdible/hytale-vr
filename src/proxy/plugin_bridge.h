@@ -41,9 +41,11 @@ std::string format_move_message(int id, int climb, int hold, int hands, const fl
 // look. power 1 is as hard as Hytale throws, and pointed a tap that throws as
 // Hytale would. Answered "THROWN id thrown", or why it wasn't.
 std::string format_throw_message(int id, const HandRay& ray, float power, bool pointed, const float look[3]);
+// Asks what your hands could use: "USE id hands" (1 left + 2 right), look, and
+// the left and right palms. Answered "USE id hands" and the way to look for each.
+std::string format_use_message(int id, int hands, const float look[3], const float palms[2][3]);
 // A hand closing on something flying: "CATCH hand px py pz" and look. Answered
 // "CATCH hand caught hand|bag <item>", or why it wasn't.
-std::string format_use_message(int id, int hands, const float look[3], const float palms[2][3]);
 std::string format_catch_message(int hand, const float palm[3], const float look[3]);
 // A moving weapon or shield, reach along the ray and width around it:
 // "GUARD hand ox oy oz dx dy dz reach width mx my mz" and look. "PARRY" comes
