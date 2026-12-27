@@ -28,6 +28,7 @@
 #include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
 #include "../core/guard_pose.h"
+#include "../core/body_grab.h"
 #include "../core/hotbar.h"
 #include "../core/offhand.h"
 #include "../core/radial.h"
@@ -223,6 +224,7 @@ RadialMenu g_radial;
 StickRadial g_offhand_radial;
 bool g_offhand_closing = false;  // it just closed, and what closed it is still held
 OffhandSlots g_offhand;  // as the server plugin last said
+HotbarItems g_hotbar;    // likewise
 std::atomic<uint64_t> g_open_chat{0};  // asked for from the VR menu: open it if you're playing by then (0 = no)
 // A key pressed from the radial menu, held for at least this long.
 struct RadialKey {
@@ -528,7 +530,7 @@ void poll_plugin(const Settings& s) {
             items::take_file(line);
             continue;
         }
-        if (parse_offhand(line, g_offhand)) continue;
+        if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar)) continue;
         // "STRIKE <cut|stab>[ hit]": Hytale's attack went off, and hit something.
         if (line.rfind("STRIKE ", 0) == 0) {
             if (!g_strikes_told) logf("Plugin: says when Hytale strikes");
@@ -588,6 +590,7 @@ void poll_plugin(const Settings& s) {
         g_teleport.forget_plugin(), g_arcs_asked.clear();
         g_climb.forget_plugin(), g_strokes = {};
         g_offhand = {};
+        g_hotbar = {};
     }
 }
 
@@ -1068,6 +1071,12 @@ struct HotbarTouch {
     int press_frames = 0;
     bool hidden = false;  // the hotbar wasn't there last frame
 } g_touch;
+// Taps the number key of a hotbar slot, from 0.
+void press_slot(int slot) {
+    if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
+    g_touch.key = 30 + slot;                          // SDL scancodes for 1-9
+    g_touch.press_frames = 3;
+}
 float g_show_hotbar = 0;  // seconds left to show the hotbar with the VR menu open
 
 Vec3 g_anchor_head{0, 1.6f, 0};
@@ -1199,6 +1208,45 @@ void make_way_for_radial(const Settings& s) {
     g_hud_placed = false;
 }
 
+// Taking things off your body (see BodyGrab).
+BodyGrab g_body;
+BodyFacing g_body_facing;
+float g_drawn_for[2] = {9, 9};  // seconds since each hand took something there
+
+void slots_on_body(const Settings& s, int out[kBodyPlaces]) {
+    const int choice[kBodyPlaces] = {s.grab_shoulder, s.grab_other_shoulder, s.grab_hip, s.grab_other_hip};
+    body_slots(g_hotbar, choice, out);
+}
+
+// down: the grip buttons. free: whether that grip has nothing else in hand.
+void grab_off_body(const Settings& s, const bool down[2], const bool free[2], bool can, float dt) {
+    if (g_hmd_valid) g_body_facing.step(g_hmd, dt);
+    BodyGrab::In in;
+    in.main_hand = s.left_handed ? 0 : 1;
+    in.hip_drop = s.hip_drop;
+    slots_on_body(s, in.slots);
+    for (int hand = 0; hand < 2; ++hand) {
+        g_drawn_for[hand] += dt;
+        in.down[hand] = down[hand], in.free[hand] = free[hand];
+        in.valid[hand] = g_view.hands[hand].valid;
+        in.at[hand] = on_body(g_hmd, g_body_facing.yaw, position_of(g_view.hands[hand].pose));
+        in.speed[hand] = g_hand_speed[hand];
+    }
+    const BodyGrab::Out out = g_body.step(in, can && s.body_grab && g_hmd_valid, dt);
+    for (int hand = 0; hand < 2; ++hand)
+        if (out.felt[hand]) haptic(s, hand, 0.015f, 150.0f, 0.3f);
+    if (out.place < 0) return;
+    g_drawn_for[out.hand] = 0;
+    // The grip's tap doesn't interact as well.
+    if (out.hand == 1) g_chord = GripChord{};
+    const int slot = grab_slot(g_hotbar, in.slots[out.place]);
+    constexpr const char* kNames[kBodyPlaces] = {"main shoulder", "other shoulder", "main hip", "other hip"};
+    logf("Took hotbar slot %d from the %s", slot + 1, kNames[out.place]);
+    if (slot < 0) return;
+    press_slot(slot);
+    haptic(s, out.hand, 0.05f, 110.0f, 0.7f);
+}
+
 void handle_events() {
     ::vr::VREvent_t event{};
     while (::vr::VRSystem()->PollNextEvent(&event, sizeof(event))) {
@@ -1261,10 +1309,19 @@ void controls(const FrameContext& context, float dt) {
     {
         const bool down[2] = {boolean(g_actions.crouch).down, boolean(g_actions.hotbar_next).down};
         const bool free[2] = {!(grabbing && free_hand == 0), !(grabbing && free_hand == 1)};
-        move_by_hands(s, down, free, chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open, dt);
+        const bool playing = chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open;
+        // Your body comes before a wall behind you, but not while you climb.
+        const bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
+        const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
+                                g_bow.nocked || g_bow.drawn;
+        grab_off_body(s, down, at_rest, playing && !using_item && !g_gliding && !g_climb.moving(), dt);
+        const bool may_hold[2] = {free[0] && !g_body.holding[0], free[1] && !g_body.holding[1]};
+        move_by_hands(s, down, may_hold, playing, dt);
     }
-    const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0];
-    const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) && !g_climb.grip[1];
+    const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0] &&
+                             !g_body.holding[0];
+    const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) &&
+                            !g_climb.grip[1] && !g_body.holding[1];
     const bool chord_grip = chord_world && right_grip;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
@@ -1455,6 +1512,11 @@ void controls(const FrameContext& context, float dt) {
                 (g_climb.swim && s.swim_strokes &&
                  !swings_in_water(g_hand_velocity[hand], normalize(transform_direction(g_hmd, {0, 0, -1})))))
                 speed = 0;
+            // Nor is pulling something off your body, until that hand slows down.
+            if (g_drawn_for[hand] < 0.5f) {
+                g_swing.armed[hand] = g_swing.pending[hand] = false;
+                speed = std::fmax(speed, s.swing_speed * 0.5f);
+            }
             if (charging && hand == attack_hand) {
                 g_swing.armed[hand] = false;
                 g_swing.pending[hand] = false;
@@ -1822,6 +1884,10 @@ void controls(const FrameContext& context, float dt) {
                               (inventory_button.pressed ? 4u : 0u) | (menu_button.pressed ? 8u : 0u);
         chord = g_chord.step(right_grip, face, boolean(turn_click).pressed, lx, dt,
                              s.vr_keyboard && boolean(move_click).pressed, ly);
+        if (chord.ability >= 0 || chord.pick_block || chord.rotate_block || chord.offhand || chord.keyboard)
+            g_body.leave_be();
+        // With the grip held at your hip, wait and see whether you pull something out.
+        if (g_body.pulling >= 0) chord.interact = false;
         if (chord.keyboard) {
             open_keyboard(s, true);
             drop_controller_state();
@@ -2157,9 +2223,7 @@ void place_hotbar(const Settings& s) {
     slot = g_touch.finger.step(slot, hands_full || g_touch.hidden, g_frame_dt);
     g_touch.hidden = !playing;
     if (slot >= 0) {
-        if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
-        g_touch.key = 30 + slot;  // SDL scancodes for 1-9
-        g_touch.press_frames = 3;
+        press_slot(slot);
         haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
 }
@@ -3203,6 +3267,13 @@ HeldGrips held_grips() {
 }
 void show_grip_areas() { g_show_areas = 3; }
 void show_hotbar() { g_show_hotbar = 2; }
+std::string body_item(const Settings& s, int place) {
+    int slots[kBodyPlaces];
+    slots_on_body(s, slots);
+    const int slot = slots[place];
+    if (slot < 0) return "nothing";
+    return g_hotbar.known() ? g_hotbar.items[slot].name : "slot " + std::to_string(slot + 1);
+}
 
 void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     LARGE_INTEGER began, waiting;

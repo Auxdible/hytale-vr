@@ -50,6 +50,12 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hotbar_right", s.hotbar_right);
     visit("hotbar_top", s.hotbar_top);
     visit("hotbar_bottom", s.hotbar_bottom);
+    visit("body_grab", s.body_grab);
+    visit("grab_shoulder", s.grab_shoulder);
+    visit("grab_other_shoulder", s.grab_other_shoulder);
+    visit("grab_hip", s.grab_hip);
+    visit("grab_other_hip", s.grab_other_hip);
+    visit("hip_drop", s.hip_drop);
     visit("swing_to_hit", s.swing_to_hit);
     visit("swing_speed", s.swing_speed);
     visit("swing_trail", s.swing_trail);
@@ -165,6 +171,9 @@ void clamp(Settings& s) {
     s.hotbar_right = std::clamp(s.hotbar_right, s.hotbar_left + 0.05f, 1.0f);
     s.hotbar_top = std::clamp(s.hotbar_top, 0.0f, 0.95f);
     s.hotbar_bottom = std::clamp(s.hotbar_bottom, s.hotbar_top + 0.02f, 1.0f);
+    for (int* place : {&s.grab_shoulder, &s.grab_other_shoulder, &s.grab_hip, &s.grab_other_hip})
+        *place = std::clamp(*place, -1, 9);
+    s.hip_drop = std::clamp(s.hip_drop, 0.4f, 0.9f);
     s.swing_speed = std::clamp(s.swing_speed, 0.8f, 6.0f);
     s.vignette = std::clamp(s.vignette, 0.0f, 1.0f);
     s.move_mode = std::clamp(s.move_mode, 0, 1);

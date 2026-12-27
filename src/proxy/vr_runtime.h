@@ -62,5 +62,8 @@ HeldGrips held_grips();
 void show_grip_areas();  // for this frame, at full strength
 // Shows the hotbar on your hand for a moment, though the menu is open.
 void show_hotbar();
+// What a grab at this place on your body takes out (see BodyPlace), for the
+// menu: the item's name, or its slot when the server plugin hasn't said.
+std::string body_item(const Settings& s, int place);
 
 }  // namespace hvr::session

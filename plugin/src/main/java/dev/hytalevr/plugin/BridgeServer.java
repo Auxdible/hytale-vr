@@ -36,6 +36,8 @@ final class BridgeServer implements AutoCloseable {
         volatile String role = "";
         /** The OFFHAND line last sent, so it's only sent when it changes. */
         volatile String sentOffHand = "";
+        /** The HOTBAR line last sent, likewise. */
+        volatile String sentHotbar = "";
         /** Set from the BOW line: this mod wants bows drawn as fast as the player pulls. */
         volatile boolean quickBow;
         /** The ITEM JSON last sent for each hand, so it's only sent when it changes. */

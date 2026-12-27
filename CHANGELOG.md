@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Grab items off your body: squeeze a grip with your hand behind your right
+  shoulder for your sword, or behind the left one for your bow, gun or staff.
+  Tools hang at your hips: squeeze the right grip there and pull your hand away.
+  The same grab again puts it back and takes out what you held before. A light
+  buzz says your hand is at a shoulder with something on it. "Grab items off your
+  body" (VR menu) turns it off or picks what hangs where. The server plugin finds
+  the right items; without it they're hotbar slots 1 to 4. Not tried in a headset
+  yet.
 - Playing again after leaving a world, or joining another one, should no longer
   stay slow until you restart Hytale. The mod could take one of Hytale's big
   buffers for the old world's camera data and keep copying all of it. Not tried

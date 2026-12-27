@@ -86,6 +86,14 @@ struct Settings {
     float hotbar_right = 0.69f;
     float hotbar_top = 0.843f;
     float hotbar_bottom = 0.995f;
+    // The grip over a shoulder or at a hip takes out what hangs there: 0 what
+    // fits from the hotbar, -1 nothing, or a slot from 1 to 9 (see body_grab.h).
+    bool body_grab = true;
+    int grab_shoulder = 0;          // over the shoulder of the hand that attacks
+    int grab_other_shoulder = 0;
+    int grab_hip = 0;
+    int grab_other_hip = 0;
+    float hip_drop = 0.65f;         // meters from your eyes down to your hips
     bool aim_with_hand = false;     // Hytale aims (and breaks and places) where the right controller points
     bool swing_to_hit = true;       // a quick swing of the right controller attacks
     float swing_speed = 2.2f;       // meters per second

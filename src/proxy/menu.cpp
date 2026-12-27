@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "../core/body_grab.h"
 #include "../core/item_fixes.h"
 #include "../core/two_hands.h"
 #include "../core/comfort.h"
@@ -215,6 +216,31 @@ bool slider(const char* label, float* value, float min, float max, const char* f
     ImGui::SetNextItemWidth(-1);
     const std::string id = std::string("##") + label;
     return ImGui::SliderFloat(id.c_str(), value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
+}
+
+// What hangs at a place on your body: what fits, nothing, or a hotbar slot.
+bool grab_place(const std::string& label, int* choice, const Settings& s, int place) {
+    const std::string now = session::body_item(s, place);
+    const auto name = [&](int value) {
+        if (value == kPlaceNothing) return std::string("Nothing");
+        if (value == kPlaceAuto) return *choice == kPlaceAuto ? "Auto (" + now + ")" : std::string("Auto");
+        const std::string slot = "Slot " + std::to_string(value);
+        return *choice == value && now != "slot " + std::to_string(value) ? slot + " (" + now + ")" : slot;
+    };
+    ImGui::TextUnformatted(label.c_str());
+    ImGui::SameLine(150 * g_scale);
+    ImGui::SetNextItemWidth(-1);
+    bool changed = false;
+    if (ImGui::BeginCombo(("##" + label).c_str(), name(*choice).c_str())) {
+        for (const int value : {kPlaceAuto, kPlaceNothing, 1, 2, 3, 4, 5, 6, 7, 8, 9})
+            if (ImGui::Selectable(name(value).c_str(), value == *choice) && value != *choice) {
+                *choice = value;
+                changed = true;
+                break;
+            }
+        ImGui::EndCombo();
+    }
+    return changed;
 }
 
 // Moves where your hands go on the item you're holding, kept for that item.
@@ -438,6 +464,18 @@ void tab_world(Settings& s) {
         if (moved) session::show_hotbar();
         changed |= moved;
     }
+    changed |= ImGui::Checkbox("Grab items off your body", &s.body_grab);
+    if (s.body_grab) {
+        hint("Squeeze the grip with a hand behind your shoulder to take out what hangs there. At your hip, squeeze and "
+             "pull it out. The same grab again puts it back and takes out what you held before.");
+        const char* main = s.left_handed ? "Left" : "Right";
+        const char* other = s.left_handed ? "Right" : "Left";
+        changed |= grab_place(std::string(main) + " shoulder", &s.grab_shoulder, s, kMainShoulder);
+        changed |= grab_place(std::string(other) + " shoulder", &s.grab_other_shoulder, s, kOtherShoulder);
+        changed |= grab_place(std::string(main) + " hip", &s.grab_hip, s, kMainHip);
+        changed |= grab_place(std::string(other) + " hip", &s.grab_other_hip, s, kOtherHip);
+        changed |= slider("Hips below your eyes", &s.hip_drop, 0.4f, 0.9f, "%.2f m");
+    }
     changed |= ImGui::Checkbox("Aim with your hand", &s.aim_with_hand);
     hint("Hytale aims, breaks and places where your right controller points instead of where you look.");
     changed |= ImGui::Checkbox("Swing to hit", &s.swing_to_hit);
@@ -518,6 +556,8 @@ void tab_controls(Settings& s) {
         {"Left grip", "Crouch"},
         {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
         {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
+        {"Either grip, behind a shoulder", "Take out the weapon that hangs there; again to put it back"},
+        {s.left_handed ? "Left grip at a hip, then pull" : "Right grip at a hip, then pull", "Take out a tool; again to put it back"},
         {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
         {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},
