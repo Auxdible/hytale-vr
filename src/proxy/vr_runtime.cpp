@@ -367,6 +367,8 @@ struct Taps {
 
 WallFade g_wall_fade;  // black while your head is in a block
 
+int g_vignette_frames = 0;  // since the log last said
+float g_vignette_most = 0;
 float g_vignette = 0;  // eased toward the larger of g_motion and g_carried
 
 // Teleport movement (see TeleportStick): the arcs asked about and not
@@ -2807,13 +2809,16 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
                 logf("Stutters: %s", take_stutters().c_str());
             }
             if (last && (stereo::wanted() || shown || held))
-                logf("Frames: %s; headset showed the world %d, held the last world frame %d, latched %s, mouse look %s",
+                logf("Frames: %s; headset showed the world %d, held the last world frame %d, latched %s, mouse look %s, "
+                     "vignette on %d, up to %.0f%% dark",
                      stereo::take_frame_stats().c_str(), shown, held, g_world_latched ? "yes" : "no",
-                     g_context.game_relative ? "on" : "off");
+                     g_context.game_relative ? "on" : "off", g_vignette_frames, g_vignette_most * 100);
             else
                 stereo::take_frame_stats();
             last = now;
             shown = held = 0;
+            g_vignette_frames = 0;
+            g_vignette_most = 0;
         }
     }
     // Menus too: Hytale would ignore the laser while another window has focus.
@@ -2839,6 +2844,8 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         const float target = settings.vignette * std::fmax(g_motion, settings.vignette_carried ? g_carried : 0.0f);
         g_vignette += (target - g_vignette) * std::fmin(1.0f, (target > g_vignette ? 6.0f : 3.0f) * g_frame_dt);
         g_view.vignette = g_vignette * 0.85f;
+        if (g_view.vignette > 0.01f) ++g_vignette_frames;
+        g_vignette_most = std::fmax(g_vignette_most, g_view.vignette);
         g_view.blackout = g_wall_fade.step(g_frame_dt, GetTickCount64());
         g_view.scope = g_scope;
         // The hands follow how bright the world is, so they don't glow at night.

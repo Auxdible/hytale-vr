@@ -87,8 +87,10 @@ void main() {
     } else if (uMode == 7) {
         float r = length(vWorld.xy);
         // uColor.g set: a spyglass lens of radius uColor.r with a sharp rim.
-        float inner = uColor.g > 0.5 ? uColor.r : 0.45;
-        float outer = uColor.g > 0.5 ? uColor.r + 0.05 : 1.05;
+        // Otherwise the comfort vignette. A light one stays at the edge; only a
+        // strong one closes in, or it looks like a dark mist around your head.
+        float inner = uColor.g > 0.5 ? uColor.r : mix(0.85, 0.45, smoothstep(0.4, 0.8, uColor.a));
+        float outer = uColor.g > 0.5 ? uColor.r + 0.05 : inner + 0.6;
         oColor = vec4(0.0, 0.0, 0.0, uColor.a * smoothstep(inner, outer, r));
     } else {
         float r = length(vUv - 0.5) * 2.0;

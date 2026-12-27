@@ -317,7 +317,7 @@ void tab_world(Settings& s) {
     else
         changed |= slider("Turn speed", &s.smooth_speed, 30.0f, 360.0f, "%.0f deg/s");
     changed |= slider("Comfort vignette", &s.vignette, 0.0f, 1.0f, "%.2f");
-    hint("Darkens the edges while the stick moves or turns you. 0 turns it off.");
+    hint("A dark ring around your view while the stick moves or turns you. 0 turns it off.");
     if (s.vignette > 0) {
         changed |= ImGui::Checkbox("Vignette when you fall or glide", &s.vignette_carried);
         hint("Also when something knocks you back: any movement you didn't push the stick for.");

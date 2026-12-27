@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The comfort vignette stays at the edge of your view unless you set it strong.
+  At its usual strength it reached far enough in to look like a dark mist around
+  your head while you moved.
 - Climb with your hands: hold a grip with that hand on a block and pull yourself
   along, hand over hand. Let go while pulling to leap, and pull a ledge down to
   your chest to get up on it. "Climb with your hands" (World tab) allows any
