@@ -190,15 +190,15 @@ void test_stick() {
         std::string shadows =
             "#define USE_SINGLE_SAMPLE 1\nvec2 ComputeNoiseFactor()\n    noiseFactor *= noiseScale;\n"
             "    shadow += texture( uShadowMap, uvw + vec3(noiseFactor, EPSILON));\n";
-        check(add_shading_samples(shadows) && shadows.find("uniform float hvrCrisp;\nvec2 ComputeNoiseFactor()") != std::string::npos &&
-                  shadows.find("hvrSpot < 8") != std::string::npos &&
+        check(add_shading_samples(shadows) && shadows.find("uniform float hvrCrisp;\nuniform float hvrSmooth;\nvec2 ComputeNoiseFactor()") != std::string::npos &&
+                  shadows.find("hvrSmooth > 0.5 ? 8.0 : 1.0") != std::string::npos &&
                   shadows.find("vec3(noiseFactor, EPSILON)") == std::string::npos,
               "shadow edges look at more spots");
         check(!add_shading_samples(shadows), "more spots only once");
         std::string spots =
-            "#define SAMPLES_COUNT 6\n#define SAMPLES_COUNT 8\nVogelDiskOffset(tapIndex, uSamplesData, TWO_PI * noise, ssR);\n";
+            "#define SAMPLES_COUNT 6\n#define SAMPLES_COUNT 8\nuniform sampler2D uSSAOCacheTexture;\nconst int numSamples = SAMPLES_COUNT;\nVogelDiskOffset(tapIndex, uSamplesData, TWO_PI * noise, ssR);\n";
         check(add_shading_samples(spots) && spots.find("#define SAMPLES_COUNT 32\n#define SAMPLES_COUNT 8\n") == 0 &&
-                  spots.find("uSamplesData") == std::string::npos,
+                  spots.find("hvrSmooth > 0.5 ? SAMPLES_COUNT : 6") != std::string::npos,
               "corners look at more spots");
         check(!add_shading_samples(spots), "more corner spots only once");
         check(!add_shading_samples(plain), "no more spots in other shaders");

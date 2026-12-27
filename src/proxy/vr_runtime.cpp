@@ -2775,6 +2775,12 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.world_locked = g_room_locked;
     setup.no_occlusion = s.no_occlusion;
     setup.batch_draws = s.batch_draws;
+    static int smooth_logged = -1;
+    if (smooth_logged != s.smooth_shading) {
+        smooth_logged = s.smooth_shading;
+        logf("Smoother shading %s", s.smooth_shading ? "on" : "off");  // to compare the timings around it
+    }
+    setup.smooth_shading = s.smooth_shading;
     setup.crisp_shadows = s.crisp_shadows;
     setup.corner_shading = s.corner_shading;
     setup.steady = s.steady_view && !jump_settling();  // or it would trail behind a jump

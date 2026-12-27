@@ -5,7 +5,8 @@
 - Shadows close to you should look less like soft gray patches: their blurry
   edges are narrower, and shadows and corners are smoothed so the faint grain
   that moved with your head doesn't show. "Crisp shadows" (World tab, on) turns
-  the narrower edges off.
+  the narrower edges off, and "Smoother shading" (on) the smoothing, which is
+  more work for the graphics card.
 - "Save what my eyes see" (General tab) saves both eyes' pictures and their
   shading to the logs folder once the menu is closed, to track down things that
   only look wrong in the headset. It also happens by itself 45 seconds and 4

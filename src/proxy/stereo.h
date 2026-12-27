@@ -26,6 +26,7 @@ struct EyeSetup {
     Mat4 head;                   // headset pose in Hytale's axes, relative to where the camera sits
     float world_scale = 1;       // world units per meter
     bool no_occlusion = false;   // skip Hytale's occluder pass, so terrain behind other terrain is drawn too
+    bool smooth_shading = true;  // more spots per pixel in shadows and corners
     bool crisp_shadows = true;   // narrower soft edges on sun shadows
     bool corner_shading = true;  // Hytale's darkening in corners
     bool batch_draws = true;     // draw runs of things for one eye, then the other (see start_run)

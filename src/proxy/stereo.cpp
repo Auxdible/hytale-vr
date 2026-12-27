@@ -196,7 +196,7 @@ std::unordered_map<GLuint, FboInfo> g_fbos;
 enum class PatchKind {
     Projection, InvProjection, View, Reproject, ViewProjection, Corners,
     // Our own light-fix uniforms (see core/light_fix.h).
-    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter, FlatCorners, Crisp,
+    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter, FlatCorners, Crisp, Smooth,
 };
 
 struct UniformPatch {
@@ -755,6 +755,7 @@ ProgramInfo& program_info(GLuint program) {
             {"uSunMVPMatrix", PatchKind::ViewProjection, gl::FLOAT_MAT4, 1},
             {"uFarCorners", PatchKind::Corners, gl::FLOAT_VEC3, 4},
             {"hvrLightFix", PatchKind::LightFix, gl::FLOAT, 1},
+            {"hvrSmooth", PatchKind::Smooth, gl::FLOAT, 1},
             {"hvrCrisp", PatchKind::Crisp, gl::FLOAT, 1},
             {"hvrFlatCorners", PatchKind::FlatCorners, gl::FLOAT, 1},
             {"hvrEyeToCamera", PatchKind::EyeToCamera, gl::FLOAT_MAT4, 1},
@@ -1111,6 +1112,10 @@ void set_patches(ProgramInfo& info, int eye) {
         }
         if (patch.kind == PatchKind::LightFix) {
             glr.glUniform1f(patch.location, 1.0f);
+            continue;
+        }
+        if (patch.kind == PatchKind::Smooth) {
+            glr.glUniform1f(patch.location, g_setup.smooth_shading ? 1.0f : 0.0f);
             continue;
         }
         if (patch.kind == PatchKind::Crisp) {

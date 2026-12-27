@@ -290,6 +290,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Faster drawing", &s.batch_draws);
     hint("Draws many things for one eye, then for the other, instead of switching for each one. Turn off if "
          "something looks different in one eye.");
+    changed |= ImGui::Checkbox("Smoother shading", &s.smooth_shading);
+    hint("Takes the grain out of Hytale's shadows and corners. More work for the graphics card; turn off to compare.");
     changed |= ImGui::Checkbox("Crisp shadows", &s.crisp_shadows);
     hint("Hytale blurs shadows, and close to you the blur can look like gray patches. Turn off for Hytale's softer look.");
     changed |= ImGui::Checkbox("Shadows where blocks meet", &s.corner_shading);
