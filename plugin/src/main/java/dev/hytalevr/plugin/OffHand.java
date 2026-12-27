@@ -1,0 +1,64 @@
+package dev.hytalevr.plugin;
+
+import com.hypixel.hytale.component.Ref;
+import com.hypixel.hytale.component.Store;
+import com.hypixel.hytale.protocol.packets.inventory.SetActiveSlot;
+import com.hypixel.hytale.server.core.event.events.ecs.InventoryActiveSlotRequestEvent;
+import com.hypixel.hytale.server.core.inventory.InventoryComponent;
+import com.hypixel.hytale.server.core.inventory.ItemStack;
+import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
+import com.hypixel.hytale.server.core.modules.entity.component.PreventInventoryAccess;
+import com.hypixel.hytale.server.core.modules.i18n.I18nModule;
+import com.hypixel.hytale.server.core.universe.PlayerRef;
+import com.hypixel.hytale.server.core.universe.world.World;
+import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Hytale's utility slots, for the VR mod's off hand. Everything here must run on the player's world thread. */
+final class OffHand {
+    private OffHand() {}
+
+    /** What's in the slots, or null for a player without them. */
+    static String describe(PlayerRef playerRef, Ref<EntityStore> player, Store<EntityStore> store) {
+        final InventoryComponent.Utility utility =
+                store.getComponent(player, InventoryComponent.Utility.getComponentType());
+        if (utility == null) return null;
+        final ItemContainer slots = utility.getInventory();
+        if (slots.getCapacity() <= 0) return null;
+        final List<String> names = new ArrayList<>();
+        for (short slot = 0; slot < slots.getCapacity(); slot++) names.add(name(slots.getItemStack(slot), playerRef));
+        return OffHandLine.format(utility.getActiveSlot(),
+                SwingHandler.leavesOffHandFree(SwingHandler.heldItem(player, store)), names);
+    }
+
+    private static String name(ItemStack stack, PlayerRef playerRef) {
+        if (ItemStack.isEmpty(stack) || stack.getItem() == null) return "";
+        final String key = stack.getItem().getTranslationKey();
+        final I18nModule words = I18nModule.get();
+        final String name = words == null || key == null ? null : words.getMessage(playerRef.getLanguage(), key);
+        return name == null || name.isBlank() || name.equals(key)
+                ? OffHandLine.nameFromId(stack.getItem().getId()) : name;
+    }
+
+    /** Takes out what's in a slot (-1 for nothing), as Hytale does when its own item wheel asks for it. */
+    static void select(PlayerRef playerRef, World world, int wanted) {
+        final Ref<EntityStore> player = playerRef.getReference();
+        if (player == null || !player.isValid()) return;
+        final Store<EntityStore> store = world.getEntityStore().getStore();
+        final InventoryComponent.Utility utility =
+                store.getComponent(player, InventoryComponent.Utility.getComponentType());
+        if (utility == null || wanted < -1 || wanted >= utility.getInventory().getCapacity()) return;
+        if (store.getArchetype(player).contains(PreventInventoryAccess.getComponentType())) return;
+        final byte before = utility.getActiveSlot();
+        if (wanted == before) return;
+        final InventoryActiveSlotRequestEvent asked =
+                new InventoryActiveSlotRequestEvent(utility.getSectionId(), before, (byte) wanted, true);
+        store.invoke(player, asked);
+        final byte slot = asked.getNewSlot();
+        if (asked.isCancelled() || slot == before) return;
+        utility.setActiveSlot(slot, player, store);
+        // The game didn't pick it itself, so it has to be told.
+        playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(utility.getSectionId(), slot));
+    }
+}

@@ -432,6 +432,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
+    changed |= ImGui::Checkbox("Bows are ready as fast as you pull", &s.quick_bow);
+    hint("Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull. Needs the server plugin.");
     changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);
     changed |= ImGui::Checkbox("Touch a crossbow's yellow spot to reload", &s.crossbow_touch_reload);
     changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.0f, 8.0f, "%.1fx");
@@ -682,14 +684,15 @@ void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_
     finish(target_fbo, extra_fbo);
 }
 
-void render_radial(int pixels_w, int pixels_h, int hover, unsigned target_fbo, float framebuffer_scale,
+void render_radial(int pixels_w, int pixels_h, const session::Radial& shown, unsigned target_fbo, float framebuffer_scale,
                    unsigned extra_fbo) {
     if (pixels_w <= 0 || pixels_h <= 0) return;
     begin(pixels_w, pixels_h, framebuffer_scale);
     ImGui_ImplOpenGL3_NewFrame();
     ImGui::NewFrame();
     const float w = static_cast<float>(pixels_w), h = static_cast<float>(pixels_h), radius = 0.3f * h;
-    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, hover);
+    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, shown.hover,
+                shown.labels, shown.middle.c_str(), shown.marked);
     finish(target_fbo, extra_fbo);
 }
 

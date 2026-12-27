@@ -135,6 +135,9 @@ struct Settings {
     bool swing_releases_charge = true;
     // Raising your other hand in front of you with a shield there blocks.
     bool raise_shield = true;
+    // A bow shoots as hard as you pulled it the moment you let go, instead of
+    // once Hytale has counted its 1.2 seconds. Needs the server plugin.
+    bool quick_bow = true;
     // Pointing a crossbow at the floor for a moment reloads it (Ability 4),
     // the way a real one is cocked with its front on the ground.
     bool crossbow_floor_reload = true;

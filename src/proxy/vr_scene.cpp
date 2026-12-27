@@ -298,8 +298,7 @@ void Scene::destroy() {
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
     items_[0] = items_[1] = ItemBuffers{};
-    ammo_texture_ = 0;
-    ammo_image_ = 0;
+    ammo_label_ = reload_label_ = Label{};
     trail_vao_ = trail_vbo_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
@@ -491,28 +490,28 @@ void Scene::draw_trails(const Mat4& vp, const SceneView& scene) {
     glr.glBindVertexArray(vao_);
 }
 
-// One quad. Its picture is only sent when the count changed.
-void Scene::draw_ammo(const Mat4& vp, const SceneView& scene) {
-    if (!scene.ammo || !scene.ammo_picture || scene.ammo_picture->rgba.empty()) return;
-    const bool made = ammo_texture_ != 0;
-    if (!made) glr.glGenTextures(1, &ammo_texture_);
-    glr.glBindTexture(gl::TEXTURE_2D, ammo_texture_);
+// One quad. Its picture is only sent when it changed.
+void Scene::draw_label(Label& label, const Mat4& vp, const Mat4& model, const AmmoPicture* picture, uint64_t serial) {
+    if (!picture || picture->rgba.empty()) return;
+    const bool made = label.texture != 0;
+    if (!made) glr.glGenTextures(1, &label.texture);
+    glr.glBindTexture(gl::TEXTURE_2D, label.texture);
     if (!made) {
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, static_cast<GLint>(gl::LINEAR_MIPMAP_LINEAR));
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, static_cast<GLint>(gl::LINEAR));
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, static_cast<GLint>(gl::CLAMP_TO_EDGE));
         glr.glTexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, static_cast<GLint>(gl::CLAMP_TO_EDGE));
     }
-    if (ammo_image_ != scene.ammo_serial) {
-        ammo_image_ = scene.ammo_serial;
-        upload_rgba(scene.ammo_picture->width, scene.ammo_picture->height, scene.ammo_picture->rgba.data());
+    if (label.image != serial) {
+        label.image = serial;
+        upload_rgba(picture->width, picture->height, picture->rgba.data());
         glr.glGenerateMipmap(gl::TEXTURE_2D);
     }
     // On top of the weapon it belongs to, wherever that's turned.
     glr.glDisable(gl::DEPTH_TEST);
     glr.glEnable(gl::BLEND);
     glr.glBlendFuncSeparate(gl::ONE, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-    draw(kQuadFirst, kQuadCount, vp, scene.ammo_model, 6, nullptr);
+    draw(kQuadFirst, kQuadCount, vp, model, 6, nullptr);
 }
 
 void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
@@ -774,7 +773,9 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
     if (scene.scope < 0.5f) {
         draw_hands(shared ? depth->view_projection : vp, scene, shared);
         draw_trails(shared ? depth->view_projection : vp, scene);
-        draw_ammo(shared ? depth->view_projection : vp, scene);
+        const Mat4& labels = shared ? depth->view_projection : vp;
+        if (scene.ammo) draw_label(ammo_label_, labels, scene.ammo_model, scene.ammo_picture, scene.ammo_serial);
+        if (scene.reload_label) draw_label(reload_label_, labels, scene.reload_label_model, scene.reload_picture, 1);
     }
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));
     if (scene.vignette > 0.01f || scene.scope > 0.01f) {

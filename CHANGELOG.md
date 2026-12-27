@@ -5,6 +5,31 @@
 - The comfort vignette stays at the edge of your view unless you set it strong.
   At its usual strength it reached far enough in to look like a dark mist around
   your head while you moved.
+- Climbing is snappier: your view now hangs from the hand that holds on, so it
+  moves with your arm at once and your character follows. You can also climb
+  sideways along a wall and around its corners, and going sideways at the top no
+  longer pulls you up over it.
+- Swimming with your arms works: a stroke with both arms takes you about two
+  blocks. Hytale slowed each stroke down before it could show.
+- Pick your off hand's item from its own radial menu: hold Y and choose "Off
+  hand", or touch its slot on the hand's hotbar. Push the right stick toward an
+  item and let the stick go, or choose "Nothing" to put it away. The right grip
+  with a flick of the right stick still goes to the next one.
+- Switching the off hand no longer flashes Hytale's item wheel. The server
+  plugin does it, with no second start of Hytale. Needs the plugin from the same
+  build. On other servers Hytale's own key is still used, and Install.bat now
+  sets it up before Hytale's first start.
+- Touching the hotbar does nothing while both hands hold a weapon or you're
+  drawing a bow, and a finger at a slot's edge no longer presses it repeatedly.
+- Reloading a crossbow by hand works: touching the yellow spot, pointing it at
+  the floor and right grip + Y all press Ability 4, whose key (F13) never
+  reached Hytale while its window had focus. An empty crossbow now also says
+  RELOAD over the spot to touch.
+- A fully pulled bow shoots at full strength the moment you let go, instead of
+  waiting for Hytale's 1.2 second draw. The server plugin makes the draw quick
+  for you alone; other players' bows stay as they are. "Bows are ready as fast
+  as you pull" (World tab) turns it off. Needs the server plugin from the
+  same build.
 - Climb with your hands: hold a grip with that hand on a block and pull yourself
   along, hand over hand. Let go while pulling to leap, and pull a ledge down to
   your chest to get up on it. "Climb with your hands" (World tab) allows any

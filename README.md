@@ -83,7 +83,7 @@ puts it back.
 | B | Back (Esc) |
 | X | Inventory |
 | Y (tap) | VR menu |
-| Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, next off hand item, creative tools, or a command |
+| Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, off hand, creative tools, or a command |
 | Left grip | Crouch (or crouch for real) |
 | Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull a ledge down to your chest to get up on it |
 | In water, pull your hands back or down | Swim where you look, or up |
@@ -101,12 +101,21 @@ puts it back.
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
-| Touch the hotbar | Pick that slot, or the next off hand item on the slot at the left |
+| Touch the hotbar | Pick that slot, or open the off hand items on the slot at the left. Does nothing while both hands hold a weapon or a bow's string |
+| Off hand items: push the right stick toward one, let the stick go | Take it out, or "Nothing" to put it away. Y or B closes |
 | Right stick click | Recenter |
 
 Bows, crossbows and guns show how many shots are left beside your hand: the
 arrows loaded in a crossbow ("3/6"), or the arrows on you for a weapon that
 shoots straight from your bag ("24"). It needs the server plugin on the world.
+
+An empty crossbow says RELOAD over the yellow spot. Pulling its trigger empty
+reloads it too.
+
+A bow shoots as hard as you pulled it, the moment you let go. That needs the
+server plugin on the world. Without it, or with "Bows are ready as fast as you
+pull" (World tab) off, a full shot leaves once Hytale has counted its own 1.2
+seconds, even if you let go sooner.
 
 Climbing and arm strokes need the server plugin on the world, and don't work on
 servers without it. Your hand lights up a little at a block it can hold. Doors,
@@ -125,9 +134,9 @@ it to F13 in Hytale's settings (from the next time Hytale starts). If you've
 bound Ability 4 to a key yourself, that key is used instead. Walking slowly
 holds Hytale's Walk key, Left Alt: if you bound Walk to another key, set
 `key_walk` in `settings.ini` to its SDL scancode (0 for none), and keep Walk
-Behavior on Hold in Hytale's controls. Switching your other hand's item taps Z
-(`key_offhand`) with Hytale's Utility Quick Swap, which Hytale VR turns on from
-the next time Hytale starts. While you ride a boat or mount, the left stick steers it as it is
+Behavior on Hold in Hytale's controls. Switching your other hand's item goes
+through the server plugin. On a server without it, it taps Z (`key_offhand`) with
+Hytale's Utility Quick Swap, which Install.bat turns on. While you ride a boat or mount, the left stick steers it as it is
 (A and D turn) instead of walking where you look.
 
 ## How it works

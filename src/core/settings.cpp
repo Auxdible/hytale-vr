@@ -103,6 +103,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_creative", s.key_creative);
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
+    visit("quick_bow", s.quick_bow);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
     visit("crossbow_touch_reload", s.crossbow_touch_reload);
     visit("spyglass_zoom", s.spyglass_zoom);

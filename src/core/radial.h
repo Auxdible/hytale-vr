@@ -8,7 +8,7 @@ namespace hvr {
 
 // The slices, clockwise from the top.
 enum class RadialAction { Chat, Map, Players, Drop, OffHand, Creative, Command };
-constexpr const char* kRadialLabels[] = {"Chat", "Map", "Players", "Drop item", "Next off\nhand item", "Creative\ntools", "Command"};
+constexpr const char* kRadialLabels[] = {"Chat", "Map", "Players", "Drop item", "Off hand", "Creative\ntools", "Command"};
 constexpr int kRadialSlices = sizeof(kRadialLabels) / sizeof(kRadialLabels[0]);
 
 // Which slice a stick push (x right, y up) points at. Once in a slice, the
@@ -95,6 +95,41 @@ struct RadialMenu {
             // The push that picked a slice mustn't turn you too.
             settling = push < kMiddle ? 0 : settling - dt;
             out.muted = settling > 0;
+        }
+        return out;
+    }
+};
+
+// A second radial that stays up by itself: push the stick toward a slice and
+// let the stick go to pick it.
+struct StickRadial {
+    bool open = false;
+    bool ready = false;  // the stick has been in the middle since it opened
+    int hover = -1;
+
+    void show() { *this = {true, false, -1}; }
+
+    struct Out {
+        bool moved = false;  // onto another slice this frame
+        int pick = -1;       // the slice picked this frame
+    };
+    // close: a button that shuts it without picking.
+    Out step(bool close, float x, float y, int slices) {
+        Out out;
+        if (!open) return out;
+        const float push = std::sqrt(x * x + y * y);
+        if (close || slices <= 0) {
+            *this = {};
+        } else if (push >= RadialMenu::kPush && ready) {
+            const int slice = radial_slice(x, y, slices, hover);
+            out.moved = slice != hover;
+            hover = slice;
+        } else if (push < RadialMenu::kMiddle) {
+            ready = true;
+            if (hover >= 0) {
+                out.pick = hover;
+                *this = {};
+            }
         }
         return out;
     }

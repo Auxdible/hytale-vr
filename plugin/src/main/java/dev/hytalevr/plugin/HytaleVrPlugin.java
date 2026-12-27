@@ -1,5 +1,8 @@
 package dev.hytalevr.plugin;
 
+import com.hypixel.hytale.server.core.io.adapter.PacketAdapters;
+import com.hypixel.hytale.server.core.io.adapter.PacketFilter;
+import com.hypixel.hytale.server.core.io.adapter.PlayerPacketWatcher;
 import com.hypixel.hytale.server.core.modules.singleplayer.SingleplayerModule;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
@@ -31,6 +34,9 @@ public final class HytaleVrPlugin extends JavaPlugin {
     /** A failing teleport is asked about many times a second; its cause is logged once. */
     private volatile boolean teleportWarned;
     private volatile boolean moveWarned;
+    private final QuickBow quickBow = new QuickBow();
+    private PacketFilter bowWatcher;
+    private volatile boolean bowFailed;
 
     public HytaleVrPlugin(JavaPluginInit init) {
         super(init);
@@ -40,10 +46,18 @@ public final class HytaleVrPlugin extends JavaPlugin {
     protected void setup() {
         bridge = new BridgeServer(BridgeServer.PORT, this::onConnect, this::onLine, this::info);
         bridge.start();
+        try {
+            final PlayerPacketWatcher watcher = quickBow::incoming;
+            bowWatcher = PacketAdapters.registerInbound(watcher);
+        } catch (RuntimeException | LinkageError e) {
+            bowFailed = true;  // bows keep Hytale's own draw
+            getLogger().at(Level.WARNING).withCause(e).log("VR quick bows are off");
+        }
     }
 
     @Override
     protected void shutdown() {
+        if (bowWatcher != null) PacketAdapters.deregisterInbound(bowWatcher);
         if (bridge != null) bridge.close();
         files.shutdownNow();
     }
@@ -81,6 +95,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
                     result = "none item";
                 }
                 client.send("AIM " + result);
+                giveBow(client, player, result);
                 try {
                     HeldItems.send(client, player, world);
                 } catch (RuntimeException | LinkageError e) {
@@ -89,6 +104,29 @@ public final class HytaleVrPlugin extends JavaPlugin {
                     itemsFailed = true;
                 }
             });
+            return;
+        }
+        if (line.startsWith("OFFHAND ")) {
+            final int slot = OffHandLine.parse(line);
+            final PlayerRef player = vrPlayer();
+            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+            if (slot == OffHandLine.INVALID || world == null) return;
+            world.execute(() -> {
+                try {
+                    OffHand.select(player, world, slot);
+                } catch (RuntimeException | LinkageError e) {
+                    getLogger().at(Level.WARNING).withCause(e).log("VR off hand switch failed");
+                }
+            });
+            return;
+        }
+        // "BOW quick" or "BOW own": whether the VR player's bows are drawn as fast as they pull.
+        if (line.startsWith("BOW ")) {
+            client.quickBow = line.equals("BOW quick");
+            final PlayerRef player = vrPlayer();
+            if (player == null) return;
+            if (!client.quickBow) quickBow.takeBack(player);
+            else if (quickBow.givenTo(player)) client.send("BOW quick");  // the link came back
             return;
         }
         if (line.startsWith("FILE ")) {
@@ -180,6 +218,20 @@ public final class HytaleVrPlugin extends JavaPlugin {
                 }
                 client.send("HIT " + result);
             });
+        }
+    }
+
+    /** Makes bows quick once the VR player holds one, by when their game is surely in the world. */
+    private void giveBow(BridgeServer.Client client, PlayerRef player, String aim) {
+        if (!client.quickBow || bowFailed || quickBow.givenTo(player)) return;
+        if (!aim.split(" ", 2)[1].startsWith("bow")) return;
+        try {
+            quickBow.give(player);
+            client.send("BOW quick");
+        } catch (RuntimeException | LinkageError e) {
+            // Another Hytale version may lack something this needs: bows keep Hytale's own draw.
+            bowFailed = true;
+            getLogger().at(Level.WARNING).withCause(e).log("VR quick bows failed");
         }
     }
 
