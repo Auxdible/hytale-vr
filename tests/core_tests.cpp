@@ -1731,6 +1731,16 @@ void test_bow() {
     const Vec3 past_full = drawn_string({0, 1, 0}, {0, 1, 0.9f});
     check(near(near_by.z, 0.3f) && near(full.z, kFullDraw) && near(past_full.z, kFullDraw),
           "the string follows your fingers up to a 0.7-meter full draw");
+    {
+        BowDraw bow;
+        bow.quick = true;
+        bow.step_draw(true, true, true, true, 0.1f, false, true, 1 / 90.0f);
+        bow.step_draw(true, true, false, false, kFullDraw, false, true, 1 / 90.0f);
+        bow.step_draw(true, false, false, false, kFullDraw, false, true, 1 / 90.0f);
+        for (int i = 0; i < 90 && bow.drawn; ++i)
+            bow.step_draw(true, false, false, false, kFullDraw, false, true, 1 / 90.0f);
+        check(!bow.drawn, "a released bow doesn't stay held if Hytale never reports its charge");
+    }
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
     bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);

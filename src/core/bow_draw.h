@@ -16,6 +16,7 @@ constexpr int kBowStepCount = static_cast<int>(std::size(kBowSteps));
 // From pressing the button until Hytale starts counting: it takes the arrow
 // first (0.1 s), and the press takes a frame or two to arrive.
 constexpr float kBowLead = 0.17f;
+constexpr float kBowReleaseGrace = 0.3f;
 // With the server plugin, Hytale's bows reach full strength this fast instead
 // (the plugin's BowSteps.QUICK), so your pull is what counts.
 constexpr float kQuickDraw = 0.18f;
@@ -76,7 +77,9 @@ struct BowDraw {
         while (drawn && step < kBowStepCount && held >= bow_hold(step, quick)) ++step, out.stepped = true;
         if (letting_go) {
             late += dt;
-            if (step >= wanted && (on_target || late > 0.3f)) finish();
+            const float max_late =
+                std::max(kBowReleaseGrace, bow_hold(wanted - 1, quick) + kBowReleaseGrace - held_at_release);
+            if ((step >= wanted && (on_target || late > kBowReleaseGrace)) || late > max_late) finish();
             return out;
         }
         if (tracked && grab_down) {
@@ -99,6 +102,7 @@ struct BowDraw {
             nocked = false;
             letting_go = true;
             wanted = bow_strength(last_pull);
+            held_at_release = held;
             if (step >= wanted && on_target) finish();
         } else {
             nocked = false;
@@ -117,6 +121,7 @@ struct BowDraw {
 private:
     static constexpr float kTug = 0.03f;  // meters of pull before it's a shot
     float last_pull = 0;
+    float held_at_release = 0;
     float late = 0;  // seconds since you let go
     void finish() {
         const bool was_quick = quick;
