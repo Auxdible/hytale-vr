@@ -86,15 +86,20 @@ final class QuickBow {
 
     /** The index of the interaction this is about, or -1. */
     private static int drawnBy(InteractionSyncData data) {
+        final Interaction interaction = interaction(data);
+        return interaction == null ? -1 : Interaction.getAssetMap().getIndexOrDefault(interaction.getId(), -1);
+    }
+
+    /** The interaction this is about, or null. */
+    static Interaction interaction(InteractionSyncData data) {
         final RootInteraction root = RootInteraction.getAssetMap().getAsset(data.rootInteraction);
-        if (root == null || data.operationCounter < 0) return -1;
+        if (root == null || data.operationCounter < 0) return null;
         Operation operation = root.getOperation(data.operationCounter);
         for (int depth = 0; operation != null && depth < 8; ++depth) {
-            if (operation instanceof Interaction interaction)
-                return Interaction.getAssetMap().getIndexOrDefault(interaction.getId(), -1);
+            if (operation instanceof Interaction interaction) return interaction;
             operation = operation.getInnerOperation();
         }
-        return -1;
+        return null;
     }
 
     /** Every interaction that draws a bow, Hytale's and other mods', by index. */

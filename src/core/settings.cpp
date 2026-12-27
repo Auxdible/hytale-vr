@@ -105,6 +105,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_drop", s.key_drop);
     visit("key_creative", s.key_creative);
     visit("swing_releases_charge", s.swing_releases_charge);
+    visit("trigger_strikes", s.trigger_strikes);
     visit("raise_shield", s.raise_shield);
     visit("quick_bow", s.quick_bow);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);

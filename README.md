@@ -73,7 +73,7 @@ puts it back.
 | Control | Action |
 | --- | --- |
 | Laser + right trigger | Click what you point at |
-| Right trigger | Attack / break (left click) |
+| Right trigger | Attack / break (left click). A weapon strikes at once, with a streak where it goes |
 | Left trigger | Use / place (right click) |
 | Left stick | Move (a light push walks slowly), click to sprint |
 | Left stick click in menus | SteamVR's keyboard, to type in the text box you clicked (B or another click closes it) |
@@ -97,7 +97,7 @@ puts it back.
 | Right grip + right stick left or right | Rotate the block you're placing |
 | Right grip + right stick up or down | Next item in your other hand (shield, torch), from the utility slots in your inventory |
 | Right grip + left stick click | Open chat and the keyboard; Enter sends |
-| Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust, a spear, bomb or kunai throw, a staff's cast |
+| Hold right trigger, then swing or throw | Let go of a charged move: a sword's thrust (after its first strike), a spear, bomb or kunai throw, a staff's cast |
 | Raise your other hand with a shield | Block |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |

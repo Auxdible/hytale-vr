@@ -9,6 +9,15 @@
 - After walking around in your room, grabbing a wall, swimming or opening a menu
   no longer slides you away from where you stand. Your character now comes under
   your head while you climb.
+- Attacking with the trigger shows: a streak goes out from your hand the way the
+  attack does, with a thump in the controller and a stronger one when it hits.
+  A stab's streak goes straight ahead. With the server plugin it also shows for
+  each blow while you hold the trigger, and when a charged move goes off. The
+  streak setting covers both swings and the trigger.
+- A pull of the trigger strikes at once with a weapon. Hytale only struck as you
+  let go, and turned a pull longer than about 0.17 seconds into a sword's charged
+  thrust, so the same pull did one or the other. Keep the trigger down after the
+  strike to charge the held move. "The trigger strikes at once" turns it off.
 - Shadows close to you should look less like soft gray patches: their blurry
   edges are narrower, and shadows and corners are smoothed so the faint grain
   that moved with your head doesn't show. "Crisp shadows" (World tab, on) turns

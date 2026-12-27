@@ -79,6 +79,7 @@ struct SceneView {
     const AmmoPicture* reload_picture = nullptr;  // never changes
     // Behind the blade in each hand while it's swung (standing space).
     std::vector<TrailVertex> trails[2];
+    std::vector<TrailVertex> strike;  // and the one for an attack with the trigger
     // A line from the item hand to what Hytale will interact with.
     bool target = false;
     int target_hand = 1;

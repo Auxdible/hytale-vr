@@ -136,6 +136,7 @@ struct Settings {
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.
     bool swing_releases_charge = true;
+    bool trigger_strikes = true;  // a pull of the trigger strikes at once with a weapon; held on, it charges
     // Raising your other hand in front of you with a shield there blocks.
     bool raise_shield = true;
     // A bow shoots as hard as you pulled it the moment you let go, instead of

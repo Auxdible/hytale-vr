@@ -19,6 +19,7 @@
 #include "../src/core/item_fixes.h"
 #include "../src/core/two_hands.h"
 #include "../src/core/swing_trail.h"
+#include "../src/core/trigger_attack.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
@@ -1777,6 +1778,74 @@ void test_swing_trail() {
     check(mesh.empty(), "a jump in tracking leaves none");
 }
 
+// Attacks with the trigger: one strike for each pull, however long, and a
+// streak where it goes.
+void test_trigger_attack() {
+    using namespace hvr;
+    for (const float dt : {1 / 120.0f, 1 / 72.0f, 1 / 25.0f}) {
+        // Pulls the trigger for so long, with the camera late by some frames.
+        const auto pull = [&](float seconds, int late, float& longest, bool& charged) {
+            TriggerStrike strike;
+            bool went = false;
+            int waited = 0, struck = 0;
+            float held = 0;
+            longest = 0, charged = false;
+            for (int i = 0; i * dt < 1.5f; ++i) {
+                const bool down = i * dt < seconds;
+                const TriggerStrike::Out out = strike.step(down, i == 0, went, dt);
+                struck += out.struck;
+                waited = out.button ? waited + 1 : 0;
+                went = out.button && waited > late;
+                held = went ? held + dt : 0;
+                charged = charged || out.charging;
+                if (!out.charging) longest = std::fmax(longest, held);
+            }
+            check(!went, "the button is up in the end");
+            return struck;
+        };
+        for (const int late : {0, 3, 9})
+            for (const float seconds : {0.02f, 0.1f, 0.25f, 0.9f}) {
+                float longest;
+                bool charged;
+                check(pull(seconds, late, longest, charged) == 1, "a pull strikes once");
+                check(longest > 0.05f && longest < 0.17f, "too short for a sword to charge, long enough to be seen");
+                check(charged == (seconds > 0.6f), "only a trigger kept down charges");
+            }
+    }
+    TriggerStrike twice;
+    int struck = 0;
+    bool went = false;
+    for (int i = 0; i < 60; ++i) {
+        const TriggerStrike::Out out = twice.step(i < 2 || i == 3, i == 0 || i == 3, went, 1 / 72.0f);
+        struck += out.struck, went = out.button;
+    }
+    check(struck == 2, "a second pull during the first strike isn't lost");
+
+    const Vec3 way = normalize(Vec3{1, 0.2f, -1});
+    std::vector<TrailVertex> mesh;
+    for (const bool stab : {false, true}) {
+        StrikeStreak streak;
+        streak.step({}, way, 1, 1 / 72.0f, mesh);
+        check(mesh.empty(), "no streak without an attack");
+        for (const float dt : {1 / 90.0f, 1 / 20.0f}) {
+            streak.start(stab);
+            int shown = 0;
+            float furthest = 0, along = 0;
+            for (float t = 0; t < 0.6f; t += dt) {
+                streak.step({}, way, 1, dt, mesh);
+                shown += !mesh.empty();
+                for (const TrailVertex& v : mesh) {
+                    furthest = std::fmax(furthest, length(Vec3{v.x, v.y, v.z}));
+                    along = std::fmax(along, dot(Vec3{v.x, v.y, v.z}, way));
+                }
+            }
+            check(shown >= 3, "an attack's streak shows for a moment");
+            check(along > 0.95f && furthest < 1.35f, "ahead of the hand, about as far as the blade");
+            check(mesh.empty(), "and goes away");
+        }
+    }
+}
+
 // What Hytale's turned camera covers of your view, and how far it may turn.
 void test_view_cover() {
     using namespace hvr;
@@ -1895,6 +1964,7 @@ int main() {
     test_strings();
     test_world_ui();
     test_swing_trail();
+    test_trigger_attack();
     test_two_hands();
     test_bow();
     test_ammo();

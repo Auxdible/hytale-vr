@@ -1,5 +1,7 @@
 package dev.hytalevr.plugin;
 
+import com.hypixel.hytale.protocol.Packet;
+import com.hypixel.hytale.protocol.packets.interaction.SyncInteractionChains;
 import com.hypixel.hytale.server.core.io.adapter.PacketAdapters;
 import com.hypixel.hytale.server.core.io.adapter.PacketFilter;
 import com.hypixel.hytale.server.core.io.adapter.PlayerPacketWatcher;
@@ -36,6 +38,11 @@ public final class HytaleVrPlugin extends JavaPlugin {
     private volatile boolean moveWarned;
     private final QuickBow quickBow = new QuickBow();
     private PacketFilter bowWatcher;
+    private final Strikes strikes = new Strikes();
+    private PacketFilter strikeWatcher;
+    private volatile boolean strikesFailed;
+    /** The mod that last asked where its hand aims, which only the one in the world does. */
+    private volatile BridgeServer.Client playing;
     private volatile boolean bowFailed;
 
     public HytaleVrPlugin(JavaPluginInit init) {
@@ -53,13 +60,32 @@ public final class HytaleVrPlugin extends JavaPlugin {
             bowFailed = true;  // bows keep Hytale's own draw
             getLogger().at(Level.WARNING).withCause(e).log("VR quick bows are off");
         }
+        try {
+            final PlayerPacketWatcher watcher = this::watchStrikes;
+            strikeWatcher = PacketAdapters.registerInbound(watcher);
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().at(Level.WARNING).withCause(e).log("VR strikes are off");
+        }
     }
 
     @Override
     protected void shutdown() {
         if (bowWatcher != null) PacketAdapters.deregisterInbound(bowWatcher);
+        if (strikeWatcher != null) PacketAdapters.deregisterInbound(strikeWatcher);
         if (bridge != null) bridge.close();
         files.shutdownNow();
+    }
+
+    /** Tells the mod when its player's game strikes. Never lets a fault near the packet itself. */
+    private void watchStrikes(PlayerRef player, Packet packet) {
+        final BridgeServer.Client client = playing;
+        if (strikesFailed || client == null || !client.isOpen() || !(packet instanceof SyncInteractionChains)) return;
+        try {
+            if (player == vrPlayer()) strikes.incoming(packet, client::send);
+        } catch (RuntimeException | LinkageError e) {
+            strikesFailed = true;
+            getLogger().at(Level.WARNING).withCause(e).log("VR strikes failed");
+        }
     }
 
     private void info(String message) {
@@ -81,6 +107,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
         if (line.startsWith("AIM")) {
             final AimMessage aim = AimMessage.parse(line);
             if (aim == null) return;
+            playing = client;
             final PlayerRef player = vrPlayer();
             final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
             if (world == null) {
