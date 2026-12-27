@@ -286,7 +286,7 @@ final class SwingHandler {
     }
 
     /** Whether Hytale shows the off hand's item beside this one: a bow or a pickaxe takes both hands. */
-    private static boolean leavesOffHandFree(ItemStack held) {
+    static boolean leavesOffHandFree(ItemStack held) {
         if (ItemStack.isEmpty(held)) return true;
         final Item item = held.getItem();
         return item == null || item.getUtility() == null || item.getUtility().isCompatible();

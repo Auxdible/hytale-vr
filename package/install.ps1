@@ -84,13 +84,38 @@ $vrValues['ThirdPersonCameraShakeIntensity'] = '0'
 $vrValues['SprintFovEffect'] = 'false'
 $vrValues['EnableUtilityQuickSwap'] = 'true'
 
-function Restore-HytaleSettings([string]$backupPath) {
-    if (-not (Test-Path -LiteralPath $backupPath)) { return }
-    $settings = @('UserData\Settings.json', 'Settings.json') |
+$pattern = '"([^"]+)"(\s*:\s*)([^,}\]\s"]+)'
+
+function Find-HytaleSettings {
+    @('UserData\Settings.json', 'Settings.json') |
         ForEach-Object { Join-Path $env:APPDATA "Hytale\$_" } |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+
+# Hytale VR does this itself as Hytale starts, but Hytale has read its settings
+# by then. Doing it here makes them count from the first start.
+function Set-HytaleSettings([string]$backupPath, [string]$ownSettings) {
+    if ((Test-Path -LiteralPath $ownSettings) -and
+        ([IO.File]::ReadAllText($ownSettings) -match '(?m)^\s*tune_hytale\s*=\s*(false|0|no|off)\s*$')) { return }
+    $settings = Find-HytaleSettings
     if (-not $settings) { return }
-    $pattern = '"([^"]+)"(\s*:\s*)([^,}\]\s"]+)'
+    $text = [IO.File]::ReadAllText($settings)
+    $result = [regex]::Replace($text, $pattern, {
+        param($m)
+        $key = $m.Groups[1].Value
+        if ($vrValues.ContainsKey($key)) { return '"' + $key + '"' + $m.Groups[2].Value + $vrValues[$key] }
+        return $m.Value
+    })
+    if ($result -ceq $text) { return }
+    if (-not (Test-Path -LiteralPath $backupPath)) { Copy-Item -LiteralPath $settings -Destination $backupPath }
+    [IO.File]::WriteAllText($settings, $result, (New-Object System.Text.UTF8Encoding $false))
+    Say "Set Hytale's camera shake, view bobbing and off hand switching for VR. Uninstalling puts them back."
+}
+
+function Restore-HytaleSettings([string]$backupPath) {
+    if (-not (Test-Path -LiteralPath $backupPath)) { return }
+    $settings = Find-HytaleSettings
+    if (-not $settings) { return }
     $before = New-Object System.Collections.Hashtable
     foreach ($m in [regex]::Matches([IO.File]::ReadAllText($backupPath), $pattern)) {
         $before[$m.Groups[1].Value] = $m.Groups[3].Value
@@ -206,6 +231,12 @@ $version = if (Test-Path -LiteralPath $versionFile) { (Get-Content -LiteralPath 
 } | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding UTF8
 
 Set-Content -LiteralPath $savedClient -Value $client -Encoding UTF8
+
+try {
+    Set-HytaleSettings (Join-Path $dataDir 'hytale_settings_before_vr.json') (Join-Path $dataDir 'settings.ini')
+} catch {
+    Say "Couldn't change Hytale's settings ($($_.Exception.Message)). Hytale VR does it when Hytale starts." Yellow
+}
 
 Say ''
 Say 'Hytale VR is installed.' Green

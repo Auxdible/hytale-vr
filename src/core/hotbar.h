@@ -22,4 +22,26 @@ inline int hotbar_slot(float x) {
     return slot < 0 ? 0 : slot > 8 ? 8 : slot;
 }
 
+// Which slot a fingertip has just touched. A finger at a slot's edge comes and
+// goes, so the same slot counts again only after it was left for a while.
+struct SlotTouch {
+    static constexpr float kLeave = 0.35f;  // seconds
+    int slot = -1;
+    float away = 0;
+
+    // at: the slot under the finger, or -1. off: touches do nothing now, and
+    // a finger already there when that ends doesn't count.
+    int step(int at, bool off, float dt) {
+        away = at == slot ? 0 : away + dt;
+        if (at < 0) {
+            if (away >= kLeave) slot = -1;
+            return -1;
+        }
+        if (at == slot) return -1;
+        slot = at;
+        away = 0;
+        return off ? -1 : at;
+    }
+};
+
 }  // namespace hvr

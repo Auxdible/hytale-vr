@@ -682,14 +682,15 @@ void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_
     finish(target_fbo, extra_fbo);
 }
 
-void render_radial(int pixels_w, int pixels_h, int hover, unsigned target_fbo, float framebuffer_scale,
+void render_radial(int pixels_w, int pixels_h, const session::Radial& shown, unsigned target_fbo, float framebuffer_scale,
                    unsigned extra_fbo) {
     if (pixels_w <= 0 || pixels_h <= 0) return;
     begin(pixels_w, pixels_h, framebuffer_scale);
     ImGui_ImplOpenGL3_NewFrame();
     ImGui::NewFrame();
     const float w = static_cast<float>(pixels_w), h = static_cast<float>(pixels_h), radius = 0.3f * h;
-    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, hover);
+    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, shown.hover,
+                shown.labels, shown.middle.c_str(), shown.marked);
     finish(target_fbo, extra_fbo);
 }
 

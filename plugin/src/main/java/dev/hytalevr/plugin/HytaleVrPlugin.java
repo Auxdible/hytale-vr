@@ -91,6 +91,20 @@ public final class HytaleVrPlugin extends JavaPlugin {
             });
             return;
         }
+        if (line.startsWith("OFFHAND ")) {
+            final int slot = OffHandLine.parse(line);
+            final PlayerRef player = vrPlayer();
+            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
+            if (slot == OffHandLine.INVALID || world == null) return;
+            world.execute(() -> {
+                try {
+                    OffHand.select(player, world, slot);
+                } catch (RuntimeException | LinkageError e) {
+                    getLogger().at(Level.WARNING).withCause(e).log("VR off hand switch failed");
+                }
+            });
+            return;
+        }
         if (line.startsWith("FILE ")) {
             final String path = line.substring(5);
             try {

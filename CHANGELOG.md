@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Pick your off hand's item from its own radial menu: hold Y and choose "Off
+  hand", or touch its slot on the hand's hotbar. Push the right stick toward an
+  item and let the stick go, or choose "Nothing" to put it away. The right grip
+  with a flick of the right stick still goes to the next one.
+- Switching the off hand no longer flashes Hytale's item wheel. The server
+  plugin does it, with no second start of Hytale. Needs the plugin from the same
+  build. On other servers Hytale's own key is still used, and Install.bat now
+  sets it up before Hytale's first start.
+- Touching the hotbar does nothing while both hands hold a weapon or you're
+  drawing a bow, and a finger at a slot's edge no longer presses it repeatedly.
 - Climb with your hands: hold a grip with that hand on a block and pull yourself
   along, hand over hand. Let go while pulling to leap, and pull a ledge down to
   your chest to get up on it. "Climb with your hands" (World tab) allows any
