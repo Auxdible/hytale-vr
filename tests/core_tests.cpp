@@ -1705,7 +1705,8 @@ void shoot(float pull, float seconds, float dt, float& late, float& counted, boo
 
 void test_bow() {
     using namespace hvr;
-    check(bow_strength(0.05f) == 1 && bow_strength(0.45f) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.3f) == 3,
+    check(bow_strength(0.05f) == 1 && bow_strength(0.45f) == 4 && bow_strength(kFullPower) == 5 &&
+              bow_strength(kFullDraw) == 5 && bow_strength(0.3f) == 3,
           "a longer pull asks for a stronger shot");
     for (const float dt : {1 / 90.0f, 1 / 25.0f}) {
         float late, counted;
@@ -1713,6 +1714,8 @@ void test_bow() {
         check(counted + dt >= 1.2f && late < 1.3f, "a full pull let go early still shoots at full strength");
         shoot(0.55f, 2.0f, dt, late, counted);
         check(late == 0, "one held long enough shoots at once");
+        shoot(kFullDraw, 2.0f, dt, late, counted);
+        check(late == 0, "a full 0.7-meter draw shoots at once");
         shoot(0.16f, 0.35f, dt, late, counted);
         check(late < 0.3f && counted < 0.6f, "a small pull stays a small shot");
         // With bows made quick by the plugin (full strength after kQuickDraw).
@@ -1723,6 +1726,11 @@ void test_bow() {
         shoot(0.16f, 0.35f, dt, late, counted, true);
         check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
+    const Vec3 near_by = drawn_string({0, 1, 0}, {0, 1, 0.3f});
+    const Vec3 full = drawn_string({0, 1, 0}, {0, 1, 0.7f});
+    const Vec3 past_full = drawn_string({0, 1, 0}, {0, 1, 0.9f});
+    check(near(near_by.z, 0.3f) && near(full.z, kFullDraw) && near(past_full.z, kFullDraw),
+          "the string follows your fingers up to a 0.7-meter full draw");
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
     bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);
