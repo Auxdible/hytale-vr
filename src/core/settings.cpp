@@ -44,6 +44,9 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hand_scale", s.arm_size);  // was "hand_size", at twice this (see parse_settings)
     visit("show_ammo", s.show_ammo);
     visit("hotbar_on_hand", s.hotbar_on_hand);
+    visit("hotbar_off_hud", s.hotbar_off_hud);
+    visit("wrist_display", s.wrist_display);
+    visit("wrist_width", s.wrist_width);
     visit("hotbar_width", s.hotbar_width);
     visit("hotbar_height", s.hotbar_height);
     visit("hotbar_left", s.hotbar_left);
@@ -168,6 +171,7 @@ void clamp(Settings& s) {
     s.world_scale = std::clamp(s.world_scale, 0.25f, 4.0f);
     s.render_scale = std::clamp(s.render_scale, 1.0f, 2.5f);
     s.hotbar_width = std::clamp(s.hotbar_width, 0.08f, 0.6f);
+    s.wrist_width = std::clamp(s.wrist_width, 0.06f, 0.2f);
     s.hotbar_height = std::clamp(s.hotbar_height, 0.03f, 0.35f);
     s.held_map_width = std::clamp(s.held_map_width, 0.3f, 1.2f);
     s.hotbar_left = std::clamp(s.hotbar_left, 0.0f, 0.95f);

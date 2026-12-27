@@ -453,8 +453,15 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Ammo count beside bows, crossbows and guns", &s.show_ammo);
     changed |= ImGui::Checkbox("Hold the map in your other hand", &s.held_map);
     if (s.held_map) changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
+    changed |= ImGui::Checkbox("Health, stamina and time on your wrist", &s.wrist_display);
+    if (s.wrist_display) {
+        hint(s.left_handed ? "Turn the back of your right wrist to your eyes, like a watch. Needs the server plugin."
+                           : "Turn the back of your left wrist to your eyes, like a watch. Needs the server plugin.");
+        changed |= slider("Wrist display size", &s.wrist_width, 0.06f, 0.2f, "%.2f m");
+    }
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
+        changed |= ImGui::Checkbox("Leave the hotbar off the HUD in front of you", &s.hotbar_off_hud);
         bool moved = slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
         moved |= slider("Hotbar height above your hand", &s.hotbar_height, 0.03f, 0.35f, "%.2f m");
         hint("It's hidden while this menu is open, and shows for a moment when you change it.");

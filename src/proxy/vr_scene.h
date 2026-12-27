@@ -54,6 +54,7 @@ struct SceneView {
     bool hotbar = false;
     Mat4 hotbar_model;
     float hotbar_uv[4] = {0, 0, 1, 1};  // u, v of the bottom-left corner, then width, height
+    bool hud_without_hotbar = false;    // that piece is left out of the HUD's own panel
     float blackout = 0;  // 0..1: how black the world is (your head is in a block); the HUD and hands stay
     float vignette = 0;  // 0..1: how dark the edges of the view are (comfort while moving)
     // 0..1: looking through a spyglass: all but a round lens in the middle goes dark, and the hands are hidden.
@@ -74,6 +75,11 @@ struct SceneView {
     Mat4 ammo_model;
     const AmmoPicture* ammo_picture = nullptr;
     uint64_t ammo_serial = 0;  // changes with the picture
+    // Health, stamina and the time, on the back of your wrist.
+    bool wrist = false;
+    Mat4 wrist_model;
+    const AmmoPicture* wrist_picture = nullptr;
+    uint64_t wrist_serial = 0;  // changes with the picture
     // The word over an empty crossbow's reload spot.
     bool reload_label = false;
     Mat4 reload_label_model;
@@ -157,7 +163,7 @@ private:
     struct Label {
         GLuint texture = 0;
         uint64_t image = 0;  // the serial of what's on the GPU
-    } ammo_label_, reload_label_;
+    } ammo_label_, reload_label_, wrist_label_;
     void draw_label(Label& label, const Mat4& vp, const Mat4& model, const AmmoPicture* picture, uint64_t serial);
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;

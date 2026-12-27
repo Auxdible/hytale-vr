@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Health, stamina and the time of day on your wrist: turn the back of your other
+  wrist to your eyes, like looking at a watch. The rim turns red when your health
+  is low. The hotbar over that hand makes way meanwhile. "Health, stamina and
+  time on your wrist" (VR menu) turns it off or sizes it. Needs the server
+  plugin. Not tried in a headset yet.
+- The hotbar and health bar are no longer on the HUD in front of you as well when
+  they're on your hand. "Leave the hotbar off the HUD in front of you" (VR menu)
+  turns that off.
 - Grab items off your body: squeeze a grip with your hand behind your right
   shoulder for your sword, or behind the left one for your bow, gun or staff.
   Tools hang at your hips: squeeze the right grip there and pull your hand away.
