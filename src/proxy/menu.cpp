@@ -287,9 +287,14 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Draw hidden terrain too (slow)", &s.no_occlusion);
     hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
+    changed |= ImGui::Checkbox("Keep the world drawn while you attack", &s.draw_at_gaze);
+    hint("Hytale draws what's where you look, also while its camera is turned to what you attack. Turn off if parts "
+         "of the world go missing.");
     changed |= ImGui::Checkbox("Faster drawing", &s.batch_draws);
     hint("Draws many things for one eye, then for the other, instead of switching for each one. Turn off if "
          "something looks different in one eye.");
+    changed |= ImGui::Checkbox("Smoother shading", &s.smooth_shading);
+    hint("Takes the grain out of Hytale's shadows and corners. More work for the graphics card; turn off to compare.");
     changed |= ImGui::Checkbox("Crisp shadows", &s.crisp_shadows);
     hint("Hytale blurs shadows, and close to you the blur can look like gray patches. Turn off for Hytale's softer look.");
     changed |= ImGui::Checkbox("Shadows where blocks meet", &s.corner_shading);

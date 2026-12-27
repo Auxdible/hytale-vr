@@ -16,6 +16,8 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("room_walk", s.room_walk);
     visit("draw_hidden_terrain", s.no_occlusion);  // "no_occlusion" was on by default, and slow
     visit("batch_draws", s.batch_draws);
+    visit("draw_at_gaze", s.draw_at_gaze);
+    visit("smooth_shading", s.smooth_shading);
     visit("crisp_shadows", s.crisp_shadows);
     visit("corner_shading", s.corner_shading);
     visit("hud_distance", s.hud_distance);

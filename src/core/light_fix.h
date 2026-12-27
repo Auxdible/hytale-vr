@@ -113,7 +113,7 @@ inline bool add_corner_switch(std::string& source) {
 // you is all the time in a headset: the grain stays as gray smudges, and because
 // both eyes get the same pattern at the same place in their pictures, it seems to
 // hang in front of the world. Looking at more spots, spread the same way, leaves
-// no grain to hide.
+// no grain to hide. hvrSmooth 1 turns it on; at 0 the count is Hytale's own.
 inline bool add_shading_samples(std::string& source) {
     // Shadow edges: 8 spots along the line Hytale picks one from.
     const std::string edge = "shadow += texture( uShadowMap, uvw + vec3(noiseFactor, EPSILON));";
@@ -129,19 +129,24 @@ inline bool add_shading_samples(std::string& source) {
                     // Hytale's next line turns a spot into light and stops at full light, so each spot stops there too.
                     "float hvrLit = max(1.0 - SunShadowIntensity, 0.001);\n"
                     "    float hvrStart = ComputeNoiseFactor().x * 0.5 + 0.5;\n"
-                    "    for (int hvrSpot = 0; hvrSpot < 8; hvrSpot++)\n"
-                    "        shadow += min(texture(uShadowMap, uvw + vec3(((float(hvrSpot) + hvrStart) / 4.0 - 1.0) * hvrSpread, EPSILON)),\n"
-                    "                      hvrLit * hvrLit) / 8.0;");
+                    "    float hvrSpots = hvrSmooth > 0.5 ? 8.0 : 1.0;\n"
+                    "    for (float hvrSpot = 0.0; hvrSpot < hvrSpots; hvrSpot++)\n"
+                    "        shadow += min(texture(uShadowMap, uvw + vec3(((hvrSpot + hvrStart) * 2.0 / hvrSpots - 1.0) * hvrSpread, EPSILON)),\n"
+                    "                      hvrLit * hvrLit) / hvrSpots;");
         // Zero by default, for Hytale's own soft edges; 1 narrows them.
-        source.insert(source.find(place), "uniform float hvrCrisp;\n");
+        source.insert(source.find(place), "uniform float hvrCrisp;\nuniform float hvrSmooth;\n");
         changed = true;
     }
     // Corners: 32 spots over the disk Hytale puts 6 on. Its table of spots holds 16, so they're worked out here.
     const std::string count = "#define SAMPLES_COUNT 6\n";
     const std::string spot = "VogelDiskOffset(tapIndex, uSamplesData, TWO_PI * noise, ssR)";
-    if (source.find(count) != std::string::npos && source.find(spot) != std::string::npos) {
+    const std::string loop = "const int numSamples = SAMPLES_COUNT;", params = "uniform sampler2D uSSAOCacheTexture;";
+    if (source.find(count) != std::string::npos && source.find(spot) != std::string::npos &&
+        source.find(loop) != std::string::npos && source.find(params) != std::string::npos) {
         replace_all(source, count, "#define SAMPLES_COUNT 32\n");
-        replace_all(source, spot, "VogelDiskOffset(tapIndex, TWO_PI * noise /* hvrSpot */, ssR)");
+        replace_all(source, spot, "(hvrSmooth > 0.5 ? VogelDiskOffset(tapIndex, TWO_PI * noise /* hvrSpot */, ssR) : " + spot + ")");
+        replace_all(source, loop, "int numSamples = hvrSmooth > 0.5 ? SAMPLES_COUNT : 6;");
+        source.insert(source.find(params), "uniform float hvrSmooth;\n");
         changed = true;
     }
     return changed;
@@ -162,7 +167,8 @@ inline bool add_face_fix(std::string& source) {
 // depth map drawn from its camera. An eye beside the camera sees a little past
 // the edges of whatever is near, so things it could see were skipped. hvrCull.xy
 // widens what each box is compared with, and depths nearer than hvrCull.z, where
-// the eye sees past the edges by more than that, hide nothing.
+// the eye sees past the edges by more than that, hide nothing. A hvrCull.z past 1
+// hides nothing at all, not even what's behind the camera.
 inline bool add_culling_fix(std::string& source) {
     const char* map = "uniform sampler2D uHiZBuffer;";
     const char* clamp = "boundingRect[0].x = clamp(";
@@ -172,7 +178,7 @@ inline bool add_culling_fix(std::string& source) {
     if (map_at == std::string::npos || clamp_at == std::string::npos || farthest_at == std::string::npos ||
         clamp_at < map_at || farthest_at < clamp_at)
         return false;
-    replace_all(source, farthest, "maxDepth = max(depth < hvrCull.z ? 1.0 : depth, maxDepth);");
+    replace_all(source, farthest, "maxDepth = max(depth < hvrCull.z ? max(1.0, hvrCull.z) : depth, maxDepth);");
     source.insert(clamp_at, "boundingRect[0] -= hvrCull.xy;\n    boundingRect[1] += hvrCull.xy;\n    ");
     // Zero by default, so the shader is unchanged until we set it.
     source.insert(map_at, "uniform vec3 hvrCull;\n");

@@ -56,6 +56,7 @@ add_library(hytalevr_proxy SHARED
     src/proxy/avatar.cpp
     src/proxy/census.cpp
     src/proxy/eye_shot.cpp
+    src/proxy/gaze_cull.cpp
     src/proxy/gl_api.cpp
     src/proxy/gl_hooks.cpp
     src/proxy/input.cpp
