@@ -2,9 +2,16 @@
 
 ## Unreleased
 
+- Shadows no longer look like soft gray patches close to you: their blurry
+  edges are narrower, and the faint grain in shadows and corners, which sat at
+  the same place in both eyes' pictures and moved with your head, is gone.
+  "Crisp shadows" (World tab, on) turns the narrower edges off.
+- "Save what my eyes see" (General tab) saves both eyes' pictures and their
+  shading to the logs folder once the menu is closed, to track down things that
+  only look wrong in the headset. It also happens by itself 45 seconds and 4
+  minutes into a world. The pictures stay on your computer.
 - The comfort vignette stays at the edge of your view unless you set it strong.
-  At its usual strength it reached far enough in to look like a dark mist around
-  your head while you moved.
+  At its usual strength it reached well into the view while you moved.
 - Climbing is snappier: your view now hangs from the hand that holds on, so it
   moves with your arm at once and your character follows. You can also climb
   sideways along a wall and around its corners, and going sideways at the top no

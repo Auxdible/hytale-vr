@@ -35,6 +35,7 @@
 #include "../core/two_hands.h"
 #include "../core/view_cover.h"
 #include "avatar.h"
+#include "eye_shot.h"
 #include "gl_api.h"
 #include "gl_hooks.h"
 #include "input.h"
@@ -2753,6 +2754,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.world_locked = g_room_locked;
     setup.no_occlusion = s.no_occlusion;
     setup.batch_draws = s.batch_draws;
+    setup.crisp_shadows = s.crisp_shadows;
     setup.corner_shading = s.corner_shading;
     setup.steady = s.steady_view && !jump_settling();  // or it would trail behind a jump
     setup.lift = g_crouch.lift;
@@ -3067,6 +3069,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             submit_world(eye, world.eye_fbo[eye], world.width, world.height);
             g_last_world_texture[eye] = world.eye_texture[eye];
         }
+        eye_shot::step(world.eye_fbo, world.width, world.height, g_context.menu_open);
     } else {
         if (was_world) {
             // In front of you, wherever you turned to in the world.

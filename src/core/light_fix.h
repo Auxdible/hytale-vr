@@ -107,6 +107,46 @@ inline bool add_corner_switch(std::string& source) {
     return true;
 }
 
+// Hytale's shadows and corner shading each look at only a few spots per pixel,
+// picked by a pattern fixed to the picture, and blend several frames to hide the
+// grain. That blending gives up when things move across the picture, which near
+// you is all the time in a headset: the grain stays as gray smudges, and because
+// both eyes get the same pattern at the same place in their pictures, it seems to
+// hang in front of the world. Looking at more spots, spread the same way, leaves
+// no grain to hide.
+inline bool add_shading_samples(std::string& source) {
+    // Shadow edges: 8 spots along the line Hytale picks one from.
+    const std::string edge = "shadow += texture( uShadowMap, uvw + vec3(noiseFactor, EPSILON));";
+    // The line runs from -1 to 1 times this, and noiseFactor is this pixel's place on it.
+    const std::string spread = "noiseFactor *= noiseScale;";
+    const std::string place = "vec2 ComputeNoiseFactor()";
+    if (source.find("hvrSpot") != std::string::npos) return false;
+    bool changed = false;
+    if (source.find("#define USE_SINGLE_SAMPLE 1") != std::string::npos && source.find(edge) != std::string::npos &&
+        source.find(spread) != std::string::npos && source.find(place) != std::string::npos) {
+        replace_all(source, spread, "vec2 hvrSpread = vec2(noiseScale * SunShadowCascadeStats[cascadeId].y * (1.0 - 0.7 * hvrCrisp));\n    " + spread);
+        replace_all(source, edge,
+                    // Hytale's next line turns a spot into light and stops at full light, so each spot stops there too.
+                    "float hvrLit = max(1.0 - SunShadowIntensity, 0.001);\n"
+                    "    float hvrStart = ComputeNoiseFactor().x * 0.5 + 0.5;\n"
+                    "    for (int hvrSpot = 0; hvrSpot < 8; hvrSpot++)\n"
+                    "        shadow += min(texture(uShadowMap, uvw + vec3(((float(hvrSpot) + hvrStart) / 4.0 - 1.0) * hvrSpread, EPSILON)),\n"
+                    "                      hvrLit * hvrLit) / 8.0;");
+        // Zero by default, for Hytale's own soft edges; 1 narrows them.
+        source.insert(source.find(place), "uniform float hvrCrisp;\n");
+        changed = true;
+    }
+    // Corners: 32 spots over the disk Hytale puts 6 on. Its table of spots holds 16, so they're worked out here.
+    const std::string count = "#define SAMPLES_COUNT 6\n";
+    const std::string spot = "VogelDiskOffset(tapIndex, uSamplesData, TWO_PI * noise, ssR)";
+    if (source.find(count) != std::string::npos && source.find(spot) != std::string::npos) {
+        replace_all(source, count, "#define SAMPLES_COUNT 32\n");
+        replace_all(source, spot, "VogelDiskOffset(tapIndex, TWO_PI * noise /* hvrSpot */, ssR)");
+        changed = true;
+    }
+    return changed;
+}
+
 // Hytale's block shaders drop faces that point away from its camera. Lean past
 // the edge of a block and your eye is in front of a face its camera is behind:
 // the face was dropped, and you looked into the block through the hole. This

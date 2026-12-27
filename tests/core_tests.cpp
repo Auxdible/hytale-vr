@@ -186,6 +186,21 @@ void test_stick() {
                   corners == "uniform float hvrFlatCorners;\nuniform sampler2D uSSAOCacheTexture;\n    outColor.r = max(ao, hvrFlatCorners);\n",
               "corner shading can be left out");
         check(!add_corner_switch(corners), "corner switch only once");
+        std::string shadows =
+            "#define USE_SINGLE_SAMPLE 1\nvec2 ComputeNoiseFactor()\n    noiseFactor *= noiseScale;\n"
+            "    shadow += texture( uShadowMap, uvw + vec3(noiseFactor, EPSILON));\n";
+        check(add_shading_samples(shadows) && shadows.find("uniform float hvrCrisp;\nvec2 ComputeNoiseFactor()") != std::string::npos &&
+                  shadows.find("hvrSpot < 8") != std::string::npos &&
+                  shadows.find("vec3(noiseFactor, EPSILON)") == std::string::npos,
+              "shadow edges look at more spots");
+        check(!add_shading_samples(shadows), "more spots only once");
+        std::string spots =
+            "#define SAMPLES_COUNT 6\n#define SAMPLES_COUNT 8\nVogelDiskOffset(tapIndex, uSamplesData, TWO_PI * noise, ssR);\n";
+        check(add_shading_samples(spots) && spots.find("#define SAMPLES_COUNT 32\n#define SAMPLES_COUNT 8\n") == 0 &&
+                  spots.find("uSamplesData") == std::string::npos,
+              "corners look at more spots");
+        check(!add_shading_samples(spots), "more corner spots only once");
+        check(!add_shading_samples(plain), "no more spots in other shaders");
         check(!add_water_fix(plain) && !add_ripple_fix(plain) && !add_occlusion_fix(plain), "no water in other shaders");
         // Far terrain is hidden by last frame's depth, which is the left eye's.
         const Mat4 camera_before = inverse_rigid(rotation_y(0.4f) * rotation_x(-0.2f));

@@ -196,7 +196,7 @@ std::unordered_map<GLuint, FboInfo> g_fbos;
 enum class PatchKind {
     Projection, InvProjection, View, Reproject, ViewProjection, Corners,
     // Our own light-fix uniforms (see core/light_fix.h).
-    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter, FlatCorners,
+    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter, FlatCorners, Crisp,
 };
 
 struct UniformPatch {
@@ -221,10 +221,13 @@ struct ProgramInfo {
     GLint bodies_unit = -1;  // and that buffer texture's unit
     GLint ui_matrix = -1;    // uMVPMatrix, in the program that draws the HUD
     bool world_text = false; // names over players and the like
+    GLint shading = -1;   // uSSAOTexture, in the program that lights the picture
     GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
     std::vector<UniformPatch> patches;
 };
 std::unordered_map<GLuint, ProgramInfo> g_programs;
+GLuint g_shading_texture = 0;  // what the lighting read its shading from, last seen in this frame
+int g_shading_frame = -1;
 std::mutex g_relink_mutex;
 std::vector<GLuint> g_relinked;  // programs linked again since we looked at them
 std::unordered_set<GLuint> g_fp_shaders;   // shaders compiled with FIRST_PERSON_VIEW on
@@ -709,6 +712,7 @@ ProgramInfo& program_info(GLuint program) {
         info.cull = glr.glGetUniformLocation(program, "hvrCull");
         if (info.first_person) info.model_matrix = glr.glGetUniformLocation(program, "uModelMatrix");
     }
+    info.shading = glr.glGetUniformLocation(program, "uSSAOTexture");
     info.draw_id = glr.glGetUniformLocation(program, "uDrawId");
     const GLint bodies = glr.glGetUniformLocation(program, "uEntityDataBuffer");
     if (bodies >= 0 && info.draw_id >= 0) {
@@ -751,6 +755,7 @@ ProgramInfo& program_info(GLuint program) {
             {"uSunMVPMatrix", PatchKind::ViewProjection, gl::FLOAT_MAT4, 1},
             {"uFarCorners", PatchKind::Corners, gl::FLOAT_VEC3, 4},
             {"hvrLightFix", PatchKind::LightFix, gl::FLOAT, 1},
+            {"hvrCrisp", PatchKind::Crisp, gl::FLOAT, 1},
             {"hvrFlatCorners", PatchKind::FlatCorners, gl::FLOAT, 1},
             {"hvrEyeToCamera", PatchKind::EyeToCamera, gl::FLOAT_MAT4, 1},
             {"hvrEyeProjection", PatchKind::EyeProjection, gl::FLOAT_MAT4, 1},
@@ -1084,6 +1089,11 @@ void fetch_mono(GLuint program, UniformPatch& patch) {
 
 void set_patches(ProgramInfo& info, int eye) {
     const Eye& e = g_eye[eye];
+    if (info.shading >= 0 && g_shading_frame != g_frame) {
+        GLfloat unit = -1;
+        glr.glGetUniformfv(t.program, info.shading, &unit);
+        if (unit >= 0 && unit < kUnits) g_shading_texture = t.tex2d[static_cast<int>(unit)], g_shading_frame = g_frame;
+    }
     for (UniformPatch& patch : info.patches) {
         if (!patch.have_mono) fetch_mono(t.program, patch);
         if (patch.kind == PatchKind::Corners) {
@@ -1101,6 +1111,10 @@ void set_patches(ProgramInfo& info, int eye) {
         }
         if (patch.kind == PatchKind::LightFix) {
             glr.glUniform1f(patch.location, 1.0f);
+            continue;
+        }
+        if (patch.kind == PatchKind::Crisp) {
+            glr.glUniform1f(patch.location, g_setup.crisp_shadows ? 1.0f : 0.0f);
             continue;
         }
         if (patch.kind == PatchKind::FlatCorners) {
@@ -1578,6 +1592,25 @@ static void fill_view(const FrameResult& result) {
         logf("View: Hytale's camera sees %.0f by %.0f degrees, each of your eyes %.0f by %.0f",
              degrees(camera.at(0, 0)), degrees(camera.at(1, 1)), degrees(eye.at(0, 0)), degrees(eye.at(1, 1)));
     }
+}
+
+EyeReport eye_report() {
+    EyeReport report;
+    if (!g_previous[0].valid || !g_previous[1].valid) return report;
+    for (int e = 0; e < 2; ++e) {
+        report.view[e] = g_previous[e].view;
+        report.projection[e] = g_previous[e].projection;
+    }
+    report.camera_view = g_previous[0].mono_view;
+    report.camera = g_previous[0].camera;
+    if (g_shading_texture >= g_textures.size() || g_frame - g_shading_frame > 1) return report;
+    const TextureInfo& info = g_textures[g_shading_texture];
+    if (!info.twin) return report;
+    report.shading[0] = g_shading_texture;
+    report.shading[1] = info.twin;
+    report.shading_width = info.width;
+    report.shading_height = info.height;
+    return report;
 }
 
 FrameResult end_frame(int window_w, int window_h) {
