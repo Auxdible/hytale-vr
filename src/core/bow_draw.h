@@ -29,15 +29,6 @@ constexpr float bow_hold(int step, bool quick) {
 constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
 constexpr float kFullPower = 0.75f * kFullDraw;  // a pull this long already shoots as hard as it can
 
-// Where the string is while a hand holds it: with the fingers, but no further
-// from the bow than a full draw. The bow is bent all the way there, and a hand
-// that goes on leaves the string where it is.
-inline Vec3 drawn_string(Vec3 grip, Vec3 fingers) {
-    const Vec3 back = fingers - grip;
-    const float pull = length(back);
-    return pull > kFullPower ? grip + back * (kFullPower / pull) : fingers;
-}
-
 // The strength a pull (meters) asks for, 1 to 5. The last fifth or so of the
 // way is all full strength, so short arms and a hand at the cheek reach it.
 inline int bow_strength(float pull) {

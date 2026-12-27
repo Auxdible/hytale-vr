@@ -1723,9 +1723,6 @@ void test_bow() {
         shoot(0.16f, 0.35f, dt, late, counted, true);
         check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
-    const Vec3 near_by = hvr::drawn_string({0, 1, 0}, {0, 1, 0.3f}), far_off = hvr::drawn_string({0, 1, 0}, {0, 1, 0.9f});
-    check(near(near_by.z, 0.3f) && near(far_off.z, hvr::kFullPower) && near(far_off.y, 1),
-          "the string follows your fingers, but stops at a full draw");
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
     bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);
