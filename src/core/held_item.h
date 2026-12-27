@@ -24,6 +24,14 @@ struct VrHints {
     Vec3 rotation;     // degrees about x, y, z, applied in that order
     int rest = -1;     // 1 sits on the hand, 0 goes through the fist, -1 decided from its shape
     float scale = 1;
+    // Where your other hand holds it: 1 at second_at, 0 nowhere, -1 decided
+    // from its shape. second_long is how long that place is, along the item.
+    int second = -1;
+    Vec3 second_at;
+    float second_long = 0;
+    // A bow's string, or where a crossbow is reloaded.
+    bool has_spot = false;
+    Vec3 spot;
 };
 
 struct AnimationRef {
@@ -77,6 +85,16 @@ struct HeldItem {
     float fist_top = 7;      // how far the closed hand goes up
     float fist = 1;          // how much bigger the hand must be to close around the handle
     blocky::Bounds bounds;
+    // Where your other hand's fist goes, anywhere from one to the other: under
+    // the front of something pointed, or where the mod says. Without it, your
+    // other hand slides along the handle.
+    bool has_second = false;
+    Vec3 second_from, second_to;
+    Vec3 bore;  // something pointed shoots from here, straight ahead
+    // Where your other hand takes a bow's string or reloads a crossbow, when
+    // the model or the mod says.
+    bool has_spot = false;
+    Vec3 spot;
 
     // Works out how it's held. fist_unit is the size of a unit of the hand in item units.
     void settle(float fist_unit);
@@ -99,6 +117,10 @@ struct ItemState {
 
 // The item's triangles as it is now, in the hand's item axes.
 void pose_item(const HeldItem& item, const ItemState& state, std::vector<blocky::Vertex>& out);
+
+// The bottom of an item a way ahead of the grip, near its middle: false when
+// there's nothing there.
+bool underside(const std::vector<blocky::Vertex>& mesh, float ahead, float around, float& low);
 
 // Where a glider's bars are, from the item's hold: false without them.
 // ahead is the way they run.

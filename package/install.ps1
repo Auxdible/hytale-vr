@@ -72,7 +72,7 @@ function Move-OldData([string]$old) {
     Say "Moved Hytale VR's settings and logs to $dataDir."
 }
 
-# Hytale VR turns these off in Hytale's own settings (src/core/hytale_settings.h),
+# Hytale VR sets these in Hytale's own settings (src/core/hytale_settings.h),
 # and raises the field of view to 120. Put back what the player had before,
 # for each one still at its VR value.
 $vrValues = New-Object System.Collections.Hashtable
@@ -82,6 +82,7 @@ $vrValues['CameraShakeEffect'] = 'false'
 $vrValues['FirstPersonCameraShakeIntensity'] = '0'
 $vrValues['ThirdPersonCameraShakeIntensity'] = '0'
 $vrValues['SprintFovEffect'] = 'false'
+$vrValues['EnableUtilityQuickSwap'] = 'true'
 
 function Restore-HytaleSettings([string]$backupPath) {
     if (-not (Test-Path -LiteralPath $backupPath)) { return }

@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../core/settings.h"
+#include "../core/vrmath.h"
 
 namespace hvr::session {
 
@@ -31,8 +32,29 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings);
 void recenter();
 void force_world();  // treat the current scene as a world now
 bool take_menu_button();  // the controller's menu button was pressed
+void open_chat();         // open Hytale's chat with the keyboard, once our menu is closed
+// The radial menu, for drawing: whether it's up, and the slice pointed at (-1 = none).
+struct Radial {
+    bool open = false;
+    int hover = -1;
+};
+Radial radial();
 bool plugin_connected();  // the Hytale VR server plugin is answering
 int eye_pixels();         // how many pixels SteamVR wants in each eye's image (0 until VR is running)
 
+
+// What you're holding, for placing its grip areas from the menu. Places are
+// in centimeters at item size 1, in the item's axes (see GripEdit), before
+// your own changes.
+struct HeldGrips {
+    int key = 0;        // its number in item_grips, 0 when nothing is held
+    std::string name;   // empty when Hytale draws it
+    bool two_handed = false;   // your other hand can hold it by itself
+    bool bow = false, crossbow = false;
+    bool other_hand = false;   // that one is tracked
+    Vec3 other_at, second_at, spot_at;
+};
+HeldGrips held_grips();
+void show_grip_areas();  // for this frame, at full strength
 
 }  // namespace hvr::session

@@ -66,6 +66,7 @@ HVR_REAL(glMultiDrawElementsIndirect, void, (GLenum, GLenum, const void*, GLsize
 HVR_REAL(glActiveTexture, void, (GLenum))
 HVR_REAL(glBindTextures, void, (GLuint, GLsizei, const GLuint*))
 HVR_REAL(glBindTextureUnit, void, (GLuint, GLuint))
+HVR_REAL(glTexBuffer, void, (GLenum, GLenum, GLuint))
 HVR_REAL(glBindImageTexture, void, (GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum))
 HVR_REAL(glUniformBlockBinding, void, (GLuint, GLuint, GLuint))
 HVR_REAL(glBindBuffer, void, (GLenum, GLuint))
@@ -101,6 +102,22 @@ HVR_REAL(glUniform1i, void, (GLint, GLint))
 HVR_REAL(glUniform2i, void, (GLint, GLint, GLint))
 HVR_REAL(glUniform3i, void, (GLint, GLint, GLint, GLint))
 HVR_REAL(glUniform4i, void, (GLint, GLint, GLint, GLint, GLint))
+HVR_REAL(glProgramUniform1fv, void, (GLuint, GLint, GLsizei, const GLfloat*))
+HVR_REAL(glProgramUniform2fv, void, (GLuint, GLint, GLsizei, const GLfloat*))
+HVR_REAL(glProgramUniform4fv, void, (GLuint, GLint, GLsizei, const GLfloat*))
+HVR_REAL(glProgramUniform1iv, void, (GLuint, GLint, GLsizei, const GLint*))
+HVR_REAL(glProgramUniform1uiv, void, (GLuint, GLint, GLsizei, const GLuint*))
+HVR_REAL(glProgramUniform1f, void, (GLuint, GLint, GLfloat))
+HVR_REAL(glProgramUniform2f, void, (GLuint, GLint, GLfloat, GLfloat))
+HVR_REAL(glProgramUniform3f, void, (GLuint, GLint, GLfloat, GLfloat, GLfloat))
+HVR_REAL(glProgramUniform4f, void, (GLuint, GLint, GLfloat, GLfloat, GLfloat, GLfloat))
+HVR_REAL(glProgramUniform1i, void, (GLuint, GLint, GLint))
+HVR_REAL(glProgramUniform2i, void, (GLuint, GLint, GLint, GLint))
+HVR_REAL(glProgramUniform3i, void, (GLuint, GLint, GLint, GLint, GLint))
+HVR_REAL(glProgramUniform4i, void, (GLuint, GLint, GLint, GLint, GLint, GLint))
+HVR_REAL(glProgramUniform3ui, void, (GLuint, GLint, GLuint, GLuint, GLuint))
+HVR_REAL(glVertexAttrib2f, void, (GLuint, GLfloat, GLfloat))
+HVR_REAL(glVertexAttribI2i, void, (GLuint, GLint, GLint))
 HVR_REAL(glDrawBuffers, void, (GLsizei, const GLenum*))
 HVR_REAL(glDeleteFramebuffers, void, (GLsizei, const GLuint*))
 HVR_REAL(glGenerateMipmap, void, (GLenum))
@@ -135,6 +152,22 @@ PFN_wglSwapIntervalEXT real_wglSwapIntervalEXT = nullptr;
 std::atomic<int> g_game_interval{1};
 std::atomic<bool> g_force_vsync_off{false};
 
+// Times one of Hytale's slow calls for the log's line on the slowest frame.
+struct CallTimer {
+    stereo::CallKind kind;
+    bool on = !internal_call() && stereo::wanted();
+    LARGE_INTEGER start{};
+    explicit CallTimer(stereo::CallKind what) : kind(what) {
+        if (on) QueryPerformanceCounter(&start);
+    }
+    ~CallTimer() {
+        if (!on) return;
+        LARGE_INTEGER end;
+        QueryPerformanceCounter(&end);
+        stereo::add_call_time(kind, end.QuadPart - start.QuadPart);
+    }
+};
+
 #define WATCHING (!internal_call())
 // Before Hytale does anything but a doubled draw with what's bound.
 #define SETTLE \
@@ -155,8 +188,9 @@ void APIENTRY hook_glShaderSource(GLuint shader, GLsizei count, const GLchar* co
         stereo::on_shader_source(shader, source);
         const bool lights = add_light_fix(source), position = add_position_fix(source);
         const bool water = add_water_fix(source), ripple = add_ripple_fix(source), occlusion = add_occlusion_fix(source);
-        const bool faces = add_face_fix(source), culling = add_culling_fix(source);
-        if (lights || position || water || ripple || occlusion || faces || culling) {
+        const bool faces = add_face_fix(source), culling = add_culling_fix(source),
+                   corners = add_corner_switch(source);
+        if (lights || position || water || ripple || occlusion || faces || culling || corners) {
             static std::atomic<int> logged_lights{0}, logged_position{0}, logged_water{0}, logged_faces{0}, logged_culling{0};
             if (lights && logged_lights++ == 0) logf("Stereo: fixing clustered lights in Hytale's lit shaders");
             if (position && logged_position++ == 0) logf("Stereo: fixing where Hytale's shadows and fog are looked up");
@@ -175,6 +209,7 @@ void APIENTRY hook_glAttachShader(GLuint program, GLuint shader) {
     real_glAttachShader(program, shader);
 }
 void APIENTRY hook_glLinkProgram(GLuint program) {
+    const CallTimer timer(stereo::CallKind::Shader);
     real_glLinkProgram(program);
     stereo::on_link(program);
     if (WATCHING) census::on_link(program);
@@ -223,6 +258,7 @@ void APIENTRY hook_glBindBufferRange(GLenum target, GLuint index, GLuint buffer,
     if (WATCHING) stereo::on_bind_buffer_range(target, index, buffer, offset, size);
 }
 void APIENTRY hook_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* data) {
+    const CallTimer timer(stereo::CallKind::Upload);
     if (WATCHING) census::on_buffer_sub_data(target, offset, size, data);
     real_glBufferSubData(target, offset, size, data);
     if (WATCHING) stereo::on_buffer_sub_data(stereo::buffer_bound(target), offset, size, data);
@@ -355,44 +391,57 @@ void APIENTRY hook_glUniformBlockBinding(GLuint program, GLuint index, GLuint bi
     real_glUniformBlockBinding(program, index, binding);
     if (WATCHING) stereo::on_uniform_block_binding(program, index, binding);
 }
+void APIENTRY hook_glTexBuffer(GLenum target, GLenum format, GLuint buffer) {
+    if (WATCHING) stereo::end_run("glTexBuffer");
+    real_glTexBuffer(target, format, buffer);
+    if (WATCHING) stereo::on_tex_buffer(buffer);
+}
 void APIENTRY hook_glBindBuffer(GLenum target, GLuint buffer) {
     // These two don't change what a draw uses.
-    if (target != gl::ARRAY_BUFFER && target != gl::UNIFORM_BUFFER) stereo::end_run();
+    if (target != gl::ARRAY_BUFFER && target != gl::UNIFORM_BUFFER) stereo::end_run("glBindBuffer");
     real_glBindBuffer(target, buffer);
     if (WATCHING) stereo::on_bind_buffer(target, buffer);
 }
 void APIENTRY hook_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum usage) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glBufferData(target, size, data, usage);
     if (WATCHING) stereo::on_buffer_data(stereo::buffer_bound(target), size, data);
 }
 void APIENTRY hook_glBufferStorage(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glBufferStorage(target, size, data, flags);
     if (WATCHING) stereo::on_buffer_data(stereo::buffer_bound(target), size, data);
 }
 void APIENTRY hook_glNamedBufferData(GLuint buffer, GLsizeiptr size, const void* data, GLenum usage) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferData(buffer, size, data, usage);
     if (WATCHING) stereo::on_buffer_data(buffer, size, data);
 }
 void APIENTRY hook_glNamedBufferStorage(GLuint buffer, GLsizeiptr size, const void* data, GLbitfield flags) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferStorage(buffer, size, data, flags);
     if (WATCHING) stereo::on_buffer_data(buffer, size, data);
 }
 void APIENTRY hook_glNamedBufferSubData(GLuint buffer, GLintptr offset, GLsizeiptr size, const void* data) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glNamedBufferSubData(buffer, offset, size, data);
     if (WATCHING) stereo::on_buffer_sub_data(buffer, offset, size, data);
 }
 void* APIENTRY hook_glMapBuffer(GLenum target, GLenum access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapBuffer(target, access);
     // Whole-buffer maps: the shadow learns the length from BufferData.
     if (WATCHING) stereo::on_map(stereo::buffer_bound(target), 0, 0, 0, pointer);
     return pointer;
 }
 void* APIENTRY hook_glMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapBufferRange(target, offset, length, access);
     if (WATCHING) stereo::on_map(stereo::buffer_bound(target), offset, length, access, pointer);
     return pointer;
 }
 GLboolean APIENTRY hook_glUnmapBuffer(GLenum target) {
+    const CallTimer timer(stereo::CallKind::Upload);
     if (WATCHING) stereo::on_unmap(stereo::buffer_bound(target));
     return real_glUnmapBuffer(target);
 }
@@ -401,16 +450,19 @@ void APIENTRY hook_glFlushMappedBufferRange(GLenum target, GLintptr offset, GLsi
     real_glFlushMappedBufferRange(target, offset, length);
 }
 void* APIENTRY hook_glMapNamedBuffer(GLuint buffer, GLenum access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapNamedBuffer(buffer, access);
     if (WATCHING) stereo::on_map(buffer, 0, 0, 0, pointer);
     return pointer;
 }
 void* APIENTRY hook_glMapNamedBufferRange(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access) {
+    const CallTimer timer(stereo::CallKind::Upload);
     void* pointer = real_glMapNamedBufferRange(buffer, offset, length, access);
     if (WATCHING) stereo::on_map(buffer, offset, length, access, pointer);
     return pointer;
 }
 GLboolean APIENTRY hook_glUnmapNamedBuffer(GLuint buffer) {
+    const CallTimer timer(stereo::CallKind::Upload);
     if (WATCHING) stereo::on_unmap(buffer);
     return real_glUnmapNamedBuffer(buffer);
 }
@@ -434,45 +486,57 @@ void record_matrix(GLuint program, GLint location, GLsizei count, GLboolean tran
     }
 }
 void APIENTRY hook_glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat* value) {
-    if (WATCHING) stereo::before_uniform(location, transpose ? 0 : count, UniformKind::Matrix4, value);
+    const bool followed = WATCHING && stereo::before_uniform(stereo::current_program(), location, transpose ? 0 : count,
+                                                             UniformKind::Matrix4, value);
     real_glUniformMatrix4fv(location, count, transpose, value);
-    // (No first-person model is in a run.)
-    if (WATCHING && stereo::wanted() && count == 1 && !transpose && !stereo::run_open)
+    if (followed) return;
+    if (WATCHING && stereo::wanted() && count == 1 && !transpose)
         stereo::on_model_matrix(stereo::current_program(), location, value);
     if (WATCHING && stereo::wanted()) record_matrix(stereo::current_program(), location, count, transpose, value);
 }
 void APIENTRY hook_glUniform3fv(GLint location, GLsizei count, const GLfloat* value) {
-    if (WATCHING) stereo::before_uniform(location, count, UniformKind::F3, value);
+    const bool followed =
+        WATCHING && stereo::before_uniform(stereo::current_program(), location, count, UniformKind::F3, value);
     real_glUniform3fv(location, count, value);
+    if (followed) return;
     if (WATCHING && stereo::wanted()) stereo::on_uniform(stereo::current_program(), location, count, value, 3);
 }
 void APIENTRY hook_glProgramUniformMatrix4fv(GLuint program, GLint location, GLsizei count, GLboolean transpose,
                                              const GLfloat* value) {
+    const bool followed =
+        WATCHING && stereo::before_uniform(program, location, transpose ? 0 : count, UniformKind::Matrix4, value);
     real_glProgramUniformMatrix4fv(program, location, count, transpose, value);
+    if (followed) return;
     if (WATCHING && stereo::wanted() && count == 1 && !transpose) stereo::on_model_matrix(program, location, value);
     if (WATCHING && stereo::wanted()) record_matrix(program, location, count, transpose, value);
 }
 void APIENTRY hook_glProgramUniform3fv(GLuint program, GLint location, GLsizei count, const GLfloat* value) {
+    const bool followed = WATCHING && stereo::before_uniform(program, location, count, UniformKind::F3, value);
     real_glProgramUniform3fv(program, location, count, value);
+    if (followed) return;
     if (WATCHING && stereo::wanted()) stereo::on_uniform(program, location, count, value, 3);
 }
 // The other ways to set a uniform, followed only for runs of draws.
 #define HVR_UNIFORM_V(name, kind, type)                                         \
     void APIENTRY hook_##name(GLint location, GLsizei count, const type* value) { \
-        if (WATCHING) stereo::before_uniform(location, count, kind, value);     \
+        if (WATCHING) stereo::before_uniform(stereo::current_program(), location, count, kind, value); \
         real_##name(location, count, value);                                    \
     }
 HVR_UNIFORM_V(glUniform1fv, UniformKind::F1, GLfloat)
 HVR_UNIFORM_V(glUniform2fv, UniformKind::F2, GLfloat)
 HVR_UNIFORM_V(glUniform4fv, UniformKind::F4, GLfloat)
 HVR_UNIFORM_V(glUniform1iv, UniformKind::I1, GLint)
-HVR_UNIFORM_V(glUniform2iv, UniformKind::I2, GLint)
 HVR_UNIFORM_V(glUniform3iv, UniformKind::I3, GLint)
 HVR_UNIFORM_V(glUniform4iv, UniformKind::I4, GLint)
 #undef HVR_UNIFORM_V
+void APIENTRY hook_glUniform2iv(GLint location, GLsizei count, const GLint* value) {
+    if (WATCHING) stereo::before_uniform(stereo::current_program(), location, count, UniformKind::I2, value);
+    real_glUniform2iv(location, count, value);
+    if (WATCHING && stereo::wanted() && count == 1 && value) stereo::on_uniform_2i(stereo::current_program(), location, value[1]);
+}
 template <typename T, size_t N>
 void one_uniform(GLint location, UniformKind kind, const T (&value)[N]) {
-    if (WATCHING) stereo::before_uniform(location, 1, kind, value);
+    if (WATCHING) stereo::before_uniform(stereo::current_program(), location, 1, kind, value);
 }
 void APIENTRY hook_glUniform1f(GLint location, GLfloat x) {
     one_uniform(location, UniformKind::F1, {x});
@@ -497,6 +561,7 @@ void APIENTRY hook_glUniform1i(GLint location, GLint x) {
 void APIENTRY hook_glUniform2i(GLint location, GLint x, GLint y) {
     one_uniform(location, UniformKind::I2, {x, y});
     real_glUniform2i(location, x, y);
+    if (WATCHING && stereo::wanted()) stereo::on_uniform_2i(stereo::current_program(), location, y);
 }
 void APIENTRY hook_glUniform3i(GLint location, GLint x, GLint y, GLint z) {
     one_uniform(location, UniformKind::I3, {x, y, z});
@@ -505,6 +570,70 @@ void APIENTRY hook_glUniform3i(GLint location, GLint x, GLint y, GLint z) {
 void APIENTRY hook_glUniform4i(GLint location, GLint x, GLint y, GLint z, GLint w) {
     one_uniform(location, UniformKind::I4, {x, y, z, w});
     real_glUniform4i(location, x, y, z, w);
+}
+// Hytale itself sets every uniform this way, whichever program is in use.
+#define HVR_PROGRAM_UNIFORM_V(name, kind, type)                                                 \
+    void APIENTRY hook_##name(GLuint program, GLint location, GLsizei count, const type* value) { \
+        if (WATCHING) stereo::before_uniform(program, location, count, kind, value);            \
+        real_##name(program, location, count, value);                                           \
+    }
+HVR_PROGRAM_UNIFORM_V(glProgramUniform1fv, UniformKind::F1, GLfloat)
+HVR_PROGRAM_UNIFORM_V(glProgramUniform2fv, UniformKind::F2, GLfloat)
+HVR_PROGRAM_UNIFORM_V(glProgramUniform4fv, UniformKind::F4, GLfloat)
+HVR_PROGRAM_UNIFORM_V(glProgramUniform1iv, UniformKind::I1, GLint)
+HVR_PROGRAM_UNIFORM_V(glProgramUniform1uiv, UniformKind::U1, GLuint)
+#undef HVR_PROGRAM_UNIFORM_V
+template <typename T, size_t N>
+void one_program_uniform(GLuint program, GLint location, UniformKind kind, const T (&value)[N]) {
+    if (WATCHING) stereo::before_uniform(program, location, 1, kind, value);
+}
+void APIENTRY hook_glProgramUniform1f(GLuint program, GLint location, GLfloat x) {
+    one_program_uniform(program, location, UniformKind::F1, {x});
+    real_glProgramUniform1f(program, location, x);
+}
+void APIENTRY hook_glProgramUniform2f(GLuint program, GLint location, GLfloat x, GLfloat y) {
+    one_program_uniform(program, location, UniformKind::F2, {x, y});
+    real_glProgramUniform2f(program, location, x, y);
+}
+void APIENTRY hook_glProgramUniform3f(GLuint program, GLint location, GLfloat x, GLfloat y, GLfloat z) {
+    one_program_uniform(program, location, UniformKind::F3, {x, y, z});
+    real_glProgramUniform3f(program, location, x, y, z);
+}
+void APIENTRY hook_glProgramUniform4f(GLuint program, GLint location, GLfloat x, GLfloat y, GLfloat z, GLfloat w) {
+    one_program_uniform(program, location, UniformKind::F4, {x, y, z, w});
+    real_glProgramUniform4f(program, location, x, y, z, w);
+}
+void APIENTRY hook_glProgramUniform1i(GLuint program, GLint location, GLint x) {
+    one_program_uniform(program, location, UniformKind::I1, {x});
+    real_glProgramUniform1i(program, location, x);
+}
+void APIENTRY hook_glProgramUniform2i(GLuint program, GLint location, GLint x, GLint y) {
+    one_program_uniform(program, location, UniformKind::I2, {x, y});
+    real_glProgramUniform2i(program, location, x, y);
+    if (WATCHING && stereo::wanted()) stereo::on_uniform_2i(program, location, y);
+}
+void APIENTRY hook_glProgramUniform3i(GLuint program, GLint location, GLint x, GLint y, GLint z) {
+    one_program_uniform(program, location, UniformKind::I3, {x, y, z});
+    real_glProgramUniform3i(program, location, x, y, z);
+}
+void APIENTRY hook_glProgramUniform4i(GLuint program, GLint location, GLint x, GLint y, GLint z, GLint w) {
+    one_program_uniform(program, location, UniformKind::I4, {x, y, z, w});
+    real_glProgramUniform4i(program, location, x, y, z, w);
+}
+void APIENTRY hook_glProgramUniform3ui(GLuint program, GLint location, GLuint x, GLuint y, GLuint z) {
+    one_program_uniform(program, location, UniformKind::U3, {x, y, z});
+    real_glProgramUniform3ui(program, location, x, y, z);
+}
+// Constant vertex attributes.
+void APIENTRY hook_glVertexAttrib2f(GLuint index, GLfloat x, GLfloat y) {
+    const GLfloat value[2] = {x, y};
+    if (WATCHING) stereo::before_attribute(index, UniformKind::AttributeF2, value);
+    real_glVertexAttrib2f(index, x, y);
+}
+void APIENTRY hook_glVertexAttribI2i(GLuint index, GLint x, GLint y) {
+    const GLint value[2] = {x, y};
+    if (WATCHING) stereo::before_attribute(index, UniformKind::AttributeI2, value);
+    real_glVertexAttribI2i(index, x, y);
 }
 void APIENTRY hook_glDrawBuffers(GLsizei count, const GLenum* buffers) {
     SETTLE;
@@ -549,18 +678,22 @@ void APIENTRY hook_glNamedFramebufferRenderbuffer(GLuint a, GLenum b, GLenum c, 
     if (WATCHING) stereo::on_attach(a, b, 0);
 }
 void APIENTRY hook_glTexStorage2D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTexStorage2D(a, b, c, d, e);
     if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTexStorage3D(GLenum a, GLsizei b, GLenum c, GLsizei d, GLsizei e, GLsizei f) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTexStorage3D(a, b, c, d, e, f);
     if (WATCHING) stereo::on_bound_texture_change(a);
 }
 void APIENTRY hook_glTextureStorage2D(GLuint a, GLsizei b, GLenum c, GLsizei d, GLsizei e) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTextureStorage2D(a, b, c, d, e);
     if (WATCHING) stereo::on_texture_change(a);
 }
 void APIENTRY hook_glTexImage3D(GLenum a, GLint b, GLint c, GLsizei d, GLsizei e, GLsizei f, GLint g, GLenum h, GLenum i, const void* j) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glTexImage3D(a, b, c, d, e, f, g, h, i, j);
     if (WATCHING) stereo::on_bound_texture_change(a);
 }
@@ -598,6 +731,7 @@ void APIENTRY hook_glDisablei(GLenum cap, GLuint index) {
     if (WATCHING && index == 0) stereo::on_enable(cap, false);
 }
 void APIENTRY hook_glGenerateMipmap(GLenum target) {
+    const CallTimer timer(stereo::CallKind::Upload);
     real_glGenerateMipmap(target);
     if (WATCHING) stereo::after_generate_mipmap(target);
 }
@@ -622,6 +756,33 @@ void APIENTRY hook_glClearTexSubImage(GLuint texture, GLint level, GLint x, GLin
     real_glClearTexSubImage(texture, level, x, y, z, width, height, depth, format, type, data);
     if (WATCHING) stereo::after_clear_texture_part(texture, level, x, y, z, width, height, depth, format, type, data);
 }
+
+// Only timed.
+#define HVR_TIMED(name, ret, kind, params, args) \
+    using PFN_##name = ret(APIENTRY*) params; \
+    PFN_##name real_##name = nullptr; \
+    ret APIENTRY hook_##name params { \
+        const CallTimer timer(stereo::CallKind::kind); \
+        return real_##name args; \
+    }
+HVR_TIMED(glCompileShader, void, Shader, (GLuint a), (a))
+HVR_TIMED(glGetShaderiv, void, Shader, (GLuint a, GLenum b, GLint* c), (a, b, c))
+HVR_TIMED(glGetProgramiv, void, Shader, (GLuint a, GLenum b, GLint* c), (a, b, c))
+HVR_TIMED(glClientWaitSync, GLenum, Wait, (void* a, GLbitfield b, uint64_t c), (a, b, c))
+HVR_TIMED(glGetBufferSubData, void, Wait, (GLenum a, GLintptr b, GLsizeiptr c, void* d), (a, b, c, d))
+HVR_TIMED(glFinish, void, Wait, (), ())
+HVR_TIMED(glReadPixels, void, Wait, (GLint a, GLint b, GLsizei c, GLsizei d, GLenum e, GLenum f, void* g), (a, b, c, d, e, f, g))
+HVR_TIMED(glGetTexImage, void, Wait, (GLenum a, GLint b, GLenum c, GLenum d, void* e), (a, b, c, d, e))
+HVR_TIMED(glTexSubImage2D, void, Upload,
+          (GLenum a, GLint b, GLint c, GLint d, GLsizei e, GLsizei f, GLenum g, GLenum h, const void* i),
+          (a, b, c, d, e, f, g, h, i))
+HVR_TIMED(glTexSubImage3D, void, Upload,
+          (GLenum a, GLint b, GLint c, GLint d, GLint e, GLsizei f, GLsizei g, GLsizei h, GLenum i, GLenum j, const void* k),
+          (a, b, c, d, e, f, g, h, i, j, k))
+HVR_TIMED(glCompressedTexSubImage3D, void, Upload,
+          (GLenum a, GLint b, GLint c, GLint d, GLint e, GLsizei f, GLsizei g, GLsizei h, GLenum i, GLsizei j, const void* k),
+          (a, b, c, d, e, f, g, h, i, j, k))
+HVR_TIMED(glCopyBufferSubData, void, Upload, (GLenum a, GLenum b, GLintptr c, GLintptr d, GLsizeiptr e), (a, b, c, d, e))
 
 BOOL WINAPI hook_wglSwapIntervalEXT(int interval) {
     g_game_interval = interval;
@@ -674,6 +835,7 @@ const Hook kHooks[] = {
     HVR_HOOK(glBindTextureUnit),
     HVR_HOOK(glBindImageTexture),
     HVR_HOOK(glUniformBlockBinding),
+    HVR_HOOK(glTexBuffer),
     HVR_HOOK(glBindBuffer),
     HVR_HOOK(glBufferData),
     HVR_HOOK(glBufferStorage),
@@ -707,6 +869,22 @@ const Hook kHooks[] = {
     HVR_HOOK(glUniform4i),
     HVR_HOOK(glProgramUniformMatrix4fv),
     HVR_HOOK(glProgramUniform3fv),
+    HVR_HOOK(glProgramUniform1fv),
+    HVR_HOOK(glProgramUniform2fv),
+    HVR_HOOK(glProgramUniform4fv),
+    HVR_HOOK(glProgramUniform1iv),
+    HVR_HOOK(glProgramUniform1uiv),
+    HVR_HOOK(glProgramUniform1f),
+    HVR_HOOK(glProgramUniform2f),
+    HVR_HOOK(glProgramUniform3f),
+    HVR_HOOK(glProgramUniform4f),
+    HVR_HOOK(glProgramUniform1i),
+    HVR_HOOK(glProgramUniform2i),
+    HVR_HOOK(glProgramUniform3i),
+    HVR_HOOK(glProgramUniform4i),
+    HVR_HOOK(glProgramUniform3ui),
+    HVR_HOOK(glVertexAttrib2f),
+    HVR_HOOK(glVertexAttribI2i),
     HVR_HOOK(glDrawBuffers),
     HVR_HOOK(glDeleteFramebuffers),
     HVR_HOOK(glGenerateMipmap),
@@ -733,6 +911,18 @@ const Hook kHooks[] = {
     HVR_HOOK(glClearBufferuiv),
     HVR_HOOK(glClearTexImage),
     HVR_HOOK(glClearTexSubImage),
+    HVR_HOOK(glCompileShader),
+    HVR_HOOK(glGetShaderiv),
+    HVR_HOOK(glGetProgramiv),
+    HVR_HOOK(glClientWaitSync),
+    HVR_HOOK(glGetBufferSubData),
+    HVR_HOOK(glFinish),
+    HVR_HOOK(glReadPixels),
+    HVR_HOOK(glGetTexImage),
+    HVR_HOOK(glTexSubImage2D),
+    HVR_HOOK(glTexSubImage3D),
+    HVR_HOOK(glCompressedTexSubImage3D),
+    HVR_HOOK(glCopyBufferSubData),
     HVR_HOOK(wglSwapIntervalEXT),
 };
 
@@ -748,16 +938,25 @@ namespace {
 
 enum Notice : uint32_t { kEndRun, kUniform, kAnyUniform };
 
-extern "C" void hvr_guard_notice(uint32_t what) {
+// Each guard has its function's name, for the log, and one of the above.
+struct GuardNote {
+    const char* name;
+    Notice what;
+};
+constexpr uint32_t kMaxGuards = 4096;
+GuardNote g_guard_notes[kMaxGuards];
+
+extern "C" void hvr_guard_notice(uint32_t id) {
     if (internal_call()) return;
-    if (what == kEndRun) stereo::end_run();
-    else stereo::forget_uniforms(what == kAnyUniform);
+    const GuardNote& note = g_guard_notes[id];
+    if (note.what == kEndRun) stereo::end_run(note.name);
+    else stereo::forget_uniforms(note.what == kAnyUniform, note.name);
 }
 
 // The guards' code, through two views of the same memory: one to write, one to
 // run, so that no memory is ever both.
 struct GuardMemory {
-    static constexpr DWORD kSize = 1024 * 1024;
+    static constexpr DWORD kSize = kMaxGuards * static_cast<DWORD>(kGuardBytes);
     std::mutex mutex;
     uint8_t* write = nullptr;
     uint8_t* run = nullptr;
@@ -765,7 +964,7 @@ struct GuardMemory {
     std::map<std::pair<void*, uint32_t>, void*> made;
     std::atomic<bool> failed{false};
 
-    void* make(void* real, uint32_t what) {
+    void* make(void* real, Notice what, const char* name) {
         std::lock_guard lock(mutex);
         if (failed) return real;
         if (!write) {
@@ -783,9 +982,11 @@ struct GuardMemory {
                  GetLastError());
             return real;
         }
+        const auto id = static_cast<uint32_t>(used / kGuardBytes);
+        g_guard_notes[id] = {_strdup(name), what};  // as long-lived as the guard
         // Setting a uniform always counts; the rest only while a run is open.
         write_call_guard(write + used, what == kEndRun ? &stereo::run_open : nullptr,
-                         reinterpret_cast<const void*>(&hvr_guard_notice), what, real);
+                         reinterpret_cast<const void*>(&hvr_guard_notice), id, real);
         FlushInstructionCache(GetCurrentProcess(), run + used, kGuardBytes);
         void* code = run + used;
         used += kGuardBytes;
@@ -798,30 +999,54 @@ GuardMemory& guard_memory() {
     return *memory;
 }
 
+bool starts_with(const char* name, const char* with) { return std::strncmp(name, with, std::strlen(with)) == 0; }
+
+// Sets a uniform's value.
+bool is_uniform(const char* name) {
+    return starts_with(name, "glProgramUniform") ||
+           (starts_with(name, "glUniform") && !starts_with(name, "glUniformBlockBinding") &&
+            !starts_with(name, "glUniformSubroutines"));
+}
+
+// What a function we don't follow means for a run.
+Notice notice_for(const char* name) {
+    if (is_uniform(name)) return starts_with(name, "glProgram") ? kAnyUniform : kUniform;
+    for (const char* other : {"glLinkProgram", "glProgramBinary", "glDeleteProgram"})
+        if (starts_with(name, other)) return kAnyUniform;
+    // Constant attributes are remembered like uniforms.
+    if (starts_with(name, "glVertexAttrib") && !std::strstr(name, "Pointer") && !std::strstr(name, "Divisor") &&
+        !std::strstr(name, "Format") && !std::strstr(name, "Binding") && !std::strstr(name, "Array"))
+        return kAnyUniform;
+    return kEndRun;
+}
+
 // Hooks that deal with an open run themselves.
 bool minds_runs(const char* name) {
     for (const char* own : {"glBindVertexArray", "glBindBuffer", "glBindBufferBase", "glBindBufferRange",
                             "glDrawArraysInstanced", "glDrawElementsInstanced", "glDrawElementsBaseVertex",
                             "glDrawElementsInstancedBaseVertex", "glDrawRangeElements", "glDrawRangeElementsBaseVertex",
-                            "glUniform3fv", "glUniformMatrix4fv", "glUniform1f", "glUniform2f", "glUniform3f",
-                            "glUniform4f", "glUniform1i", "glUniform2i", "glUniform3i", "glUniform4i", "glUniform1fv",
-                            "glUniform2fv", "glUniform4fv", "glUniform1iv", "glUniform2iv", "glUniform3iv",
-                            "glUniform4iv"})
+                            "glActiveTexture", "glVertexAttrib2f", "glVertexAttribI2i"})
         if (std::strcmp(own, name) == 0) return true;
-    return false;
+    return is_uniform(name);
 }
 
-Notice notice_for(const char* name) {
-    const auto starts = [&](const char* with) { return std::strncmp(name, with, std::strlen(with)) == 0; };
-    if (starts("glProgramUniform") || starts("glLinkProgram") || starts("glProgramBinary") || starts("glDeleteProgram"))
-        return kAnyUniform;
-    if (starts("glUniform") && !starts("glUniformBlockBinding") && !starts("glUniformSubroutines")) return kUniform;
-    return kEndRun;
-}
 
 }  // namespace
 
-void* guard(void* real) { return guard_memory().make(real, kEndRun); }
+// Exports we only time: the plain hook table holds them too.
+void* timed_export(const char* name, void* real) {
+    for (const char* timed : {"glFinish", "glReadPixels", "glGetTexImage", "glTexSubImage2D"}) {
+        if (std::strcmp(timed, name) != 0) continue;
+        for (const Hook& hook : kHooks) {
+            if (std::strcmp(hook.name, name) != 0) continue;
+            *hook.real = real;
+            return hook.hook;
+        }
+    }
+    return real;
+}
+
+void* guard(void* real, const char* name) { return guard_memory().make(real, kEndRun, name); }
 bool guards_ready() { return !guard_memory().failed; }
 
 void* hook_for_proc(const char* name, void* real) {
@@ -832,7 +1057,7 @@ void* hook_for_proc(const char* name, void* real) {
         } else if (*hook.real != real) {
             logf("wglGetProcAddress(%s) changed from %p to %p; keeping the first", name, *hook.real, real);
         }
-        return minds_runs(name) ? hook.hook : guard_memory().make(hook.hook, notice_for(name));
+        return minds_runs(name) ? hook.hook : guard_memory().make(hook.hook, notice_for(name), name);
     }
     for (const char* wrapped : kExportWrapped) {
         if (std::strcmp(wrapped, name) == 0) {
@@ -846,7 +1071,7 @@ void* hook_for_proc(const char* name, void* real) {
         }
     }
     if (std::strcmp(name, "glGetError") == 0) return real;
-    return guard_memory().make(real, notice_for(name));
+    return guard_memory().make(real, notice_for(name), name);
 }
 
 void set_vsync_override(bool force_off) {

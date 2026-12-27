@@ -11,11 +11,13 @@
 #include <utility>
 
 #include "../core/item_fixes.h"
+#include "../core/two_hands.h"
 #include "../core/comfort.h"
 #include "app.h"
 #include "census.h"
 #include "gl_api.h"
 #include "log.h"
+#include "radial_view.h"
 #include "sdl_hooks.h"
 #include "stereo.h"
 #include "vr_runtime.h"
@@ -214,6 +216,62 @@ bool slider(const char* label, float* value, float min, float max, const char* f
     return ImGui::SliderFloat(id.c_str(), value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
 }
 
+// Moves where your hands go on the item you're holding, kept for that item.
+bool grip_areas(Settings& s) {
+    static bool open = false;
+    ImGui::Checkbox("Set the grips of the item you're holding", &open);
+    hint("For any item, also from mods. The yellow areas show while this is on; the changes stay with that item.");
+    if (!open) return false;
+    const session::HeldGrips held = session::held_grips();
+    if (held.key <= 0) {
+        hint("Hold an item in a world, then open this menu.");
+        return false;
+    }
+    session::show_grip_areas();
+    if (!held.name.empty()) hint(held.name.c_str());
+    GripEdit edit = grip_edit(s.item_grips, held.key);
+    bool changed = false;
+    const auto place = [&](const char* id, Vec3& at, float most) {
+        ImGui::PushID(id);
+        changed |= slider("Forward or back", &at.z, -most, most, "%.1f cm");
+        changed |= slider("Up or down", &at.y, -most, most, "%.1f cm");
+        changed |= slider("Side to side", &at.x, -most, most, "%.1f cm");
+        ImGui::PopID();
+    };
+    const auto here = [&](const char* label, Vec3& at, Vec3 base) {
+        if (!held.other_hand) return;
+        if (ImGui::Button(label)) at = held.other_at - base, changed = true;
+    };
+    ImGui::TextUnformatted("Your hand on the item");
+    place("grip", edit.grip, 60);
+    changed |= slider("Tip up or down", &edit.tilt, -90.0f, 90.0f, "%.0f deg");
+    if (!held.bow) {
+        ImGui::TextUnformatted("Your other hand");
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("by itself", &edit.second, GripEdit::Auto);
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("always", &edit.second, GripEdit::Always);
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("never", &edit.second, GripEdit::Never);
+        if (held.two_handed) {
+            here("Put it where my other hand is", edit.second_at, held.second_at);
+            place("second", edit.second_at, 100);
+            changed |= slider("Longer", &edit.second_longer, 0.0f, 80.0f, "%.0f cm");
+        } else {
+            hint("This item is held with one hand. Always lets your other hand hold it too.");
+        }
+    }
+    if (held.bow || held.crossbow) {
+        ImGui::TextUnformatted(held.bow ? "The string" : "Where you reload it");
+        here(held.bow ? "Put the string where my other hand is" : "Put it where my other hand is##spot", edit.spot,
+             held.spot_at);
+        place("spot", edit.spot, 60);
+    }
+    if (ImGui::Button("Put this item's grips back")) edit = GripEdit{}, changed = true;
+    if (changed) set_grip_edit(s.item_grips, held.key, edit);
+    return changed;
+}
+
 void tab_world(Settings& s) {
     bool changed = false;
     changed |= ImGui::Checkbox("See the world in 3D", &s.world_view);
@@ -231,6 +289,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Faster drawing", &s.batch_draws);
     hint("Draws many things for one eye, then for the other, instead of switching for each one. Turn off if "
          "something looks different in one eye.");
+    changed |= ImGui::Checkbox("Shadows where blocks meet", &s.corner_shading);
+    hint("Hytale darkens corners and the edges between blocks. Turn off if you see dark outlines around blocks.");
     ImGui::Spacing();
     ImGui::TextUnformatted("Comfort");
     ImGui::SameLine(150 * g_scale);
@@ -277,6 +337,18 @@ void tab_world(Settings& s) {
     hint("Teleporting: push the stick forward to aim an arc from that hand, let go to land there, pull back to "
          "cancel. Needs the Hytale VR server plugin on the world; without it, and while you swim, climb, ride or "
          "glide, the stick walks.");
+    ImGui::TextUnformatted("Climb with your hands");
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("any block", &s.climb_mode, 2);
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("ladders and vines", &s.climb_mode, 1);
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton("off##climb", &s.climb_mode, 0);
+    hint("Hold a grip with that hand on a block and pull yourself along. Let go while pulling to leap. Pull a "
+         "ledge down to your chest to get up on it. Doors, chests and benches still open. Needs the server plugin.");
+    changed |= ImGui::Checkbox("Swim with your arms", &s.swim_strokes);
+    hint("In water, pull your hands back to swim where you look, or down to go up. The stick swims too. Needs the "
+         "server plugin.");
     ImGui::TextUnformatted("The stick walks where");
     ImGui::SameLine();
     changed |= ImGui::RadioButton("you look", &s.move_with, 0);
@@ -314,7 +386,8 @@ void tab_world(Settings& s) {
         changed |= ImGui::Checkbox("Blocks and items hide your hands", &s.hands_share_depth);
         hint("Hands go behind blocks, and your hand and the item cover each other as they really would. Turn off if hands go missing.");
         changed |= ImGui::Checkbox("Hold weapons and tools with both hands", &s.two_hand_grip);
-        hint("Put your other hand on the handle and the item points along both hands.");
+        hint("Put your other hand on the yellow area, hold its grip button, and both hands point the item.");
+        changed |= grip_areas(s);
         if (s.character_arms) {
             changed |= slider("Item lean", &s.grip_tilt, -90.0f, 90.0f, "%.0f deg");
             changed |= slider("Item turn", &s.grip_turn, -180.0f, 180.0f, "%.0f deg");
@@ -345,7 +418,7 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
         changed |= slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
-        hint("Where the hotbar is on your monitor, to cut it out of the HUD:");
+        hint("Where the hotbar is on your monitor, from the off hand's slot to the last one, to cut it out of the HUD:");
         changed |= slider("Hotbar left edge", &s.hotbar_left, 0.0f, 0.95f, "%.2f");
         changed |= slider("Hotbar right edge", &s.hotbar_right, 0.05f, 1.0f, "%.2f");
         changed |= slider("Hotbar top edge", &s.hotbar_top, 0.0f, 0.95f, "%.2f");
@@ -355,6 +428,7 @@ void tab_world(Settings& s) {
     hint("Hytale aims, breaks and places where your right controller points instead of where you look.");
     changed |= ImGui::Checkbox("Swing to hit", &s.swing_to_hit);
     if (s.swing_to_hit) changed |= slider("Swing speed", &s.swing_speed, 0.8f, 6.0f, "%.1f m/s");
+    changed |= ImGui::Checkbox("Streak behind a swung blade", &s.swing_trail);
     changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
     hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
     changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
@@ -391,7 +465,14 @@ void tab_controls(Settings& s) {
     changed |= ImGui::Checkbox("Swap the sticks", &s.swap_sticks);
     hint("The right stick moves you and the left one turns, along with their clicks.");
     changed |= ImGui::Checkbox("Type with SteamVR's keyboard", &s.vr_keyboard);
-    hint("Click the stick you move with in a menu, or with the right grip in the world for chat. B closes it.");
+    hint("In a menu, click a text box, then the stick you move with. For chat, hold Y and pick Chat. B closes it.");
+    if (session::state() == session::State::Running && ImGui::Button("Open chat now")) {
+        session::open_chat();
+        app::set_menu_open(false);
+    }
+    changed |= ImGui::Checkbox("Hold Y for more actions", &s.radial_menu);
+    hint("Chat, commands, map, player list, drop, off hand item and creative tools: hold Y, push the right stick toward one, let go "
+         "of Y. A tap of Y still opens this menu.");
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
     changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
@@ -413,11 +494,15 @@ void tab_controls(Settings& s) {
         {"A", "Jump"},
         {"B", "Back (Esc)"},
         {"X", "Inventory"},
-        {"Y", "This VR menu"},
+        {"Y", "Tap: this VR menu. Hold: chat, map, drop and more"},
         {"Left grip", "Crouch"},
+        {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
+        {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
         {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
         {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},
+        {swap ? "Right grip + left stick up or down" : "Right grip + right stick up or down",
+         "Next item in your other hand (shield, torch)"},
         {swap ? "Right grip + right stick click" : "Right grip + left stick click", "Chat, with the keyboard"},
         {swap ? "Left stick up / down" : "Right stick up / down", "Previous or next hotbar slot"},
         {swap ? "Left stick click" : "Right stick click", "Recenter"},
@@ -560,11 +645,7 @@ void draw_window() {
     ImGui::End();
 }
 
-}  // namespace
-
-void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_fbo, float framebuffer_scale,
-            unsigned extra_fbo) {
-    if (pixels_w <= 0 || pixels_h <= 0) return;
+void begin(int pixels_w, int pixels_h, float framebuffer_scale) {
     if (!g_ready) init(pixels_h);
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = {static_cast<float>(pixels_w), static_cast<float>(pixels_h)};
@@ -575,11 +656,9 @@ void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_
     float dt = static_cast<float>(now.QuadPart - g_last.QuadPart) / static_cast<float>(frequency.QuadPart);
     g_last = now;
     io.DeltaTime = dt > 0 && dt < 0.25f ? dt : 1.0f / 60.0f;
-    feed_input(points_to_pixels);
+}
 
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui::NewFrame();
-    draw_window();
+void finish(unsigned target_fbo, unsigned extra_fbo) {
     ImGui::Render();
     // The backend sets the viewport from DisplaySize * DisplayFramebufferScale.
     glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, target_fbo);
@@ -588,6 +667,30 @@ void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_
         glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, extra_fbo);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     }
+}
+
+}  // namespace
+
+void render(int pixels_w, int pixels_h, float points_to_pixels, unsigned target_fbo, float framebuffer_scale,
+            unsigned extra_fbo) {
+    if (pixels_w <= 0 || pixels_h <= 0) return;
+    begin(pixels_w, pixels_h, framebuffer_scale);
+    feed_input(points_to_pixels);
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui::NewFrame();
+    draw_window();
+    finish(target_fbo, extra_fbo);
+}
+
+void render_radial(int pixels_w, int pixels_h, int hover, unsigned target_fbo, float framebuffer_scale,
+                   unsigned extra_fbo) {
+    if (pixels_w <= 0 || pixels_h <= 0) return;
+    begin(pixels_w, pixels_h, framebuffer_scale);
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui::NewFrame();
+    const float w = static_cast<float>(pixels_w), h = static_cast<float>(pixels_h), radius = 0.3f * h;
+    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, hover);
+    finish(target_fbo, extra_fbo);
 }
 
 }  // namespace hvr::menu

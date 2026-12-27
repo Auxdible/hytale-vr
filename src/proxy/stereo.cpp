@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -23,6 +24,8 @@
 #include "gl_hooks.h"
 #include "log.h"
 #include "vr_scene.h"
+#include "view_fill.h"
+#include "world_ui.h"
 
 namespace hvr::stereo {
 
@@ -67,6 +70,8 @@ struct Track {
     int active_unit = 0;
     GLuint tex2d[kUnits] = {};
     GLuint tex2d_array[kUnits] = {};
+    uint32_t tex2d_at[kUnits] = {}, tex2d_array_at[kUnits] = {};  // g_texture_deletions when Hytale last bound them
+    GLuint tex_buffer[kUnits] = {};
     ImageBinding images[kImageUnits];
     UboBinding ubo[kUboIndices];
     GLuint buffers[kBufferTargetCount] = {};
@@ -78,6 +83,10 @@ struct Track {
     GLuint held_ubo_buffer = 0;  // and which one
 };
 thread_local Track t;
+
+// A deleted texture's name can go to a new one, and then what a unit has bound
+// isn't what its name says.
+std::atomic<uint32_t> g_texture_deletions{1};
 
 int buffer_slot(GLenum target) {
     for (int i = 0; i < kBufferTargetCount; ++i)
@@ -186,7 +195,7 @@ std::unordered_map<GLuint, FboInfo> g_fbos;
 enum class PatchKind {
     Projection, InvProjection, View, Reproject, ViewProjection, Corners,
     // Our own light-fix uniforms (see core/light_fix.h).
-    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter,
+    LightFix, EyeToCamera, EyeProjection, CameraProjection, EyePosition, ViewCenter, FlatCorners,
 };
 
 struct UniformPatch {
@@ -207,6 +216,10 @@ struct ProgramInfo {
     GLint scene_binding = -1;
     GLint scene_size = 0;
     bool images = false;  // reads or writes textures as images
+    GLint draw_id = -1;      // uDrawId: which of uEntityDataBuffer's bodies a draw is
+    GLint bodies_unit = -1;  // and that buffer texture's unit
+    GLint ui_matrix = -1;    // uMVPMatrix, in the program that draws the HUD
+    bool world_text = false; // names over players and the like
     GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
     std::vector<UniformPatch> patches;
 };
@@ -276,6 +289,7 @@ int g_main_w = 0, g_main_h = 0;    // Hytale's full-resolution 3D target size
 int g_window_w = 0, g_window_h = 0;
 bool g_composited = false;
 bool g_hud_since_composite = false;
+bool g_world_drawn = false;  // something was drawn with Hytale's camera into its 3D targets this frame
 int g_stereo_draws = 0, g_composites = 0;
 Mono g_mono;
 Eye g_eye[2];
@@ -283,6 +297,7 @@ bool g_eye_valid = false;
 int g_eye_frame = -1;
 struct Previous {
     Mat4 projection, view;
+    Mat4 mono_view;  // Hytale's own
     Vec3 camera;
     bool valid = false;
 } g_previous[2];
@@ -317,7 +332,8 @@ void settle_ubo() {
 }
 
 // The draw in flight.
-enum class Kind { Mono, Target, Composite, Hud };
+// WorldText is a name drawn over the finished picture, with Hytale's camera.
+enum class Kind { Mono, Target, Composite, Hud, WorldText };
 struct Pending {
     Kind kind = Kind::Mono;
     ProgramInfo* program = nullptr;
@@ -330,12 +346,15 @@ struct Pending {
     int restore_image_count = 0;
     GLint blend[4] = {};
     bool blend_changed = false;
+    int again = 0;  // draws left after the second
 } g_pending;
 
 struct Stats {
     int frames = 0, wanted = 0, stale_setup = 0, failed = 0, no_targets = 0, composited = 0, stereo = 0, no_draws = 0;
     long long draw_ticks = 0, draws = 0, doubled = 0, runs = 0, in_runs = 0;
     float smoothed_max = 0;  // the most the steady view sat off Hytale's camera
+    float turned_max = 0;    // the most Hytale's camera was turned from your gaze, radians
+    int filled = 0;          // frames with part of your view filled in (see view_fill.h)
 } g_stats;
 
 void problem(const char* text) {
@@ -689,6 +708,19 @@ ProgramInfo& program_info(GLuint program) {
         info.cull = glr.glGetUniformLocation(program, "hvrCull");
         if (info.first_person) info.model_matrix = glr.glGetUniformLocation(program, "uModelMatrix");
     }
+    info.draw_id = glr.glGetUniformLocation(program, "uDrawId");
+    const GLint bodies = glr.glGetUniformLocation(program, "uEntityDataBuffer");
+    if (bodies >= 0 && info.draw_id >= 0) {
+        GLfloat unit = -1;
+        glr.glGetUniformfv(program, bodies, &unit);
+        info.bodies_unit = static_cast<GLint>(unit);
+    }
+    if (glr.glGetUniformLocation(program, "uFontTexture") >= 0) {
+        if (glr.glGetUniformLocation(program, "uMaskTexture") >= 0)
+            info.ui_matrix = glr.glGetUniformLocation(program, "uMVPMatrix");
+        else
+            info.world_text = glr.glGetUniformLocation(program, "uFogParams") >= 0;
+    }
     GLint uniforms = 0;
     glr.glGetProgramiv(program, gl::ACTIVE_UNIFORMS, &uniforms);
     for (GLint i = 0; i < uniforms; ++i) {
@@ -718,6 +750,7 @@ ProgramInfo& program_info(GLuint program) {
             {"uSunMVPMatrix", PatchKind::ViewProjection, gl::FLOAT_MAT4, 1},
             {"uFarCorners", PatchKind::Corners, gl::FLOAT_VEC3, 4},
             {"hvrLightFix", PatchKind::LightFix, gl::FLOAT, 1},
+            {"hvrFlatCorners", PatchKind::FlatCorners, gl::FLOAT, 1},
             {"hvrEyeToCamera", PatchKind::EyeToCamera, gl::FLOAT_MAT4, 1},
             {"hvrEyeProjection", PatchKind::EyeProjection, gl::FLOAT_MAT4, 1},
             {"hvrCameraProjection", PatchKind::CameraProjection, gl::FLOAT_MAT4, 1},
@@ -785,15 +818,18 @@ constexpr float kSteadyReach = 0.12f;
 struct Steady {
     bool valid = false;
     int frame = -1;
-    Vec3 level, velocity;
+    Vec3 level, velocity, offset;
     LARGE_INTEGER at{};
 } g_steady;
 
-Vec3 steady_offset(const Vec3& camera) {
+Vec3 steady_offset(const Vec3& camera, bool current) {
     if (!g_setup.steady || g_setup.world_locked) {
         g_steady.valid = false;
+        g_steady.offset = {};
         return {};
     }
+    // Until this frame's camera is known, stay where last frame left off.
+    if (!current && g_steady.frame != g_frame) return g_steady.offset;
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&frequency);
@@ -824,17 +860,28 @@ Vec3 steady_offset(const Vec3& camera) {
         offset = offset * (kSteadyReach / away);
         g_steady.level = camera + offset;
     }
+    g_steady.offset = offset;
     return offset;
 }
+
+// How far a view fixed to a spot in the world may be from Hytale's camera (world
+// units) before the camera must have been moved. Walking away catches up at 2.
+constexpr float kLockedReach = 4.0f;
 
 // gl_Position.z *= 0.55 in Hytale's first-person shaders.
 constexpr float kFirstPersonDepth = 0.55f;
 
-void compute_eyes(const Mono& mono) {
+// `current`: with this frame's camera, not last frame's.
+void compute_eyes(const Mono& mono, bool current) {
     const float s = g_setup.world_scale;
-    const Vec3 steady = steady_offset(mono.camera);
+    const Vec3 steady = steady_offset(mono.camera, current);
     // Uses this frame's camera, so a world-locked view doesn't trail the character.
-    const Vec3 body = g_setup.world_locked
+    // Through a portal the camera lands far from the spot the view was fixed to,
+    // which only moves along at the end of the frame.
+    const float away_x = g_setup.anchor.x - mono.camera.x, away_z = g_setup.anchor.z - mono.camera.z;
+    const bool moved_away = g_setup.world_locked && away_x * away_x + away_z * away_z > kLockedReach * kLockedReach;
+    const Vec3 body = moved_away ? Vec3{0, g_setup.lift, 0}
+                      : g_setup.world_locked
                           ? Vec3{g_setup.anchor.x - mono.camera.x, g_setup.lift, g_setup.anchor.z - mono.camera.z}
                           : Vec3{g_setup.anchor.x + steady.x, g_setup.lift + steady.y, g_setup.anchor.z + steady.z};
     g_view_offset = body;
@@ -940,7 +987,7 @@ EyeUbo* refresh_scene(GLuint buffer, GLintptr offset, GLsizeiptr size) {
         return nullptr;
     }
     g_mono = mono;
-    compute_eyes(mono);
+    compute_eyes(mono, true);
 
     if (ubo.size != size) {
         settle_ubo();
@@ -1041,6 +1088,10 @@ void set_patches(ProgramInfo& info, int eye) {
         }
         if (patch.kind == PatchKind::LightFix) {
             glr.glUniform1f(patch.location, 1.0f);
+            continue;
+        }
+        if (patch.kind == PatchKind::FlatCorners) {
+            glr.glUniform1f(patch.location, g_setup.corner_shading ? 0.0f : 1.0f);
             continue;
         }
         if (patch.kind == PatchKind::EyePosition) {
@@ -1347,10 +1398,28 @@ struct RunCalls {
             case UniformKind::I2: glr.glUniform2i(location, i[0], i[1]); break;
             case UniformKind::I3: glr.glUniform3i(location, i[0], i[1], i[2]); break;
             case UniformKind::I4: glr.glUniform4i(location, i[0], i[1], i[2], i[3]); break;
+            case UniformKind::U1: glr.glUniform1ui(location, value[0]); break;
+            case UniformKind::U3: glr.glUniform3ui(location, value[0], value[1], value[2]); break;
+            case UniformKind::AttributeF2: glr.glVertexAttrib2f(static_cast<GLuint>(location), f[0], f[1]); break;
+            case UniformKind::AttributeI2: glr.glVertexAttribI2i(static_cast<GLuint>(location), i[0], i[1]); break;
             default: break;
         }
     }
 };
+
+// What ended the runs, for the log. Names are string constants or never freed.
+std::unordered_map<std::string_view, int> g_run_ends;
+
+std::string take_run_ends() {
+    std::vector<std::pair<int, std::string_view>> ends;
+    for (const auto& [why, count] : g_run_ends) ends.push_back({count, why});
+    g_run_ends.clear();
+    std::sort(ends.begin(), ends.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::string text;
+    for (size_t i = 0; i < ends.size() && i < 6; ++i)
+        text += (i ? ", " : "") + std::string(ends[i].second) + " " + std::to_string(ends[i].first);
+    return text;
+}
 
 }  // namespace
 
@@ -1363,7 +1432,7 @@ void set_eyes(const EyeSetup& setup) {
     g_wanted = true;
     follow_uniforms(setup.batch_draws && guards_ready());
     // Fresh poses for loose uniforms even before this frame's camera block shows up.
-    if (g_mono.valid) compute_eyes(g_mono);
+    if (g_mono.valid) compute_eyes(g_mono, false);
 }
 
 void disable() {
@@ -1377,7 +1446,7 @@ bool active() {
 }
 
 void settle() {
-    end_run();
+    end_run("settling");
     settle_fb();
     settle_ubo();
 }
@@ -1393,6 +1462,8 @@ bool engine_camera(Mat4& view, Vec3& forward, Vec3& position) {
     forward = {-view.at(2, 0), -view.at(2, 1), -view.at(2, 2)};
     return true;
 }
+
+Mat4 engine_projection() { return g_mono.projection; }
 
 // Where the held item was drawn this frame (see FrameResult).
 struct ItemTarget {
@@ -1461,8 +1532,44 @@ void set_item_fixes(const std::string& fixes) {
 }
 
 
+namespace {
+void forget_deleted_textures();
+}
+
+// Puts back what Hytale left out of your view while its camera is turned to
+// your hand's target.
+static void fill_view(const FrameResult& result) {
+    if (!g_eye_valid || g_eye_frame != g_frame || !g_mono.valid) return;
+    view_fill::Frame frame;
+    frame.number = g_frame;
+    frame.width = result.width;
+    frame.height = result.height;
+    for (int e = 0; e < 2; ++e) {
+        frame.fbo[e] = result.eye_fbo[e];
+        frame.eye_projection[e] = g_eye[e].projection;
+        frame.eye_view[e] = g_eye[e].view;
+    }
+    frame.camera_projection = g_mono.projection;
+    frame.camera_view = g_mono.view;
+    frame.camera = g_mono.camera;
+    const Vec3 gaze = transform_direction(g_setup.head, {0, 0, -1});
+    const Vec3 forward{-g_mono.view.at(2, 0), -g_mono.view.at(2, 1), -g_mono.view.at(2, 2)};
+    frame.turned = std::acos(std::clamp(dot(normalize(gaze), normalize(forward)), -1.0f, 1.0f));
+    g_stats.turned_max = std::fmax(g_stats.turned_max, frame.turned);
+    if (view_fill::step(frame)) ++g_stats.filled;
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        const auto degrees = [](float scale) { return 2 * std::atan(1 / scale) * 57.29578f; };
+        const Mat4 &camera = g_mono.projection, &eye = g_eye[0].projection;
+        logf("View: Hytale's camera sees %.0f by %.0f degrees, each of your eyes %.0f by %.0f",
+             degrees(camera.at(0, 0)), degrees(camera.at(1, 1)), degrees(eye.at(0, 0)), degrees(eye.at(1, 1)));
+    }
+}
+
 FrameResult end_frame(int window_w, int window_h) {
     g_render_thread = GetCurrentThreadId();
+    forget_deleted_textures();
     FrameResult result;
     for (int i = 0; i < 2; ++i) g_item_sides_last[i] = g_item_sides[i], g_item_sides[i] = false;
     release_depth_clamp();
@@ -1486,11 +1593,13 @@ FrameResult end_frame(int window_w, int window_h) {
         result.hud_fbo = g_hud.fbo();
         result.width = g_window_w;
         result.height = g_window_h;
+        fill_view(result);
     }
     if (g_eye_valid && g_eye_frame == g_frame) {
         for (int e = 0; e < 2; ++e) {
             g_previous[e].projection = g_eye[e].projection;
             g_previous[e].view = g_eye[e].view;
+            g_previous[e].mono_view = g_mono.view;
             g_previous[e].camera = g_eye[e].camera;
             g_previous[e].valid = true;
         }
@@ -1517,6 +1626,7 @@ FrameResult end_frame(int window_w, int window_h) {
     g_failed_frame = false;
     g_composited = false;
     g_hud_since_composite = false;
+    g_world_drawn = false;
     g_stereo_draws = g_composites = 0;
     g_window_w = window_w;
     g_window_h = window_h;
@@ -1535,8 +1645,19 @@ void on_bind_texture(GLenum target, GLuint texture) {
         if (TextureInfo* info = texture_info(texture, true))
             if (!info->target) info->target = target;
     if (t.active_unit < 0 || t.active_unit >= kUnits) return;
-    if (target == gl::TEXTURE_2D) t.tex2d[t.active_unit] = texture;
-    else if (target == gl::TEXTURE_2D_ARRAY) t.tex2d_array[t.active_unit] = texture;
+    if (target == gl::TEXTURE_2D) {
+        t.tex2d[t.active_unit] = texture;
+        t.tex2d_at[t.active_unit] = g_texture_deletions;
+    } else if (target == gl::TEXTURE_2D_ARRAY) {
+        t.tex2d_array[t.active_unit] = texture;
+        t.tex2d_array_at[t.active_unit] = g_texture_deletions;
+    }
+    else if (target == 0x8C2A /* TEXTURE_BUFFER */) t.tex_buffer[t.active_unit] = texture;
+}
+
+void on_tex_buffer(GLuint buffer) {
+    if (t.active_unit >= 0 && t.active_unit < kUnits && t.tex_buffer[t.active_unit])
+        world_ui::on_tex_buffer(t.tex_buffer[t.active_unit], buffer);
 }
 
 void on_active_texture(GLenum unit) {
@@ -1639,8 +1760,74 @@ void on_layout_change() { ++g_layout_epoch; }
 
 void on_texture_change(GLuint texture) {
     if (!texture) return;
+    world_ui::on_texture_change(texture);
     std::lock_guard lock(g_watched_mutex);
     if (g_watched_textures.count(texture)) ++g_layout_epoch;
+}
+
+namespace {
+
+std::mutex g_deleted_mutex;
+std::vector<GLuint> g_deleted_elsewhere;  // textures deleted by other threads
+
+// OpenGL gives a deleted texture's name to the next new one. Without this, an
+// icon could inherit the right eye's copy of one of Hytale's old 3D targets,
+// and be taken for the world.
+void forget_texture(GLuint texture) {
+    if (!texture || texture >= g_textures.size()) return;
+    TextureInfo& info = g_textures[texture];
+    if (info.twin) {
+        settle_fb();
+        // Framebuffers keep a deleted texture alive, so their copies go too.
+        for (auto& [fb, fbo] : g_fbos) {
+            bool uses = false;
+            for (const Attachment& a : fbo.attachments)
+                if (a.type == static_cast<GLint>(gl::TEXTURE) && a.name == texture) uses = true;
+            if (!uses) continue;
+            if (fbo.twin && g_item_target.fbo[1] == fbo.twin) g_item_target.frame = -1;
+            destroy_twin_fbo(fbo);
+            fbo.stereo = false;
+            fbo.frame_checked = fbo.epoch_checked = -1;
+        }
+        glr.glDeleteTextures(1, &info.twin);
+    }
+    info = TextureInfo{};
+    std::lock_guard lock(g_watched_mutex);
+    g_watched_textures.erase(texture);
+}
+
+void forget_deleted_textures() {
+    std::vector<GLuint> names;
+    {
+        std::lock_guard lock(g_deleted_mutex);
+        names.swap(g_deleted_elsewhere);
+    }
+    for (GLuint texture : names) forget_texture(texture);
+}
+
+}  // namespace
+
+void on_delete_textures(GLsizei count, const GLuint* textures) {
+    if (count <= 0 || !textures) return;
+    ++g_texture_deletions;
+    for (GLsizei i = 0; i < count; ++i) on_texture_change(textures[i]);
+    if (!on_render_thread()) {
+        std::lock_guard lock(g_deleted_mutex);
+        g_deleted_elsewhere.insert(g_deleted_elsewhere.end(), textures, textures + count);
+        return;
+    }
+    for (GLsizei i = 0; i < count; ++i) {
+        const GLuint texture = textures[i];
+        if (!texture) continue;
+        forget_texture(texture);
+        // Deleting unbinds it.
+        for (int unit = 0; unit < kUnits; ++unit) {
+            if (t.tex2d[unit] == texture) t.tex2d[unit] = 0;
+            if (t.tex2d_array[unit] == texture) t.tex2d_array[unit] = 0;
+        }
+        for (ImageBinding& image : t.images)
+            if (image.texture == texture) image = ImageBinding{};
+    }
 }
 
 void on_bound_texture_change(GLenum target) {
@@ -1742,6 +1929,7 @@ GLuint buffer_bound(GLenum target) {
 }
 
 void on_buffer_data(GLuint buffer, GLsizeiptr size, const void* data) {
+    world_ui::on_buffer_data(buffer, size, data);
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end() || size < 0 || size > (1 << 22)) return;
@@ -1755,6 +1943,7 @@ void on_buffer_data(GLuint buffer, GLsizeiptr size, const void* data) {
 }
 
 void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const void* data) {
+    world_ui::on_buffer_sub_data(buffer, offset, size, data);
     if (!data || offset < 0 || size <= 0) return;
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
@@ -1769,6 +1958,7 @@ void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const v
 }
 
 void on_map(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access, void* pointer) {
+    world_ui::on_map(buffer, offset, length, pointer);
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end() || !pointer) return;
@@ -1795,6 +1985,7 @@ void on_flush(GLuint buffer, GLintptr offset, GLsizeiptr length) {
 }
 
 void on_unmap(GLuint buffer) {
+    world_ui::on_unmap(buffer);
     std::lock_guard lock(g_shadow_mutex);
     auto it = g_shadows.find(buffer);
     if (it == g_shadows.end()) return;
@@ -1824,6 +2015,11 @@ void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* va
         if (first == 0 && n == patch.count) patch.have_mono = true;
         else if (!patch.have_mono) fetch_mono(program, patch);
     }
+}
+
+void on_uniform_2i(GLuint program, GLint location, GLint y) {
+    if (location < 0 || !on_render_thread() || !program) return;
+    if (program_info(program).draw_id == location) world_ui::on_draw_id(g_frame, y);
 }
 
 void on_draw_buffers(GLsizei count, const GLenum* buffers) {
@@ -1887,7 +2083,9 @@ void relax_culling() {
     g_cull_location = location;
 }
 
+void restore_reprojection();
 void restore_culling() {
+    restore_reprojection();
     if (g_cull_location < 0) return;
     glr.glUniform3f(g_cull_location, 0, 0, 0);
     g_cull_location = -1;
@@ -1903,6 +2101,34 @@ void hold_depth_clamp() {
     g_depth_clamp = true;
 }
 
+// Hytale marks far terrain (16 blocks and on) as hidden behind what it drew last
+// frame: it moves that frame's depth to where its camera is now, a point per
+// texel. What it drew last is the left eye's picture, so the depth has to be
+// moved from there. False when it can't be.
+ProgramInfo* g_reprojecting = nullptr;
+bool reproject_from_left_eye() {
+    const Previous& left = g_previous[0];
+    if (g_setup.no_occlusion || !left.valid || !eyes_near_camera()) return false;
+    ProgramInfo& info = program_info(t.program);
+    const UniformPatch *projection = nullptr, *reproject = nullptr;
+    for (UniformPatch& patch : info.patches) {
+        if (!patch.have_mono) fetch_mono(t.program, patch);
+        if (patch.kind == PatchKind::Projection) projection = &patch;
+        if (patch.kind == PatchKind::Reproject) reproject = &patch;
+    }
+    if (!projection || !reproject) return false;
+    const Mat4 from_eye = reproject_from_eye(mat_at(reproject->mono), left.mono_view, left.view);
+    glr.glUniformMatrix4fv(projection->location, 1, gl::FALSE_, left.projection.m);
+    glr.glUniformMatrix4fv(reproject->location, 1, gl::FALSE_, from_eye.m);
+    g_reprojecting = &info;
+    return true;
+}
+
+void restore_reprojection() {
+    if (g_reprojecting) restore_patches(*g_reprojecting);
+    g_reprojecting = nullptr;
+}
+
 bool skip_draw(GLenum mode) {
     if ((mode != gl::TRIANGLES && mode != gl::POINTS) || !active() || t.draw_fb == 0 || !t.program)
         return false;
@@ -1911,15 +2137,13 @@ bool skip_draw(GLenum mode) {
     if (!info.occluder) return false;
     static bool logged[2] = {};
     if (mode == gl::POINTS) {
-        // Last frame's depth, reprojected into the occlusion map one point per
-        // texel. That depth came from the eyes, not Hytale's camera, so it hides
-        // chunks that are really in view.
         if (cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) return false;
-        if (!logged[1]) {
+        const bool moved = reproject_from_left_eye();
+        if (moved && !logged[1]) {
             logged[1] = true;
-            logf("Stereo: skipping Hytale's reprojected occlusion depth");
+            logf("Stereo: hiding far terrain by what the left eye saw last frame");
         }
-        return true;
+        return !moved;
     }
     // Occluders hide what's behind them from where Hytale's camera is. That's
     // right for your eyes too unless you've leaned well away from it. Without
@@ -2001,7 +2225,9 @@ bool draw_begin(GLenum mode, GLsizei count) {
         p.kind = Kind::Target;
     } else {
         const bool fullscreen = (mode == gl::TRIANGLES || mode == gl::TRIANGLE_STRIP) && count > 0 && count <= 6;
-        if (fullscreen && (!g_composited || !g_hud_since_composite) && samples_stereo_texture()) {
+        // Only a frame with the world in it has a final picture: a loading screen's
+        // own images aren't one, whatever textures they use.
+        if (g_world_drawn && fullscreen && (!g_composited || !g_hud_since_composite) && samples_stereo_texture()) {
             p.kind = Kind::Composite;
         } else if (g_composited) {
             p.kind = Kind::Hud;
@@ -2014,7 +2240,18 @@ bool draw_begin(GLenum mode, GLsizei count) {
     if (t.program) {
         ProgramInfo& info = program_info(t.program);
         p.program = &info;
-        if (p.kind != Kind::Hud && info.scene_binding >= 0 && info.scene_binding < kUboIndices &&
+        if (info.world_text && p.kind == Kind::Hud && g_eye_frame == g_frame) {
+            for (UniformPatch& patch : info.patches) {
+                if (patch.kind != PatchKind::ViewProjection) continue;
+                if (!patch.have_mono) fetch_mono(t.program, patch);
+                if (is_perspective(mat_at(patch.mono))) p.kind = Kind::WorldText;
+            }
+        }
+        if (info.bodies_unit >= 0 && info.bodies_unit < kUnits && p.kind == Kind::Target)
+            world_ui::on_bodies(g_frame, t.tex_buffer[info.bodies_unit]);
+        if (p.kind == Kind::WorldText) {
+            // Hytale's own draw stays as it is.
+        } else if (p.kind != Kind::Hud && info.scene_binding >= 0 && info.scene_binding < kUboIndices &&
             info.scene_size >= sd::kBlockSize && t.ubo[info.scene_binding].buffer) {
             const UboBinding& b = t.ubo[info.scene_binding];
             p.eye_ubo = refresh_scene(b.buffer, b.offset, info.scene_size);
@@ -2027,6 +2264,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
                 p.ubo_index = info.scene_binding;
                 bind_eye_ubo(p, p.first);
                 if (p.kind == Kind::Target) {
+                    g_world_drawn = true;
                     hold_depth_clamp();
                     note_world_depth();
                 }
@@ -2039,7 +2277,7 @@ bool draw_begin(GLenum mode, GLsizei count) {
             g_pending = Pending{};
             return false;
         }
-        if (p.kind != Kind::Hud && !info.patches.empty()) set_patches(info, p.first);
+        if (p.kind != Kind::Hud && p.kind != Kind::WorldText && !info.patches.empty()) set_patches(info, p.first);
     }
     if (p.first == 1) remap_textures(p);
     if (p.kind == Kind::Composite) begin_composite();
@@ -2427,8 +2665,77 @@ void restore_first_person() {
     g_fp_moved_location = -1;
 }
 
-void draw_second() {
+namespace {
+
+// Keeps what's drawn over an eye's finished picture from changing its alpha.
+void blend_over_eye(Pending& p) {
+    if (!cap_enabled(gl::BLEND)) return;
+    if (!p.blend_changed) blend_funcs(p.blend);
+    glr.glBlendFuncSeparate(p.blend[0], p.blend[1], 0 /* ZERO */, gl::ONE);
+    p.blend_changed = true;
+}
+
+void blend_on_hud(Pending& p) {
+    if (!cap_enabled(gl::BLEND)) return;
+    if (!p.blend_changed) blend_funcs(p.blend);
+    // Keep the panel's alpha meaningful: coverage accumulates.
+    glr.glBlendFuncSeparate(p.blend[0], p.blend[1], gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    p.blend_changed = true;
+}
+
+// Health bars and damage numbers in a draw of the HUD go over their mobs, and
+// the rest of it on the panel. False when there are none in it.
+bool draw_world_ui(Pending& p, GLenum mode, GLsizei count, const DrawElements& elements) {
+    if (!p.program || p.program->ui_matrix < 0 || mode != gl::TRIANGLES || !elements.indexed || elements.base_vertex ||
+        !g_mono.valid || !g_eye_valid || g_eye_frame != g_frame)
+        return false;
+    world_ui::HudDraw draw;
+    for (UniformPatch& patch : p.program->patches) {
+        if (patch.location != p.program->ui_matrix) continue;
+        if (!patch.have_mono) fetch_mono(t.program, patch);
+        draw.matrix_location = patch.location;
+        draw.matrix = mat_at(patch.mono);
+    }
+    if (t.vao < 0) glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &t.vao);
+    draw.frame = g_frame;
+    draw.program = t.program;
+    draw.vao = t.vao;
+    draw.array_buffer = t.buffers[buffer_slot(gl::ARRAY_BUFFER)];
+    draw.tex2d = t.tex2d;
+    draw.tex2d_array = t.tex2d_array;
+    draw.units = kUnits;
+    draw.count = count;
+    draw.type = elements.type;
+    draw.indices = elements.indices;
+    draw.width = g_window_w;
+    draw.height = g_window_h;
+    draw.projection = g_mono.projection;
+    draw.view = g_mono.view;
+    for (int e = 0; e < 2; ++e) {
+        draw.eye_from_mono[e] = g_eye[e].mvp_fix;
+        draw.eye_fbo[e] = g_eye_targets[e].fbo();
+    }
+    draw.hud_fbo = g_hud.fbo();
+    if (!world_ui::find(draw)) return false;
+    blend_over_eye(p);
+    world_ui::draw_in_eyes(draw);
+    blend_on_hud(p);
+    world_ui::draw_rest(draw);
+    return true;
+}
+
+}  // namespace
+
+bool draw_second(GLenum mode, GLsizei count, const DrawElements& elements) {
     Pending& p = g_pending;
+    if (p.kind == Kind::Hud && draw_world_ui(p, mode, count, elements)) return false;
+    if (p.kind == Kind::WorldText) {
+        blend_over_eye(p);
+        glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, g_eye_targets[0].fbo());
+        set_patches(*p.program, 0);
+        p.again = 1;
+        return true;
+    }
     switch (p.kind) {
         case Kind::Target: {
             if (p.first == 1) {
@@ -2447,18 +2754,23 @@ void draw_second() {
             break;
         case Kind::Hud:
             glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, g_hud.fbo());
-            if (cap_enabled(gl::BLEND)) {
-                blend_funcs(p.blend);
-                // Keep the panel's alpha meaningful: coverage accumulates.
-                glr.glBlendFuncSeparate(p.blend[0], p.blend[1], gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-                p.blend_changed = true;
-            }
+            blend_on_hud(p);
             break;
         default:
             break;
     }
     if (p.ubo_index >= 0) bind_eye_ubo(p, 1 - p.first);
     if (p.program && p.kind != Kind::Hud && !p.program->patches.empty()) set_patches(*p.program, 1 - p.first);
+    return true;
+}
+
+bool draw_more() {
+    Pending& p = g_pending;
+    if (p.again <= 0) return false;
+    --p.again;
+    glr.glBindFramebuffer(gl::DRAW_FRAMEBUFFER, g_eye_targets[1].fbo());
+    set_patches(*p.program, 1);
+    return true;
 }
 
 void draw_finish() {
@@ -2473,7 +2785,7 @@ void draw_finish() {
     if (p.blend_changed) glr.glBlendFuncSeparate(p.blend[0], p.blend[1], p.blend[2], p.blend[3]);
     if (p.program && p.kind != Kind::Hud && !p.program->patches.empty()) restore_patches(*p.program);
     if (p.kind == Kind::Composite) copy_left_eye();
-    if (p.kind == Kind::Hud) g_hud_since_composite = true;
+    if (p.kind == Kind::Hud || p.kind == Kind::WorldText) g_hud_since_composite = true;
     g_pending = Pending{};
 }
 
@@ -2521,7 +2833,7 @@ void after_blit(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0
         if (!draw) return;
         draw_twin = draw->twin;
     } else {
-        if (!read || !(mask & gl::COLOR_BUFFER_BIT)) return;
+        if (!read || !g_world_drawn || !(mask & gl::COLOR_BUFFER_BIT)) return;
         composite = true;
         begin_composite();
         draw_twin = g_eye_targets[1].fbo();
@@ -2570,14 +2882,13 @@ void after_generate_mipmap(GLenum target) {
 
 bool start_run(GLenum mode, const BatchedDraw& draw) {
     const Pending& p = g_pending;
-    // First-person models are moved one by one, and shaders that write images
-    // could read back what an earlier draw wrote.
+    // First-person models are moved one by one.
     if (!g_follow_uniforms || !draw.draw || p.kind != Kind::Target || !p.program || p.program->first_person ||
-        p.program->images || t.vao < 0 || census::capturing())
+        t.vao < 0 || census::capturing())
         return false;
     g_run = p;
     g_run_mode = mode;
-    g_batch.begin();
+    g_batch.begin(t.program);
     g_batch.add(draw);
     run_open = 1;
     ++g_stats.runs;
@@ -2594,8 +2905,9 @@ bool run_draw(GLenum mode, const BatchedDraw& draw) {
     return true;
 }
 
-void close_run() {
+void close_run(const char* why) {
     if (!on_render_thread()) return;
+    ++g_run_ends[why];
     LARGE_INTEGER start, end;
     QueryPerformanceCounter(&start);
     run_open = 0;
@@ -2611,32 +2923,52 @@ void close_run() {
     g_cost.draw_ticks += end.QuadPart - start.QuadPart;
 }
 
-void before_uniform(GLint location, GLsizei count, UniformKind kind, const void* value) {
-    if (!g_follow_uniforms) return;
+bool before_uniform(GLuint program, GLint location, GLsizei count, UniformKind kind, const void* value) {
+    if (!g_follow_uniforms) return false;
     if (!on_render_thread()) {
         g_forget_uniforms = true;
-        return;
+        return false;
     }
-    if (g_forget_uniforms.exchange(false)) {
-        end_run();
+    if (g_forget_uniforms.load(std::memory_order_relaxed) && g_forget_uniforms.exchange(false)) {
+        end_run("a uniform set elsewhere");
         g_batch.forget_uniforms();
     }
-    if (count != 1 || !value || !t.program) {
-        end_run();
-        g_batch.forget_uniforms(t.program);
-        return;
+    if (count != 1 || !value || !program) {
+        if (program == t.program) end_run("a uniform array");
+        if (count > 1)
+            g_batch.forget_uniforms(program, location, count);
+        else
+            g_batch.forget_uniforms(program);
+        return false;
     }
-    if (run_open) {
+    if (run_open && program == t.program) {
         // Ones we set ourselves for each eye.
         for (const UniformPatch& patch : g_run.program->patches) {
             if (location < patch.location || location >= patch.location + patch.count) continue;
-            end_run();
+            end_run("an eye's uniform");
             break;
         }
     }
-    if (g_batch.uniform(t.program, location, kind, value)) return;
-    end_run();
-    g_batch.uniform(t.program, location, kind, value);
+    if (!g_batch.uniform(program, location, kind, value)) {
+        end_run("a uniform seen for the first time");
+        g_batch.uniform(program, location, kind, value);
+    }
+    return run_open && program == t.program;
+}
+
+void before_attribute(GLuint index, UniformKind kind, const void* value) {
+    if (!g_follow_uniforms || !on_render_thread()) return;
+    if (g_batch.uniform(DrawBatch::kAttributes, static_cast<int>(index), kind, value)) return;
+    end_run("a vertex attribute seen for the first time");
+    g_batch.uniform(DrawBatch::kAttributes, static_cast<int>(index), kind, value);
+}
+
+bool bound_in_run(GLenum target, GLuint texture) {
+    if (!run_open || !on_render_thread()) return false;
+    const int unit = t.active_unit;
+    const uint32_t now = g_texture_deletions;
+    if (target == gl::TEXTURE_2D) return t.tex2d[unit] == texture && t.tex2d_at[unit] == now;
+    return target == gl::TEXTURE_2D_ARRAY && t.tex2d_array[unit] == texture && t.tex2d_array_at[unit] == now;
 }
 
 void before_bind_vertex_array(GLuint array) {
@@ -2647,20 +2979,20 @@ void before_bind_buffer_range(GLenum target, GLuint index, GLuint buffer, GLintp
     if (!run_open || !on_render_thread()) return;
     if (target != gl::UNIFORM_BUFFER || index >= DrawBatch::kRanges || static_cast<int>(index) == g_run.ubo_index ||
         static_cast<int>(index) == t.held_ubo) {
-        end_run();
+        end_run(target == gl::UNIFORM_BUFFER ? "the camera's buffer" : "glBindBufferRange");
         return;
     }
     const UboBinding& before = t.ubo[index];
     g_batch.range(static_cast<int>(index), {before.buffer, before.offset, before.size}, {buffer, offset, size});
 }
 
-void forget_uniforms(bool any_program) {
+void forget_uniforms(bool any_program, const char* why) {
     if (!g_follow_uniforms) return;
     if (!on_render_thread()) {
         g_forget_uniforms = true;
         return;
     }
-    end_run();
+    end_run(why);
     if (any_program)
         g_batch.forget_uniforms();
     else
@@ -2678,6 +3010,13 @@ void add_draw_time(long long ticks) {
     ++g_cost.shadow_draws;
 }
 
+void add_call_time(CallKind kind, long long ticks) {
+    if (!on_render_thread()) return;
+    const int at = static_cast<int>(kind);
+    g_cost.call_ticks[at] += ticks;
+    ++g_cost.calls[at];
+}
+
 FrameCost take_frame_cost() {
     const FrameCost cost = g_cost;
     g_cost = FrameCost{};
@@ -2690,20 +3029,22 @@ std::string take_frame_stats() {
     const double ms = g_stats.stereo > 0 ? 1000.0 * static_cast<double>(g_stats.draw_ticks) /
                                                static_cast<double>(frequency.QuadPart) / g_stats.stereo
                                          : 0.0;
-    char text[512];
+    char text[640];
     std::snprintf(text, sizeof(text),
                   "%d frames: %d wanted 3D, %d per eye, %d composited, %d no doubled draws, %d late setup, %d camera "
                   "failed, %d no targets; %.1f ms and %lld draws (%lld doubled, %lld of them in %lld runs) per 3D frame in our "
                   "draw hooks; steady view up to "
-                  "%.3f off the camera",
+                  "%.3f off the camera; camera turned up to %.0f degrees from your gaze, view filled in on %d frames",
                   g_stats.frames, g_stats.wanted, g_stats.stereo, g_stats.composited, g_stats.no_draws,
                   g_stats.stale_setup, g_stats.failed, g_stats.no_targets, ms,
                   g_stats.stereo > 0 ? g_stats.draws / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.doubled / g_stats.stereo : 0LL,
                   g_stats.stereo > 0 ? g_stats.in_runs / g_stats.stereo : 0LL,
-                  g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max);
+                  g_stats.stereo > 0 ? g_stats.runs / g_stats.stereo : 0LL, g_stats.smoothed_max,
+                  g_stats.turned_max * 57.29578f, g_stats.filled);
     g_stats = Stats{};
-    return text;
+    const std::string ends = take_run_ends();
+    return ends.empty() ? text : text + std::string("; runs ended by ") + ends;
 }
 
 std::string summary() {

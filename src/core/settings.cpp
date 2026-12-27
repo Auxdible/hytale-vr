@@ -16,6 +16,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("room_walk", s.room_walk);
     visit("draw_hidden_terrain", s.no_occlusion);  // "no_occlusion" was on by default, and slow
     visit("batch_draws", s.batch_draws);
+    visit("corner_shading", s.corner_shading);
     visit("hud_distance", s.hud_distance);
     visit("hud_width", s.hud_width);
     visit("world_scale", s.world_scale);
@@ -33,6 +34,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hands_share_depth", s.hands_share_depth);
     visit("two_hand_grip", s.two_hand_grip);
     visit("item_fixes", s.item_fixes);
+    visit("item_grips", s.item_grips);
     visit("character_arms", s.character_arms);
     visit("target_line", s.target_line);
     visit("aim_actions_by_hand", s.aim_actions_by_hand);
@@ -46,6 +48,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hotbar_bottom", s.hotbar_bottom);
     visit("swing_to_hit", s.swing_to_hit);
     visit("swing_speed", s.swing_speed);
+    visit("swing_trail", s.swing_trail);
     visit("vignette", s.vignette);
     visit("vignette_carried", s.vignette_carried);
     visit("wall_fade", s.wall_fade);
@@ -54,6 +57,8 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("toggle_sprint", s.toggle_sprint);
     visit("walk_softly", s.walk_softly);
     visit("move_mode", s.move_mode);
+    visit("climb_mode", s.climb_mode);
+    visit("swim_strokes", s.swim_strokes);
     visit("move_with", s.move_with);
     visit("seated", s.seated);
     visit("real_crouch", s.real_crouch);
@@ -88,8 +93,14 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_ability3", s.key_ability3);
     visit("key_ability4", s.key_ability4);
     visit("key_rotate_block", s.key_rotate_block);
+    visit("key_offhand", s.key_offhand);
     visit("key_chat", s.key_chat);
     visit("vr_keyboard", s.vr_keyboard);
+    visit("radial_menu", s.radial_menu);
+    visit("key_map", s.key_map);
+    visit("key_players", s.key_players);
+    visit("key_drop", s.key_drop);
+    visit("key_creative", s.key_creative);
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("raise_shield", s.raise_shield);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
@@ -148,6 +159,7 @@ void clamp(Settings& s) {
     s.swing_speed = std::clamp(s.swing_speed, 0.8f, 6.0f);
     s.vignette = std::clamp(s.vignette, 0.0f, 1.0f);
     s.move_mode = std::clamp(s.move_mode, 0, 1);
+    s.climb_mode = std::clamp(s.climb_mode, 0, 2);
     s.move_with = std::clamp(s.move_with, 0, 1);
     s.crouch_depth = std::clamp(s.crouch_depth, 0.15f, 0.7f);
     s.item_size = std::clamp(s.item_size, 0.2f, 2.0f);
@@ -183,7 +195,12 @@ void clamp(Settings& s) {
     s.key_ability3 = clamp_key(s.key_ability3, defaults.key_ability3);
     s.key_ability4 = s.key_ability4 == 0 ? 0 : clamp_key(s.key_ability4, defaults.key_ability4);
     s.key_rotate_block = clamp_key(s.key_rotate_block, defaults.key_rotate_block);
+    s.key_offhand = s.key_offhand == 0 ? 0 : clamp_key(s.key_offhand, defaults.key_offhand);
     s.key_chat = s.key_chat == 0 ? 0 : clamp_key(s.key_chat, defaults.key_chat);
+    s.key_map = clamp_key(s.key_map, defaults.key_map);
+    s.key_players = clamp_key(s.key_players, defaults.key_players);
+    s.key_drop = clamp_key(s.key_drop, defaults.key_drop);
+    s.key_creative = clamp_key(s.key_creative, defaults.key_creative);
     s.menu_key = clamp_key(s.menu_key, defaults.menu_key);
 }
 
@@ -209,6 +226,15 @@ Settings parse_settings(const std::string& text) {
     // Hands were twice too big: settings saved before that changed get half
     // the size they had.
     if (!has_hand_scale && old_hand_size > 0) s.arm_size = old_hand_size * 0.5f;
+    // The hotbar's piece of the HUD used to leave out the off hand's slot and the
+    // top of the hearts. Where it wasn't changed by hand it takes the new place,
+    // with the slots as big as they were.
+    if (s.hotbar_left == 0.31f && s.hotbar_right == 0.69f && s.hotbar_top == 0.88f && s.hotbar_bottom == 0.995f) {
+        const Settings defaults;
+        s.hotbar_left = defaults.hotbar_left;
+        s.hotbar_top = defaults.hotbar_top;
+        s.hotbar_width *= (defaults.hotbar_right - defaults.hotbar_left) / 0.38f;
+    }
     clamp(s);
     return s;
 }

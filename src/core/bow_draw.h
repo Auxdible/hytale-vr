@@ -1,0 +1,89 @@
+// Drawing a bow by hand. Hytale's bows shoot harder the longer their button is
+// held, whatever your hands do, so a shot let go before Hytale has caught up
+// with your pull is held until it has. Platform-free.
+#pragma once
+
+#include <algorithm>
+#include <iterator>
+
+namespace hvr {
+
+// How long Hytale draws to reach each strength, seconds.
+constexpr float kBowSteps[] = {0.1f, 0.3f, 0.6f, 0.9f, 1.2f};
+constexpr int kBowStepCount = static_cast<int>(std::size(kBowSteps));
+// From pressing the button until Hytale starts counting: it takes the arrow
+// first (0.1 s), and the press takes a frame or two to arrive.
+constexpr float kBowLead = 0.17f;
+constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
+
+// The strength a pull (meters) asks for, 1 to 5. The last fifth or so of the
+// way is all full strength, so short arms and a hand at the cheek reach it.
+inline int bow_strength(float pull) {
+    const float part = std::clamp(pull / (0.75f * kFullDraw), 0.0f, 1.0f);
+    return std::clamp(1 + static_cast<int>(part * (kBowStepCount - 1) + 0.001f), 1, kBowStepCount);
+}
+
+struct BowDraw {
+    bool nocked = false;     // the string hand has the string
+    bool drawn = false;      // Hytale is drawing: its attack button is held
+    bool letting_go = false; // you let go, and the arrow leaves once Hytale is as far as you pulled
+    float buzz = 0;          // seconds to the next creak in the string hand
+    float held = 0;          // seconds the button has been through to Hytale
+    int step = 0;            // how many of its strengths have passed
+    int wanted = 0;          // the strength you let go at
+    float from = 0;          // how far the string hand was when it took the string
+    float rest = 0;          // seconds before the next draw, so Hytale sees the button up
+
+    struct Out {
+        bool took = false;     // the string, just now
+        bool stepped = false;  // reached the next strength
+        bool let_go = false;   // your hand let go of the string
+    };
+
+    // grab_down, grab_pressed: the string hand's trigger. at_string: that hand
+    // is where the string is. pull: meters between the hands. pressing: the
+    // button is through to Hytale. on_target: Hytale's camera looks where the
+    // bow points; the arrow waits a moment for that too.
+    Out step_draw(bool tracked, bool grab_down, bool grab_pressed, bool at_string, float pull, bool pressing,
+                  bool on_target, float dt) {
+        Out out;
+        rest = std::max(rest - dt, 0.0f);
+        if (drawn && pressing) held += dt;
+        while (drawn && step < kBowStepCount && held >= kBowLead + kBowSteps[step]) ++step, out.stepped = true;
+        if (letting_go) {
+            late += dt;
+            if (step >= wanted && (on_target || late > 0.3f)) finish();
+            return out;
+        }
+        if (tracked && grab_down) {
+            if (!nocked && grab_pressed && at_string) nocked = out.took = true, from = pull;
+            // Hytale starts as soon as you pull, for the best chance to keep up.
+            if (nocked && !drawn && rest <= 0 && (pull > from + 0.03f || pull > 0.3f)) drawn = true;
+            last_pull = pull;
+            return out;
+        }
+        if (drawn) {
+            out.let_go = true;
+            nocked = false;
+            letting_go = true;
+            wanted = bow_strength(last_pull);
+            if (step >= wanted && on_target) finish();
+        } else {
+            nocked = false;
+        }
+        return out;
+    }
+
+    // How strong a shot would be now, 0 to 1, rising smoothly between steps.
+    float power() const { return std::clamp((held - kBowLead) / kBowSteps[kBowStepCount - 1], 0.0f, 1.0f); }
+
+private:
+    float last_pull = 0;
+    float late = 0;  // seconds since you let go
+    void finish() {
+        *this = BowDraw{};
+        rest = 0.12f;
+    }
+};
+
+}  // namespace hvr

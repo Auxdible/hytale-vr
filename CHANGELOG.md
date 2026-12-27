@@ -2,6 +2,84 @@
 
 ## Unreleased
 
+- Climb with your hands: hold a grip with that hand on a block and pull yourself
+  along, hand over hand. Let go while pulling to leap, and pull a ledge down to
+  your chest to get up on it. "Climb with your hands" (World tab) allows any
+  block, only ladders and vines, or nothing. Doors, chests and benches still
+  open with the right grip. Needs the server plugin from the same build.
+- Swim with your arms: pull your hands back to swim where you look, or down to
+  go up. Only a flick ahead is a swing while you're in water. "Swim with your
+  arms" (World tab, on) turns it off. The stick still swims too.
+- High view distances draw less: far terrain hidden behind hills is skipped
+  again. Hytale works it out from the last picture it drew, which in VR is your
+  left eye's, so this used to be left out. "Draw hidden terrain too" still turns
+  all of it off.
+- New switch "Shadows where blocks meet", on by default. Turn it off if you see
+  dark outlines around blocks.
+- The view no longer trails a step behind, or jumps with the frame rate, while
+  you walk.
+- Attacking, mining or using something away from where you look no longer blanks
+  out part of your view. Hytale's camera turns to what your hand points at so
+  the hit lands there, and Hytale only draws what its camera faces. The missing
+  part now shows what was last there until the camera is back, so things in it
+  stand still for that long. What you hit doesn't change.
+- Enemy health bars and damage numbers sit over the enemy, at its distance, in
+  both eyes. They used to float on the HUD panel, away from what they belong to.
+- The hotbar on your hand shows your off hand's slot too, and touching it
+  switches to the next item. The tops of the heart and mana are no longer cut
+  off. Hotbar edges you set yourself stay as they are.
+- Swinging a weapon or tool leaves a streak behind the blade again, along the
+  path you swung it, also when you hit nothing. Hytale only draws its own with
+  its swing animation, which a real swing doesn't play. "Streak behind a swung
+  blade" (World tab, on) turns it off.
+- Two-handed crossbows and guns shoot where the barrel points. Shots used to
+  follow the main controller while the weapon followed both hands. Taking hold
+  no longer makes the weapon jump, small trembles are steadied, and the camera
+  stays on the target until the shot has left.
+- Hold a weapon or tool with both hands by holding your other hand's grip button
+  on the yellow area, instead of its trigger. That grip doesn't crouch or
+  interact while it holds the weapon, and the trigger does its usual work. For
+  crossbows and guns the area sits under the front of the stock.
+- A bow pulled all the way shoots at full strength. Hytale goes by how long the
+  bow is drawn, so its draw starts as soon as you pull, and an arrow let go
+  before Hytale has caught up leaves a moment later, at the strength you pulled,
+  along the line you let go on. The limbs bend and both hands click as the
+  strength is really reached.
+- A bow's string is marked yellow as your hand comes near it.
+- Set where your hands go on any item, from mods too: "Set the grips of the item
+  you're holding" (World tab). It moves your grip, your other hand's place, a
+  bow's string and a crossbow's reload spot, and keeps them for that item. Mods
+  can set them as well ("SecondHand", "StringSpot" and "ReloadSpot" in the README).
+- Switch your other hand's item from the controllers: hold the right grip and
+  flick the right stick up or down for the next shield, torch or whatever is in
+  your utility slots. It uses Hytale's Utility Quick Swap, which is turned on
+  from the next time Hytale starts, so restart Hytale once after installing.
+- Raising your other hand only blocks while your shield is really out, not with
+  a bow or pickaxe that takes both hands. Install the server plugin from the
+  same build.
+- Sleeves and cuffs fit your character's arms in VR. They sat a little off, so
+  a dark cuff could stick up as a block on top of your wrist.
+- The hotbar on your hand hides while the inventory, a chest or another of
+  Hytale's screens is open.
+- Going through a portal or joining a server no longer leaves the loading screen
+  broken in the headset, with the last world frozen in one eye and the cursor
+  smeared across it. The loading screen shows on the big screen, in front of
+  wherever you're facing.
+- A portal within the same world no longer shows one frame from the wrong place.
+- The log's "Stutters" line also says how long the slowest frame spent sending
+  textures and buffers, building shaders, waiting for the graphics card and
+  getting the next frame ready, to find what lags while a world loads.
+- Hold Y in the world for a radial menu of things that had no button: chat, a
+  command, the map, the player list, dropping an item, your other hand's next
+  item and the creative tools.
+  Push the right stick toward one and let go of Y; let go with the stick in the
+  middle to pick nothing. A tap of Y still opens the VR menu. "Hold Y for more
+  actions" (Controls tab, on) turns it off, and `key_map`, `key_players`,
+  `key_drop` and `key_creative` in the settings file are for keys you moved in
+  Hytale.
+- Chat is easier to find: pick Chat in the radial menu, or press "Open chat now"
+  in the VR menu's Controls tab. The keyboard comes up with it, and Enter sends.
+  Command starts the message with "/" for you.
 - Bows, crossbows and guns show how many shots are left, floating beside the
   hand that holds them: "5/24" is 5 loaded and 24 more arrows on you, a plain
   "24" is a weapon that shoots straight from your bag, and it turns red when
@@ -28,11 +106,12 @@
 - Items from mods work too, and a mod can set how its item is held in VR (see
   "For mod authors" in the README).
 - Your character's hands sit at the end of the forearm instead of partly inside it.
-- Drawing takes less of your processor's time, which is what held the frame rate
-  back in busy places. Hytale's draws went to one eye and the other in turns,
-  and switching eyes is slow; runs of them now go to one eye and then all
-  together to the other. The picture is the same. "Faster drawing" in the VR
-  menu turns it off, and the log says how many draws ran together.
+- High world distances run much better. Hytale draws far terrain in thousands of
+  pieces; each went to one eye and then the other, and switching eyes is slow
+  for the processor and the graphics card. Runs of them now go to one eye and
+  then all together to the other. The picture is the same. "Faster drawing" in
+  the VR menu turns it off, and the log says how many draws ran together and
+  what ended the runs.
 - Type in the headset with SteamVR's keyboard. In a menu, click a text box and
   then the left stick; in the world, right grip + left stick click opens chat
   with the keyboard. B or another click closes it, and the controllers don't

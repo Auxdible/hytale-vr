@@ -27,7 +27,8 @@ void main() {
 )";
 
 // Modes: 0 screen, 1 solid, 2 floor, 3 sky, 4 screen glow, 5 pointer dot, 6 HUD (premultiplied),
-// 7 vignette (vWorld.xy is the offset from the view's center in clip units), 8 character skin.
+// 7 vignette (vWorld.xy is the offset from the view's center in clip units), 8 character skin,
+// 9 a blade's streak (vUv.x how much it shows, vUv.y from the grip side to the tip).
 const char* kFragment = R"(#version 330 core
 in vec2 vUv;
 in vec3 vWorld;
@@ -79,6 +80,10 @@ void main() {
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
         float light = 0.62 + 0.38 * abs(dot(n, normalize(vec3(0.35, 1.0, 0.45))));
         oColor = vec4(skin.rgb * light * uLight, 1.0);
+    } else if (uMode == 9) {
+        // Brightest near the tip, soft at both edges.
+        float body = smoothstep(0.0, 0.75, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));
+        oColor = vec4(uColor.rgb * max(uLight, 0.35), uColor.a * vUv.x * body);
     } else if (uMode == 7) {
         float r = length(vWorld.xy);
         // uColor.g set: a spyglass lens of radius uColor.r with a sharp rim.
@@ -293,6 +298,7 @@ void Scene::destroy() {
     items_[0] = items_[1] = ItemBuffers{};
     ammo_texture_ = 0;
     ammo_image_ = 0;
+    trail_vao_ = trail_vbo_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
 }
@@ -451,6 +457,38 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
     glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
 }
 
+// The streaks behind swung blades, in the depth the hands are in.
+void Scene::draw_trails(const Mat4& vp, const SceneView& scene) {
+    if (scene.trails[0].empty() && scene.trails[1].empty()) return;
+    if (!trail_vao_) {
+        glr.glGenVertexArrays(1, &trail_vao_);
+        glr.glGenBuffers(1, &trail_vbo_);
+        glr.glBindVertexArray(trail_vao_);
+        glr.glBindBuffer(gl::ARRAY_BUFFER, trail_vbo_);
+        glr.glEnableVertexAttribArray(0);
+        glr.glVertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, sizeof(TrailVertex), nullptr);
+        glr.glEnableVertexAttribArray(1);
+        glr.glVertexAttribPointer(1, 2, gl::FLOAT, gl::FALSE_, sizeof(TrailVertex),
+                                  reinterpret_cast<void*>(3 * sizeof(float)));
+    }
+    glr.glBindVertexArray(trail_vao_);
+    glr.glBindBuffer(gl::ARRAY_BUFFER, trail_vbo_);
+    glr.glEnable(gl::DEPTH_TEST);
+    glr.glDepthMask(0);
+    glr.glEnable(gl::BLEND);
+    glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    glr.glUniform1f(u_light_, scene.light);
+    const float white[4] = {1.0f, 1.0f, 1.0f, 0.65f};
+    for (const std::vector<TrailVertex>& trail : scene.trails) {
+        if (trail.empty()) continue;
+        glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(trail.size() * sizeof(TrailVertex)), trail.data(),
+                         0x88E0 /* STREAM_DRAW */);
+        draw(0, static_cast<int>(trail.size()), vp, Mat4{}, 9, white);
+    }
+    glr.glDepthMask(1);
+    glr.glBindVertexArray(vao_);
+}
+
 // One quad. Its picture is only sent when the count changed.
 void Scene::draw_ammo(const Mat4& vp, const SceneView& scene) {
     if (!scene.ammo || !scene.ammo_picture || scene.ammo_picture->rgba.empty()) return;
@@ -553,8 +591,8 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
         glr.glDepthMask(1);
     }
     if (scene.target && scene.hands[scene.target_hand].valid) {
-        // A faint line from the hand to what you'll interact with, and a mark on it.
-        const Vec3 origin = position_of(scene.hands[scene.target_hand].pose * translation(kPalm + Vec3{0, 0, -0.06f}));
+        // A faint line from the hand (or barrel) to what you'll interact with, and a mark on it.
+        const Vec3 origin = scene.target_from;
         const Vec3 to = scene.target_point - origin;
         const float length = hvr::length(to);
         if (length > 0.05f) {
@@ -733,6 +771,7 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
     }
     if (scene.scope < 0.5f) {
         draw_hands(shared ? depth->view_projection : vp, scene, shared);
+        draw_trails(shared ? depth->view_projection : vp, scene);
         draw_ammo(shared ? depth->view_projection : vp, scene);
     }
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));

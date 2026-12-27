@@ -32,6 +32,11 @@ std::string format_head_message(const float offset[3], const float look[3]);
 // Teleporting: "ARC id ..." asks where the hand's arc lands and "JUMP id ..."
 // goes there, with the ray and look as in AIM.
 std::string format_teleport_message(bool jump, int id, const HandRay& ray, const float look[3]);
+// Moving with your hands: "MOVE id climb hold hands" and look, the palms from
+// the player's eye, the holding hand's speed and the strokes' push, in Hytale
+// world axes (see MoveMessage in the plugin). Answered "MOVE id touch state
+// swim"; an older plugin doesn't answer.
+std::string format_move_message(int id, int climb, int hold, int hands, const float numbers[15]);
 // role names this client to the plugin.
 std::string format_hello_message(const std::string& role = "hytale-vr");
 

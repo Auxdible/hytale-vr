@@ -211,6 +211,13 @@ bool ItemInfo::parse(const std::string& line) {
     if (const json& rest = member(hints, "RestsOnHand"); rest.is_boolean()) vr.rest = rest.get<bool>() ? 1 : 0;
     vr.scale = std::clamp(number(hints, "Scale", 1), 0.05f, 20.0f);
     if (const std::string as = text(hints, "Kind"); !as.empty()) kind = as;
+    const json& second = member(hints, "SecondHand");
+    if (second.is_boolean() && !second.get<bool>()) vr.second = 0;
+    if (triple(member(second, "Position"), vr.second_at)) {
+        vr.second = 1;
+        vr.second_long = std::clamp(number(second, "Length", 0), 0.0f, 500.0f);
+    }
+    vr.has_spot = triple(member(hints, kind == "bow" ? "StringSpot" : "ReloadSpot"), vr.spot);
     return true;
 }
 
@@ -234,6 +241,66 @@ std::vector<std::string> clip_names(const ItemInfo& info, const char* clip) {
     }
     return names;
 }
+
+namespace {
+
+// Where your other hand goes on an item, and where a pointed one shoots from.
+void find_places(HeldItem& item, float fist_unit, float size) {
+    const VrHints& vr = item.info.vr;
+    std::vector<blocky::Vertex> mesh;
+    pose_item(item, ItemState{}, mesh);
+    item.has_second = false;
+    item.bore = {0, 0, item.reach};
+    if (item.aimed && item.reach > 0) {
+        // The barrel's middle, near its front.
+        float low = 1e30f, high = -1e30f;
+        for (size_t i = 0; i + 2 < mesh.size(); i += 3) {
+            const blocky::Vertex *a = &mesh[i], *b = a + 1, *c = a + 2;
+            if (std::max({a->z, b->z, c->z}) < 0.8f * item.reach || std::max({a->x, b->x, c->x}) < -2 ||
+                std::min({a->x, b->x, c->x}) > 2)
+                continue;
+            low = std::min({low, a->y, b->y, c->y}), high = std::max({high, a->y, b->y, c->y});
+        }
+        if (low <= high) item.bore.y = (low + high) * 0.5f;
+        // Under the front of the stock, about 0.6 of the way out, clear of a
+        // magazine or trigger hanging down, and as far as it stays about as
+        // high. Not the highest place itself: that's often the bare barrel.
+        const auto under = [&](float z, float& y) { return underside(mesh, z, 1.0f, y); };
+        const float middle = 0.6f * item.reach, first = 0.45f * item.reach, last = 0.75f * item.reach;
+        float highest = -1e30f, best = 0, best_y = 0, y = 0;
+        for (float z = first; z <= last; z += 1)
+            if (under(z, y)) highest = std::max(highest, y);
+        for (float z = first; z <= last; z += 1)
+            if (under(z, y) && y > highest - 4.5f && (best <= 0 || std::fabs(z - middle) < std::fabs(best - middle)))
+                best = z, best_y = y;
+        if (best > 0) {
+            float from = best, to = best;
+            while (from - 1 >= 0.35f * item.reach && under(from - 1, y) && std::fabs(y - best_y) < 3) from -= 1;
+            while (to + 1 <= 0.85f * item.reach && under(to + 1, y) && std::fabs(y - best_y) < 3) to += 1;
+            const float below = best_y - kFistHalf.y * fist_unit;
+            item.has_second = true;
+            item.second_from = {0, below, from}, item.second_to = {0, below, to};
+        }
+    }
+    if (vr.second == 1) {
+        const Vec3 at = transform_point(item.hold, vr.second_at), half = item.aimed ? Vec3{0, 0, 1} : Vec3{0, 1, 0};
+        item.has_second = true;
+        item.second_from = at - half * (vr.second_long * size * 0.5f);
+        item.second_to = at + half * (vr.second_long * size * 0.5f);
+    }
+    item.has_spot = vr.has_spot || item.bow;
+    if (vr.has_spot) {
+        item.spot = transform_point(item.hold, vr.spot);
+    } else if (item.bow) {
+        // The middle of the string, between its two halves.
+        const std::vector<Mat4> frames = blocky::part_frames(item.model, {});
+        item.spot = {};
+        for (const char* name : kRopes)
+            item.spot = item.spot + position_of(item.hold * frames[static_cast<size_t>(item.model.find(name))]) * 0.5f;
+    }
+}
+
+}  // namespace
 
 void HeldItem::settle(float fist_unit) {
     const Fist fist_at = fist_box(fist_unit);
@@ -332,6 +399,19 @@ void HeldItem::settle(float fist_unit) {
     }
     Vec3 l, r;
     glider = glider_bars(*this, l, r);
+    find_places(*this, fist_unit, size);
+}
+
+bool underside(const std::vector<blocky::Vertex>& mesh, float ahead, float around, float& low) {
+    low = 1e30f;
+    for (size_t i = 0; i + 2 < mesh.size(); i += 3) {
+        const blocky::Vertex *a = &mesh[i], *b = a + 1, *c = a + 2;
+        if (std::max({a->z, b->z, c->z}) < ahead - around || std::min({a->z, b->z, c->z}) > ahead + around ||
+            std::max({a->x, b->x, c->x}) < -around || std::min({a->x, b->x, c->x}) > around)
+            continue;
+        low = std::min({low, a->y, b->y, c->y});
+    }
+    return low < 1e29f;
 }
 
 void pose_item(const HeldItem& item, const ItemState& state, std::vector<blocky::Vertex>& out) {

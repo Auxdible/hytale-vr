@@ -7,17 +7,25 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/hotbar.h"
+#include "../src/core/radial.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
+#include "../src/core/bow_draw.h"
 #include "../src/core/item_fixes.h"
+#include "../src/core/two_hands.h"
+#include "../src/core/swing_trail.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
 #include "../src/core/text_entry.h"
 #include "../src/core/teleport.h"
+#include "../src/core/hand_moves.h"
+#include "../src/core/view_cover.h"
 #include "../src/core/vrmath.h"
 #include "../src/core/window_fit.h"
+#include "../src/core/world_ui.h"
 
 #include <cmath>
 #include <cstdio>
@@ -98,6 +106,9 @@ void test_stick() {
                       "\"CameraShakeEffect\" : false, \"FirstPersonCameraShakeIntensity\": 0}, \"Other\": true}",
               "comfort settings rewritten in place");
         check(tune_hytale_settings(json).empty(), "already tuned settings stay as they are");
+        std::string swap = "{\"EnableUtilityQuickSwap\": false}";
+        check(tune_hytale_settings(swap).size() == 1 && swap == "{\"EnableUtilityQuickSwap\": true}",
+              "the off hand's quick swap is turned on");
         std::string fov = "{\"FieldOfView\": 70, \"SprintFovEffect\": true, \"SprintFieldOfView\": 80, \"fov\": 1.2}";
         check(tune_hytale_settings(fov, true).size() == 2, "field of view and sprint zoom changed");
         check(fov == "{\"FieldOfView\": 120, \"SprintFovEffect\": false, \"SprintFieldOfView\": 80, \"fov\": 1.2}",
@@ -158,7 +169,32 @@ void test_stick() {
                   occlusion == "( 1.0f - uProjectionMatrix[2][0])( 1.0f - uProjectionMatrix[2][1])",
               "contact shadows know the view is off center");
         check(!add_occlusion_fix(occlusion), "occlusion fix only once");
+        // The same pixel placed both ways contact shadows place it, for an off-center
+        // eye: along its ray, and by the numbers that shader works out. GLSL's m[2][0] is at(0, 2).
+        const Mat4 eye = projection_from_tangents(-1.04f, 0.87f, -1.02f, 0.95f, 0.1f, 1024.0f);
+        for (const float u : {0.0f, 0.3f, 1.0f}) {
+            for (const float v : {0.0f, 0.6f, 1.0f}) {
+                const Vec3 ray = view_corner(eye, u * 2 - 1, v * 2 - 1, 12.0f);
+                const float x = (u * -2.0f / eye.at(0, 0) + (1.0f - eye.at(0, 2)) / eye.at(0, 0)) * -12.0f;
+                const float y = (v * -2.0f / eye.at(1, 1) + (1.0f - eye.at(1, 2)) / eye.at(1, 1)) * -12.0f;
+                check(near(x, ray.x, 1e-3f) && near(y, ray.y, 1e-3f), "contact shadows sample where the pixel is");
+            }
+        }
+        std::string corners = "uniform sampler2D uSSAOCacheTexture;\n    outColor.r = ao;\n";
+        check(add_corner_switch(corners) &&
+                  corners == "uniform float hvrFlatCorners;\nuniform sampler2D uSSAOCacheTexture;\n    outColor.r = max(ao, hvrFlatCorners);\n",
+              "corner shading can be left out");
+        check(!add_corner_switch(corners), "corner switch only once");
         check(!add_water_fix(plain) && !add_ripple_fix(plain) && !add_occlusion_fix(plain), "no water in other shaders");
+        // Far terrain is hidden by last frame's depth, which is the left eye's.
+        const Mat4 camera_before = inverse_rigid(rotation_y(0.4f) * rotation_x(-0.2f));
+        const Mat4 camera_now = inverse_rigid(rotation_y(0.45f) * rotation_x(-0.18f));
+        const Mat4 eye_before = inverse_rigid(translation({-0.03f, 0.05f, 0}) * rotation_y(0.38f) * rotation_z(0.1f));
+        const Vec3 moved{0.1f, 0, 0.05f}, block{8, -3, -40};  // seen from the camera before
+        const Mat4 hytale = camera_now * translation(moved * -1.0f) * inverse_rigid(camera_before);
+        const Vec3 there = transform_point(reproject_from_eye(hytale, camera_before, eye_before),
+                                           transform_point(eye_before, block));
+        check(length(there - transform_point(camera_now, block - moved)) < 1e-3f, "the eye's depth lands where the camera sees it");
         check(!add_light_fix(plain) && plain == "#version 410 core\nvoid main() {}\n", "other shaders untouched");
     }
     MoveKeys idle = stick_to_keys(0.05f, 0.1f, 0.18f);
@@ -215,6 +251,25 @@ void test_settings_round_trip() {
     check(near(old_hands.arm_size, 0.4f), "a saved hand size is halved");
     check(near(parse_settings(format_settings(old_hands)).arm_size, 0.4f), "but only once");
     check(near(parse_settings("hand_scale = 0.6\nhand_size = 0.8\n").arm_size, 0.6f), "the new size wins over the old");
+
+    const Settings fresh;
+    const Settings old_bar = parse_settings(
+        "hotbar_width = 0.22\nhotbar_left = 0.31\nhotbar_right = 0.69\nhotbar_top = 0.88\nhotbar_bottom = 0.995\n");
+    check(near(old_bar.hotbar_left, fresh.hotbar_left) && near(old_bar.hotbar_top, fresh.hotbar_top),
+          "a saved hotbar place takes in the off hand and the hearts");
+    check(near(old_bar.hotbar_width / (old_bar.hotbar_right - old_bar.hotbar_left), 0.22f / 0.38f, 1e-3f),
+          "with slots as big as before");
+    check(near(parse_settings(format_settings(old_bar)).hotbar_width, old_bar.hotbar_width), "and grows only once");
+    check(near(parse_settings("hotbar_left = 0.3\nhotbar_top = 0.88\n").hotbar_left, 0.3f), "a place set by hand stays");
+
+    const auto slot_at = [&](float x) {  // x in Hytale's 1920 wide layout
+        return hotbar_slot((x / 1920.0f - fresh.hotbar_left) / (fresh.hotbar_right - fresh.hotbar_left));
+    };
+    check(slot_at(546) == kOffhandSlot && slot_at(597) == -1, "the off hand's slot, and the gap beside it");
+    bool all = true;
+    for (int i = 0; i < 9; ++i) all = all && slot_at(609.0f + 78.0f * (i + 0.5f)) == i;
+    check(all, "the middle of each hotbar slot picks it");
+    check(hotbar_slot(-0.1f) == -1 && hotbar_slot(1.1f) == -1, "nothing beside the hotbar");
 }
 
 void test_stereo_math() {
@@ -589,6 +644,13 @@ void test_held_moves() {
         check(!g.step(true, 0, false, 0.9f, dt).rotate_block, "once per push");
         g.step(true, 0, false, 0, dt);
         check(g.step(true, 0, false, -0.9f, dt).rotate_block, "again after the stick comes back");
+        g.step(true, 0, false, 0, dt);
+        o = g.step(true, 0, false, 0.3f, dt, false, 0.9f);
+        check(o.offhand && !o.rotate_block, "grip and the stick up switches the off hand");
+        check(!g.step(true, 0, false, 0, dt, false, 0.9f).offhand, "once per push");
+        g.step(true, 0, false, 0, dt);
+        check(g.step(true, 0, false, 0, dt, false, -0.9f).offhand, "down does too");
+        check(!g.step(false, 0, false, 0, dt, false, 0).interact, "without interacting");
     }
 }
 
@@ -659,7 +721,7 @@ void test_draw_batch() {
             draw.count = i;
             drawn = &first;
             draw.draw(draw);
-            if (!batch.open()) batch.begin();
+            if (!batch.open()) batch.begin(1);
             batch.add(draw);
             ++draws;
         } else if (what < 55) {
@@ -792,6 +854,90 @@ void test_wall_fade() {
     check(!f.blocked && f.step(1, now + 703) == 0, "back at Hytale's camera is always clear");
 }
 
+void test_radial() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    const auto wait = [&](RadialMenu& m, float seconds, float x, float y) {
+        RadialMenu::Out last;
+        for (float t = 0; t < seconds; t += dt) {
+            const RadialMenu::Out out = m.step(true, false, true, x, y, dt);
+            if (out.opened) last.opened = true;
+            last.tap |= out.tap;
+        }
+        return last;
+    };
+    check(radial_slice(0, 1, kRadialSlices, -1) == 0, "up is the first slice");
+    check(radial_slice(-0.1f, 1, kRadialSlices, -1) == 0, "and so is a little left of it");
+    for (int i = 0; i < kRadialSlices; ++i) {
+        const float at = 2 * 3.14159265f * static_cast<float>(i) / kRadialSlices;
+        check(radial_slice(std::sin(at), std::cos(at), kRadialSlices, -1) == i, "each slice is where it's drawn");
+    }
+    check(static_cast<int>(RadialAction::Command) == kRadialSlices - 1, "every action has a slice");
+    {
+        const float edge = 3.14159265f / kRadialSlices + 0.05f;  // just past the first slice's edge
+        check(radial_slice(std::sin(edge), std::cos(edge), kRadialSlices, -1) == 1, "past the edge is the next slice");
+        check(radial_slice(std::sin(edge), std::cos(edge), kRadialSlices, 0) == 0, "unless you were in the first");
+        check(radial_slice(std::sin(-edge), std::cos(-edge), kRadialSlices, 0) == 0, "on either side");
+    }
+    {
+        RadialMenu m;
+        check(!wait(m, 0.1f, 0, 0).tap, "a press does nothing yet");
+        RadialMenu::Out out = m.step(true, false, false, 0, 0, dt);
+        check(out.tap && out.pick < 0 && !out.muted, "a short one is a tap when it's let go");
+    }
+    {
+        RadialMenu m;
+        check(wait(m, 0.3f, 0, 0).opened && m.open, "holding opens it");
+        check(m.step(true, false, true, 0, 1, dt).moved && m.hover == 0, "the stick points at a slice");
+        check(!m.step(true, false, true, 0, 1, dt).moved, "once");
+        m.step(true, false, true, 0, 0, dt);
+        RadialMenu::Out out = m.step(true, false, false, 0, 0, dt);
+        check(out.pick == 0 && !out.tap && !m.open, "letting go of the stick a moment early still picks");
+    }
+    {
+        RadialMenu m;
+        wait(m, 0.3f, 0, 0);
+        wait(m, 0.1f, 1, 0);
+        check(m.hover >= 0, "pointing at one");
+        wait(m, 0.3f, 0, 0);
+        check(m.hover < 0 && m.step(true, false, false, 0, 0, dt).pick < 0, "back in the middle picks nothing");
+    }
+    {
+        RadialMenu m;
+        wait(m, 0.3f, 1, 0);
+        check(m.step(true, false, false, 1, 0, dt).pick >= 0, "picked with the stick still pushed");
+        check(m.step(true, false, false, 1, 0, dt).muted, "that push doesn't turn you");
+        check(!m.step(true, false, false, 0, 0, dt).muted && !m.step(true, false, false, 1, 0, dt).muted,
+              "the next one does");
+    }
+    {
+        RadialMenu m;
+        bool opened = false;
+        for (int i = 0; i < 100; ++i) opened |= m.step(true, true, true, 0, 0, dt).opened;
+        check(!opened, "it doesn't open over a held trigger");
+    }
+    {
+        RadialMenu m;
+        check(m.step(false, false, true, 0, 0, dt).tap, "in menus the press acts at once");
+        check(!wait(m, 0.5f, 0, 0).opened, "and holding on doesn't open it once that menu closes");
+        m.step(true, false, false, 0, 0, dt);
+        wait(m, 0.3f, 1, 0);
+        check(m.step(false, false, true, 1, 0, dt).pick < 0 && !m.open, "a screen opening closes it, picking nothing");
+    }
+    {
+        TypeQueue q;
+        std::string typed;
+        int frames = 0;
+        q.add({{}, 40});
+        q.add({"/", 0, 6});
+        while (typed.empty() && frames < 50) {
+            ++frames;
+            q.step([&](const std::string& text) { typed += text; }, [](int, bool) {});
+        }
+        check(typed == "/" && frames >= 9, "text waits for chat to open");
+    }
+}
+
 void test_text_entry() {
     using namespace hvr;
     const auto split = [](const std::string& in) {
@@ -893,6 +1039,77 @@ void test_damage_buzz() {
     t += 5000;
     check(next(5, 100) == 0, "nor the first reading after a long gap");
     check(next(0, 100) > 0 && next(0, 100) == 0 && next(100, 100) == 0, "dying buzzes once, and respawning doesn't");
+}
+
+void test_hand_moves() {
+    using namespace hvr;
+    MoveAnswer a;
+    check(parse_move("MOVE 4 3 hold 1", a) && a.id == 4 && a.touch == 3 && a.swim && a.state == MoveAnswer::State::Hold,
+          "a move answer");
+    check(!parse_move("MOVE 4 3 what 1", a) && !parse_move("MOVE 4", a) && !parse_move("AIM none none", a), "not others");
+
+    const auto answer = [](int id, int touch, MoveAnswer::State state, bool swim = false) {
+        MoveAnswer m;
+        m.id = id, m.touch = touch, m.state = state, m.swim = swim;
+        return m;
+    };
+    using State = MoveAnswer::State;
+    const bool none[2] = {false, false}, left[2] = {true, false}, right[2] = {false, true}, both[2] = {true, true};
+    {
+        ClimbHands c;
+        c.step(left, both, true, 1000);
+        check(c.holder == -1 && !c.grip[0], "a grip in the air holds nothing");
+        c.take(answer(c.next_id(), 1, State::None), 1010);
+        c.step(left, both, true, 1020);
+        check(c.holder == -1, "nor does one already held when it gets to a block");
+        c.step(none, both, true, 1030);
+        c.step(left, both, true, 1040);
+        check(c.holder == 0 && c.took[0] && c.grip[0], "pressed at a block it takes hold");
+        c.take(answer(1, 0, State::Lost), 1045);
+        check(c.holder == 0, "an answer from before doesn't let go");
+        c.take(answer(c.next_id(), 3, State::Hold), 1050);
+        c.step(both, both, true, 1060);
+        check(c.holder == 1 && c.grip[0], "the hand that took hold last pulls");
+        c.step(left, both, true, 1070);
+        check(c.holder == 0 && !c.grip[1], "and leaves you on the other");
+        check(c.take(answer(c.next_id(), 1, State::Lost), 1080) && c.holder == -1 && c.grip[0],
+              "a lost hold lets go, and that grip still does nothing else");
+        c.step(left, both, true, 1090);
+        check(c.holder == -1, "until it's pressed again");
+        c.step(none, both, true, 1100);
+        check(!c.grip[0], "let go");
+    }
+    {
+        ClimbHands c;
+        c.take(answer(1, 3, State::None, true), 1000);
+        check(c.swim, "swimming");
+        c.step(right, left, true, 1010);
+        check(c.holder == -1, "a grip that holds an item doesn't take a block");
+        c.step(none, both, true, 1500);
+        check(!c.swim && c.touch == 0, "old answers don't count");
+        c.take(answer(2, 3, State::None), 1510);
+        c.step(right, both, true, 1520);
+        c.step(right, both, false, 1530);
+        check(c.holder == -1, "off when it can't be used");
+    }
+    const Vec3 ahead{0, 0, -1};
+    Vec3 swum;
+    for (int i = 0; i < 45; ++i) swum = swum + stroke_push({0, 0, 1.5f}, ahead, 1 / 90.0f);
+    check(swum.z < -2 && swum.z > -4 && near(swum.y, 0), "pulling back swims ahead");
+    check(near(length(stroke_push({0, 0, -1.5f}, ahead, 0.01f)), 0), "reaching ahead doesn't swim back");
+    check(near(length(stroke_push({0, 0, 0.3f}, ahead, 0.01f)), 0), "nor do still hands");
+    check(stroke_push({0, -1.5f, 0}, ahead, 0.01f).y > 0, "pushing down goes up");
+    check(near(stroke_push({0, 1.5f, 0}, ahead, 0.01f).y, 0), "lifting your arms doesn't sink you");
+    check(stroke_push({0, 1.5f, 0}, normalize({0, -1, -0.5f}), 0.01f).y < 0, "looking down it dives");
+    check(near((stroke_push({1, 0, 1}, ahead, 0.01f) + stroke_push({-1, 0, 1}, ahead, 0.01f)).x, 0),
+          "a breaststroke goes straight");
+    check(swings_in_water({0, -1, -2}, ahead) && !swings_in_water({0, 0, 2}, ahead) && !swings_in_water({}, ahead),
+          "only a flick ahead swings in water");
+    Settings s;
+    check(s.climb_mode == 2 && s.swim_strokes, "climbing and strokes are on by default");
+    s.climb_mode = 1, s.swim_strokes = false;
+    const Settings read = parse_settings(format_settings(s));
+    check(read.climb_mode == 1 && !read.swim_strokes, "and are saved");
 }
 
 void test_teleport() {
@@ -1155,7 +1372,314 @@ void test_ammo() {
     check(finite && length(transform_direction(odd, {1, 0, 0})) > 0.01f, "never collapses");
 }
 
+void test_two_hands() {
+    using namespace hvr;
+    // Taking hold where the item already points doesn't move it; from there it
+    // follows the other hand about the main one.
+    {
+        const Vec3 fist{0, 0, 0}, held{0, -0.05f, 0.3f};
+        const Mat4 item = translation({1, 1, 1}) * rotation_y(0.4f);
+        const Vec3 other = transform_point(item, held);
+        const Mat4 same = point_with_both(item, fist, held, other, 1);
+        check(near(length(transform_direction(same, {0, 0, 1}) - transform_direction(item, {0, 0, 1})), 0),
+              "taking hold doesn't turn the item");
+        const Vec3 moved = other + Vec3{0.05f, 0.1f, 0};
+        const Mat4 turned = point_with_both(item, fist, held, moved, 1);
+        const Vec3 to = normalize(moved - Vec3{1, 1, 1}), at = normalize(transform_point(turned, held) - Vec3{1, 1, 1});
+        check(dot(to, at) > 0.99999f, "both hands point it");
+        check(near(length(position_of(turned) - Vec3{1, 1, 1}), 0), "and it stays in the main hand");
+        const Mat4 left = point_with_both(item, fist, held, moved, 0);
+        check(near(length(transform_direction(left, {0, 0, 1}) - transform_direction(item, {0, 0, 1})), 0), "or not at all");
+    }
+    check(two_hand_weight(0.05f) == 0 && two_hand_weight(0.2f) == 1, "hands side by side don't steer");
+    // A tremble is smaller after steadying, and a real turn gets there.
+    {
+        SteadyAim aim;
+        float most = 0;
+        for (int i = 0; i < 200; ++i) {
+            const float shake = (i % 2 ? 0.004f : -0.004f);
+            const Vec3 out = aim.step(normalize({shake, 0, 1}), 1.0f / 72);
+            if (i > 50) most = std::max(most, std::fabs(out.x));
+        }
+        check(most < 0.0025f, "a tremble is steadied");
+        const Vec3 far = normalize({1, 0, 1});
+        for (int i = 0; i < 15; ++i) aim.step(far, 1.0f / 72);
+        check(dot(aim.way, far) > 0.9999f, "a turn isn't held back");
+    }
+    // The grip button belongs to the item from the press until it's let go.
+    {
+        GrabButton grab;
+        check(!grab.step(true, false) && !grab.step(true, true), "a grip held before it got there still crouches");
+        grab.step(false, true);
+        check(grab.step(true, true) && grab.took, "a press on the item takes hold");
+        check(grab.step(true, false) && !grab.took, "and keeps the button");
+        check(!grab.step(false, false), "until it's let go");
+    }
+    // Each item keeps its own places.
+    {
+        std::string edits;
+        GripEdit a, b;
+        a.grip = {0, 1.5f, -2}, a.tilt = 12, a.second = GripEdit::Always, a.second_at = {1, 2, 3}, a.second_longer = 4;
+        b.spot = {0, 0, -5};
+        set_grip_edit(edits, 1234, a), set_grip_edit(edits, 234, b);
+        const GripEdit back = grip_edit(edits, 1234), other = grip_edit(edits, 234);
+        check(near(back.grip.z, -2) && near(back.tilt, 12) && back.second == GripEdit::Always && near(back.second_at.y, 2) &&
+                  near(back.second_longer, 4),
+              "an item's grips are kept");
+        check(near(other.spot.z, -5) && other.second == GripEdit::Auto, "apart from another's");
+        check(grip_edit(edits, 34).empty() && grip_edit("junk,5:", 5).empty(), "and others have none");
+        Settings s;
+        s.item_grips = edits;
+        check(parse_settings(format_settings(s)).item_grips == edits, "and are saved");
+        set_grip_edit(edits, 1234, GripEdit{});
+        check(grip_edit(edits, 1234).empty() && !grip_edit(edits, 234).empty(), "putting one back leaves the rest");
+    }
+    // The other hand goes under a gun's front, clear of its magazine.
+    {
+        const std::string gun = attachment("R-Attachment", {0, 0, 0},
+                                           box_part("Body", {0, 8, 25}, {0, 0, 0}, {6, 8, 70}) + "," +
+                                               box_part("Magazine", {0, -5, 24}, {0, 0, 0}, {5, 18, 12}));
+        const held::HeldItem rifle = make_item("gun", gun);
+        check(rifle.has_second && rifle.second_from.z >= 30 && rifle.second_to.z <= 0.85f * rifle.reach + 1,
+              "a rifle's other hand is ahead of the magazine");
+        check(near(rifle.second_from.y, 4 - 8), "just under it");
+        check(near(rifle.bore.y, 8) && near(rifle.bore.z, 60), "and it shoots from the barrel's middle");
+        const held::HeldItem blunderbuss = make_item(
+            "gun", attachment("R-Attachment", {0, 0, 0},
+                              box_part("Wood", {0, 5, 21}, {0, 0, 0}, {6, 4, 36}) + "," +
+                                  box_part("Barrel", {0, 10, 30}, {0, 0, 0}, {6, 7, 54})));
+        check(blunderbuss.second_to.z <= 40 && near(blunderbuss.second_from.y, 3 - 8), "on the wood, not the barrel");
+        held::HeldItem modded;
+        check(modded.info.parse(
+                  R"({"id":"M","kind":"gun","model":"m","vr":{"SecondHand":{"Position":[0,1,20],"Length":10},"ReloadSpot":[1,2,3]}})"),
+              "a mod's places read");
+        check(read_model(modded.model, R"({"nodes":[)" + gun + "]}"), "and its gun");
+        modded.settle(8.0f / 7.0f);
+        check(near(modded.second_from.z, 15) && near(modded.second_to.z, 25) && modded.has_spot && near(modded.spot.z, 3),
+              "and are used");
+        held::ItemInfo one;
+        check(one.parse(R"({"id":"M","vr":{"SecondHand":false}})") && one.vr.second == 0, "or none");
+    }
+    // A bow: the string's middle is where your hand takes it.
+    {
+        const held::HeldItem bow = make_item(
+            "bow", attachment("R-Attachment", {0, 0, 0},
+                              box_part("Rope-Top", {0, 10, -14}, {0, 0, 0}, {1, 20, 1}) + "," +
+                                  box_part("Rope-Bot", {0, -10, -14}, {0, 0, 0}, {1, 20, 1})));
+        check(bow.bow && bow.has_spot && near(bow.spot.z, -14) && near(bow.spot.y, 0), "a bow's string is found");
+    }
+}
+
+// Draws a bow for a while at a pull, lets go, and says after how long Hytale's
+// button came up and what it had counted by then.
+void shoot(float pull, float seconds, float dt, float& late, float& counted) {
+    hvr::BowDraw bow;
+    float t = 0;
+    counted = late = 0;
+    bow.step_draw(true, true, true, true, 0.1f, false, true, dt);
+    for (; t < seconds; t += dt) {
+        const float now = t < 0.25f ? 0.1f + (pull - 0.1f) * t / 0.25f : pull;
+        bow.step_draw(true, true, false, false, now, bow.drawn, true, dt);
+        if (bow.drawn) counted += dt;
+    }
+    while (bow.drawn && late < 5) {
+        bow.step_draw(true, false, false, false, 0.1f, true, true, dt);
+        if (bow.drawn) counted += dt, late += dt;
+    }
+    counted -= 0.1f + 2 * dt;  // the arrow, and the press on its way
+}
+
+void test_bow() {
+    using namespace hvr;
+    check(bow_strength(0.05f) == 1 && bow_strength(0.45f) == 5 && bow_strength(0.6f) == 5 && bow_strength(0.3f) == 3,
+          "a longer pull asks for a stronger shot");
+    for (const float dt : {1 / 90.0f, 1 / 25.0f}) {
+        float late, counted;
+        shoot(0.55f, 0.4f, dt, late, counted);
+        check(counted + dt >= 1.2f && late < 1.3f, "a full pull let go early still shoots at full strength");
+        shoot(0.55f, 2.0f, dt, late, counted);
+        check(late == 0, "one held long enough shoots at once");
+        shoot(0.16f, 0.35f, dt, late, counted);
+        check(late < 0.3f && counted < 0.6f, "a small pull stays a small shot");
+    }
+    BowDraw bow;
+    bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
+    bow.step_draw(true, false, false, true, 0.1f, false, true, 0.01f);
+    check(!bow.drawn && !bow.nocked, "touching the string without pulling shoots nothing");
+    bow.step_draw(true, true, true, false, 0.4f, false, true, 0.01f);
+    check(!bow.nocked, "and it's taken only where it is");
+}
+
+// Health bars and damage numbers, picked out of the HUD and put over their mobs.
+void test_world_ui() {
+    using namespace hvr;
+    using namespace hvr::world_ui;
+    const auto image = [](float x, float y, float w, float h, float tw, float th) {
+        Quad q;
+        q.rect = {x, y, x + w, y + h};
+        q.texels_w = tw, q.texels_h = th;
+        return q;
+    };
+    const auto glyph = [](float x, float y, float outline_alpha, float outline_red = 0) {
+        Quad q;
+        q.rect = {x, y, x + 20, y + 30};
+        q.glyph = true;
+        q.outline[0] = outline_red, q.outline[3] = outline_alpha;
+        return q;
+    };
+    std::vector<Quad> hud{
+        image(0, 0, 300, 40, 300, 40),       // something of the HUD's
+        image(400, 200, 82, 6, 164, 12),     // a bar at half size
+        image(402, 201, 40, 4, 80, 8),       // half full
+        image(700, 300, 164, 12, 164, 12),   // an empty one
+        glyph(500, 100, 0.8f), glyph(521, 100, 0.8f),  // "12"
+        glyph(900, 100, 0.8f),                         // "3" on another mob
+        glyph(100, 1000, 0),                           // the HUD's own text
+        glyph(130, 1000, 1, 0.05f),
+        image(50, 900, 158, 8, 158, 8),  // a fill with no bar around it
+    };
+    const std::vector<Element> found = find_elements(hud);
+    check(found.size() == 4, "finds the bars and numbers and nothing else");
+    if (found.size() == 4) {
+        check(found[0].first == 1 && found[0].count == 2 && !found[0].text, "a bar comes with its fill");
+        check(found[1].first == 3 && found[1].count == 1, "an empty bar is only its frame");
+        check(found[2].first == 4 && found[2].count == 2 && found[2].text, "digits side by side are one number");
+        check(found[3].first == 6 && found[3].count == 1, "a number elsewhere is another");
+    }
+    check(find_elements({hud[2]}, {hud[3].rect, hud[1].rect}).size() == 1, "a fill can come in the next draw");
+    check(find_elements({hud[2]}, {hud[3].rect}).empty(), "but only inside a bar");
+
+    // Hytale's camera looking a little down and to the side, two mobs ahead.
+    Mat4 projection = projection_from_tangents(-1.2f, 1.2f, -0.7f, 0.7f, 0.1f, 1000);
+    const Mat4 view = rotation_x(0.2f) * rotation_y(0.4f);
+    const Mat4 vp = projection * view;
+    const auto ndc = [](const Mat4& m, Vec3 p, float& w) {
+        w = m.at(3, 0) * p.x + m.at(3, 1) * p.y + m.at(3, 2) * p.z + m.at(3, 3);
+        const Vec3 c = transform_point(m, p);
+        return Vec3{c.x / w, c.y / w, c.z / w};
+    };
+    const Mat4 back = inverse_rigid(view);
+    const auto ahead = [&](Vec3 p) { return transform_direction(back, p); };
+    std::vector<Body> bodies{{ahead({0.5f, -0.5f, -5}), 1.8f}, {ahead({6, 0, -12}), 1.8f}, {{0, -1.6f, 0}, 1.8f}};
+    for (int i = 0; i < 2; ++i) {
+        float w = 0;
+        const Vec3 at = ndc(vp, bodies[static_cast<size_t>(i)].feet + Vec3{0, 2.1f, 0}, w);
+        const Placed placed = find_body(at.x, at.y, false, projection, view, bodies);
+        check(placed.found && near(placed.depth, w, 0.02f), "a bar goes as far as the mob under it");
+        const Placed number = find_body(at.x + 0.05f, at.y + 0.08f, true, projection, view, bodies);
+        check(number.found && std::fabs(number.depth - w) < 0.4f, "a number beside a mob too");
+    }
+    check(!find_body(-0.8f, 0.5f, false, projection, view, bodies).found, "a bar over nothing has no mob");
+
+    // Where the middle of a bar lands for an eye off to the side: on the mob's line.
+    Mat4 ui;
+    ui.at(0, 0) = 2.0f / 1920, ui.at(1, 1) = -2.0f / 1080, ui.at(0, 3) = -1, ui.at(1, 3) = 1, ui.at(2, 3) = -0.05f;
+    const Vec3 over = bodies[0].feet + Vec3{0, 2.1f, 0};
+    float w = 0;
+    const Vec3 mono = ndc(vp, over, w);
+    const Vec3 pixel{(mono.x + 1) * 960, (1 - mono.y) * 540, 0};
+    for (const float side : {-0.4f, 0.4f}) {
+        const Mat4 eye = projection_from_tangents(side - 1, side + 1, -1.1f, 0.9f, 0.1f, 1000) * translation({side, -0.1f, 0.05f}) *
+                         rotation_z(0.1f) * view;
+        const Mat4 matrix = place(ui, projection, eye * inverse(vp), w);
+        float want_w = 0, got_w = 0;
+        const Vec3 want = ndc(eye, over, want_w), got = ndc(matrix, pixel, got_w);
+        check(near(got.x, want.x, 1e-3f) && near(got.y, want.y, 1e-3f) && near(got_w, want_w, 1e-2f),
+              "a bar lands over its mob in each eye");
+    }
+}
+
+void test_swing_trail() {
+    using namespace hvr;
+    const auto swing = [](SwingTrail& trail, float radians_per_second, int frames, float dt) {
+        for (int i = 0; i < frames; ++i) {
+            const float a = radians_per_second * dt * static_cast<float>(i);
+            const Vec3 way{std::sin(a), std::cos(a), 0};
+            trail.step(way * 0.4f, way, 2.8f, dt);
+        }
+    };
+    std::vector<TrailVertex> mesh;
+    SwingTrail trail;
+    swing(trail, 1.0f, 20, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "moving a blade slowly leaves nothing");
+    for (const float dt : {1 / 72.0f, 1 / 25.0f}) {
+        trail.clear();
+        swing(trail, 10, 8, dt);
+        trail.build(mesh);
+        check(!mesh.empty() && mesh.size() % 3 == 0, "a swing leaves a streak");
+        float worst = 0;
+        for (const TrailVertex& v : mesh)
+            if (v.across > 0.5f) worst = std::max(worst, std::fabs(length(Vec3{v.x, v.y, v.z}) - 1));
+        check(worst < 0.03f, "along the arc of the tip, at low frame rates too");
+    }
+    const Vec3 still{0, 1, 0};
+    for (int i = 0; i < 20; ++i) trail.step(still * 0.4f, still, 2.8f, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "and it's gone soon after");
+    trail.step({5, 0.4f, 0}, {5, 1, 0}, 2.8f, 1 / 72.0f);
+    trail.build(mesh);
+    check(mesh.empty(), "a jump in tracking leaves none");
+}
+
+// What Hytale's turned camera covers of your view, and how far it may turn.
+void test_view_cover() {
+    using namespace hvr;
+    const auto tangent = [](float degrees) { return std::tan(degrees * 3.14159265f / 180); };
+    // Hytale at 120 degrees up and down on 16:9, and a headset of about 100.
+    const float up = tangent(60), wide = up * 16 / 9;
+    const Mat4 camera = projection_from_tangents(-wide, wide, -up, up, 0.1f, 500);
+    const Mat4 eyes[2] = {projection_from_tangents(-1.25f, 1.0f, -1.15f, 1.1f, 0.1f, 500),
+                          projection_from_tangents(-1.0f, 1.25f, -1.15f, 1.1f, 0.1f, 500)};
+    const Mat4 head = rotation_y(0.7f) * rotation_x(-0.2f);
+    const Mat4 views[2] = {inverse_rigid(head), inverse_rigid(head)};
+    const Vec3 gaze = transform_direction(head, {0, 0, -1});
+    const auto past = [&](Vec3 look) { return view_past_edge(camera, level_view(look), eyes, views); };
+
+    // The same camera twice changes nothing.
+    const Mat4 same = between_pictures(eyes[0], views[0], eyes[0], views[0]);
+    check(std::fabs(past_edge(same, 0.5f, -0.25f) + 0.5f) < 1e-4f, "the same camera moves nothing");
+    // A direction lands where each full camera puts it.
+    const Mat4 to = between_pictures(camera, level_view(gaze), eyes[0], views[0]);
+    const Vec3 way = transform_direction(head, {0.3f, -0.4f, -1});
+    const Mat4 from_vp = eyes[0] * views[0], to_vp = camera * level_view(gaze);
+    const auto on = [&](const Mat4& vp, int row) {
+        const Vec3 w{vp.at(3, 0), vp.at(3, 1), vp.at(3, 2)}, r{vp.at(row, 0), vp.at(row, 1), vp.at(row, 2)};
+        return dot(r, way) / dot(w, way);
+    };
+    const float x = on(from_vp, 0), y = on(from_vp, 1);
+    const float w = to.at(3, 0) * x + to.at(3, 1) * y + to.at(3, 2);
+    check(std::fabs((to.at(0, 0) * x + to.at(0, 1) * y + to.at(0, 2)) / w - on(to_vp, 0)) < 1e-4f,
+          "a direction lands in Hytale's picture (x)");
+    check(std::fabs((to.at(1, 0) * x + to.at(1, 1) * y + to.at(1, 2)) / w - on(to_vp, 1)) < 1e-4f,
+          "a direction lands in Hytale's picture (y)");
+
+    // Looking where you look, Hytale draws all you see; turned far, it doesn't.
+    check(past(gaze) < 0, "Hytale draws all you see when it looks along");
+    const Vec3 down = transform_direction(head * rotation_x(-0.6f), {0, 0, -1});
+    const Vec3 left = transform_direction(head * rotation_y(0.9f), {0, 0, -1});
+    check(past(down) > 0, "looking far down leaves some out");
+    check(past(left) > 0, "looking far left leaves some out");
+    check(past(gaze * -1.0f) > 100, "looking the other way leaves it all out");
+    // So a turn for no more than convenience stops before the edge shows.
+    for (const Vec3 target : {down, left}) {
+        const Vec3 look = turn_within_view(gaze, target, 3.0f, camera, eyes, views);
+        check(past(look) <= 0, "a turn for convenience stops before the edge shows");
+        check(dot(look, target) > dot(gaze, target), "it still turns toward the target");
+        check(std::acos(dot(turn_within_view(gaze, target, 0.1f, camera, eyes, views), gaze)) < 0.101f,
+              "it keeps to its limit");
+    }
+    // A target close by is reached, however little room there is.
+    const Vec3 beside = transform_direction(head * rotation_x(-0.05f), {0, 0, -1});
+    check(length(turn_within_view(gaze, beside, 0.26f, eyes[0], eyes, views) - beside) < 1e-4f,
+          "a target close by is reached");
+}
+
 int main() {
+    test_world_ui();
+    test_swing_trail();
+    test_two_hands();
+    test_bow();
     test_ammo();
     test_item_models();
     test_draw_batch();
@@ -1164,14 +1688,17 @@ int main() {
 #endif
     test_wall_fade();
     test_text_entry();
+    test_radial();
     test_damage_buzz();
     test_teleport();
+    test_hand_moves();
     test_comfort();
     test_window_fit();
     test_food_use();
     test_held_moves();
     test_ability4_binding();
     test_stereo_math();
+    test_view_cover();
     test_screen_placement_and_hits();
     test_rigid_inverse();
     test_stick();
