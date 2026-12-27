@@ -223,6 +223,7 @@ struct ProgramInfo {
     GLint bodies_unit = -1;  // and that buffer texture's unit
     GLint ui_matrix = -1;    // uMVPMatrix, in the program that draws the HUD
     bool world_text = false; // names over players and the like
+    bool draws_pages = false; // draws the HUD and Hytale's screens, never the world's picture
     GLint shading = -1;   // uSSAOTexture, in the program that lights the picture
     GLint cull = -1;      // hvrCull: what Hytale skips as hidden (see core/light_fix.h)
     std::vector<UniformPatch> patches;
@@ -759,6 +760,8 @@ ProgramInfo& program_info(GLuint program) {
         else
             info.world_text = glr.glGetUniformLocation(program, "uFogParams") >= 0;
     }
+    // Noesis, which Hytale's newer screens (map, chapters) are made with, names its uniforms like this.
+    info.draws_pages = info.ui_matrix >= 0 || glr.glGetUniformLocation(program, "cbuffer0_vs") >= 0;
     GLint uniforms = 0;
     glr.glGetProgramiv(program, gl::ACTIVE_UNIFORMS, &uniforms);
     for (GLint i = 0; i < uniforms; ++i) {
@@ -2334,8 +2337,20 @@ bool draw_begin(GLenum mode, GLsizei count) {
     } else {
         const bool fullscreen = (mode == gl::TRIANGLES || mode == gl::TRIANGLE_STRIP) && count > 0 && count <= 6;
         // Only a frame with the world in it has a final picture: a loading screen's
-        // own images aren't one, whatever textures they use.
-        if (g_world_drawn && fullscreen && (!g_composited || !g_hud_since_composite) && samples_stereo_texture()) {
+        // own images aren't one, whatever textures they use. Nor is a screen like
+        // the map or the chapters: Hytale draws those into a texture as big as the
+        // picture first, and that belongs on the panel.
+        const bool picture = g_world_drawn && fullscreen && (!g_composited || !g_hud_since_composite) &&
+                             samples_stereo_texture();
+        const bool page = picture && t.program && program_info(t.program).draws_pages;
+        if (page) {
+            static bool logged[2] = {};
+            if (!logged[g_composited])
+                logf(g_composited ? "Stereo: one of Hytale's full screens goes on the panel"
+                                  : "Stereo: one of Hytale's full screens came without the world behind it");
+            logged[g_composited] = true;
+        }
+        if (picture && !page) {
             p.kind = Kind::Composite;
         } else if (g_composited) {
             p.kind = Kind::Hud;

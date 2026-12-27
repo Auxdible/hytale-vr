@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The map and the chapters screen show on the panel in front of you, like the
+  other menus, instead of stretched over your whole view.
 - A bow's string and arrow follow your hand, even past a full draw.
 - Guns shoot from the middle of their barrel. The muzzle flash was a little above
   it, the aim was thrown off by sights and rails, and with the server plugin
