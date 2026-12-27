@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/hand_moves.h"
 #include "../core/item_shape.h"
 #include "../core/stereo_math.h"
 #include "census.h"
@@ -819,13 +820,17 @@ struct Steady {
     bool valid = false;
     int frame = -1;
     Vec3 level, velocity, offset;
+    float reach = kSteadyReach;  // more while you hold on to a block, and just after
     LARGE_INTEGER at{};
 } g_steady;
 
 Vec3 steady_offset(const Vec3& camera, bool current) {
-    if (!g_setup.steady || g_setup.world_locked) {
+    // Without the steady view, it still eases back after a hold.
+    const float rest = g_setup.steady ? kSteadyReach : 0.0f;
+    if (g_setup.world_locked || (!g_setup.steady && !g_setup.holding && g_steady.reach <= 0)) {
         g_steady.valid = false;
         g_steady.offset = {};
+        g_steady.reach = rest;
         return {};
     }
     // Until this frame's camera is known, stay where last frame left off.
@@ -837,10 +842,18 @@ Vec3 steady_offset(const Vec3& camera, bool current) {
         const float dt =
             static_cast<float>(now.QuadPart - g_steady.at.QuadPart) / static_cast<float>(frequency.QuadPart);
         const bool stale = !g_steady.valid || g_frame - g_steady.frame > 5 || dt <= 0 || dt > 0.25f;
-        if (stale) {
+        if (g_setup.holding) {
+            // Where the hand puts it.
+            g_steady.level = g_setup.held_at - g_setup.hold_hand -
+                             Vec3{g_setup.anchor.x, g_setup.lift, g_setup.anchor.z};
+            g_steady.velocity = {};
+            g_steady.reach = kHoldReach;
+        } else if (stale) {
             g_steady.level = camera;
             g_steady.velocity = {};
+            g_steady.reach = rest;
         } else {
+            g_steady.reach = reach_after_hold(g_steady.reach, rest, dt);
             const float a = 1.0f - std::exp(-dt / 0.07f);   // position
             const float b = 1.0f - std::exp(-dt / 0.25f);   // velocity
             const Vec3 predicted = g_steady.level + g_steady.velocity * dt;
@@ -856,8 +869,8 @@ Vec3 steady_offset(const Vec3& camera, bool current) {
     Vec3 offset = g_steady.level - camera;
     const float away = length(offset);
     g_stats.smoothed_max = std::fmax(g_stats.smoothed_max, away);
-    if (away > kSteadyReach) {
-        offset = offset * (kSteadyReach / away);
+    if (away > g_steady.reach) {
+        offset = offset * (g_steady.reach / away);
         g_steady.level = camera + offset;
     }
     g_steady.offset = offset;

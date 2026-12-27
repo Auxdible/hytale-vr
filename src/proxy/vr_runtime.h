@@ -3,6 +3,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "../core/settings.h"
 #include "../core/vrmath.h"
@@ -37,6 +38,9 @@ void open_chat();         // open Hytale's chat with the keyboard, once our menu
 struct Radial {
     bool open = false;
     int hover = -1;
+    int marked = -1;  // the slice in use now
+    std::vector<std::string> labels;
+    std::string middle;  // what to do, or what's wrong
 };
 Radial radial();
 bool plugin_connected();  // the Hytale VR server plugin is answering

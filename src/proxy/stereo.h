@@ -60,6 +60,11 @@ struct EyeSetup {
     // Smooths small, quick wobbles out of Hytale's camera position (bobbing,
     // sway), while still following walking, jumping and falling.
     bool steady = true;
+    // Holding on to a block: the view sits where the hand that has the hold is
+    // at that spot. held_at: the spot, in Hytale's world. hold_hand: that hand from
+    // the head's neutral position (world units, Hytale's axes).
+    bool holding = false;
+    Vec3 held_at, hold_hand;
     // Raises the view this many world units (undoing Hytale's own crouch drop
     // while you crouch for real).
     float lift = 0;

@@ -8,6 +8,7 @@
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/hotbar.h"
+#include "../src/core/offhand.h"
 #include "../src/core/radial.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
@@ -854,6 +855,47 @@ void test_wall_fade() {
     check(!f.blocked && f.step(1, now + 703) == 0, "back at Hytale's camera is always clear");
 }
 
+void test_offhand() {
+    using namespace hvr;
+    OffhandSlots slots;
+    check(!slots.known() && !parse_offhand("AIM none none", slots), "nothing known before the plugin says");
+    check(!parse_offhand("OFFHAND x 1 a", slots) && !parse_offhand("OFFHAND 0 2 a", slots), "nor from a broken line");
+    check(parse_offhand("OFFHAND 1 1 Iron Shield|Torch||", slots) && slots.names.size() == 4 && slots.active == 1 &&
+              slots.shows && slots.names[0] == "Iron Shield" && slots.names[3].empty(),
+          "four slots, two of them filled");
+    check(next_offhand(slots) == -1, "after the last item comes none");
+    slots.active = -1;
+    check(next_offhand(slots) == 0, "and then the first again");
+    slots.active = 0;
+    check(next_offhand(slots) == 1, "and the one after it");
+    check(parse_offhand("OFFHAND -1 0 |||", slots) && slots.known() && !slots.any() && !slots.shows &&
+              next_offhand(slots) == -1,
+          "all empty");
+    check(two_lines("Iron Shield") == "Iron\nShield" && two_lines("Torch") == "Torch", "long names take two lines");
+
+    StickRadial r;
+    r.show();
+    check(r.step(false, 1, 0, 5).pick < 0 && r.hover < 0, "the push that opened it chooses nothing");
+    r.step(false, 0, 0, 5);
+    check(r.open && r.step(false, 0, 1, 5).moved && r.hover == 0, "after the middle, a push does");
+    check(r.step(false, 0, 0.5f, 5).pick < 0, "half way back it's still up");
+    check(r.step(false, 0, 0, 5).pick == 0 && !r.open, "letting the stick go picks it and closes");
+    r.show();
+    r.step(false, 0, 0, 5);
+    r.step(false, 0, 1, 5);
+    check(r.step(true, 0, 1, 5).pick < 0 && !r.open, "a button closes it without picking");
+
+    SlotTouch touch;
+    const float dt = 1.0f / 72;
+    int touches = 0;
+    for (int i = 0; i < 72; ++i) touches += touch.step(i % 6 < 3 ? 9 : -1, false, dt) == 9;
+    check(touches == 1, "a finger at a slot's edge touches it once");
+    for (int i = 0; i < 36; ++i) touch.step(-1, false, dt);
+    check(touch.step(9, false, dt) == 9 && touch.step(3, false, dt) == 3, "again after leaving, or on to another");
+    for (int i = 0; i < 36; ++i) touch.step(-1, false, dt);
+    check(touch.step(5, true, dt) == -1 && touch.step(5, false, dt) == -1, "nothing with your hands full, nor just after");
+}
+
 void test_radial() {
     using namespace hvr;
     const float dt = 1.0f / 72;
@@ -1101,6 +1143,10 @@ void test_hand_moves() {
     check(stroke_push({0, -1.5f, 0}, ahead, 0.01f).y > 0, "pushing down goes up");
     check(near(stroke_push({0, 1.5f, 0}, ahead, 0.01f).y, 0), "lifting your arms doesn't sink you");
     check(stroke_push({0, 1.5f, 0}, normalize({0, -1, -0.5f}), 0.01f).y < 0, "looking down it dives");
+    check(near(climb_speed({0, -1, 0}, {}).y, 1), "pulling down takes you up as fast");
+    check(climb_speed({}, {0.1f, 0, 0}).x > 0, "and toward where the view is");
+    check(near(reach_after_hold(0.5f, 0.12f, 0.1f), 0.35f) && near(reach_after_hold(0.13f, 0.12f, 0.1f), 0.12f),
+          "after a hold the view eases back");
     check(near((stroke_push({1, 0, 1}, ahead, 0.01f) + stroke_push({-1, 0, 1}, ahead, 0.01f)).x, 0),
           "a breaststroke goes straight");
     check(swings_in_water({0, -1, -2}, ahead) && !swings_in_water({0, 0, 2}, ahead) && !swings_in_water({}, ahead),
@@ -1329,9 +1375,9 @@ void test_item_models() {
 void test_ammo() {
     using namespace hvr;
     const auto text = [](const char* held) { return ammo_text(parse_held(held)); };
-    check(text("crossbow+reload+ammo5/6+spare24+hp10.00/100.00") == "5/24", "loaded, then what's in your bag");
-    check(text("crossbow+creative+ammo5/6+spare*") == "5/*", "endless in Creative");
-    check(text("crossbow+ammo5/6") == "5/6", "loaded out of its most when nothing else is known");
+    check(text("crossbow+reload+ammo5/6+spare24+hp10.00/100.00") == "5/6", "what's loaded, not what's in your bag");
+    check(text("crossbow+creative+ammo5/6+spare*") == "5/6", "in Creative too, where it still empties");
+    check(text("crossbow+reload+empty+ammo0/6+spare24") == "0/6", "an empty one says so");
     check(text("bow+spare24") == "24" && text("gun+spare0") == "0" && text("gun+creative+spare*") == "*",
           "bows and rifles shoot from your bag");
     check(text("gun").empty() && text("crossbow+reload").empty() && text("bow+spare+ammo+ammo/6").empty(),
@@ -1345,6 +1391,7 @@ void test_ammo() {
     check(one.width == 7 * 6 && one.height == 9 * 6 && more.width > one.width && more.height == one.height,
           "the picture is as wide as its text");
     check(draw_ammo("", false).rgba.empty(), "no text, no picture");
+    check(draw_ammo("RELOAD", false).width == draw_ammo("000000", false).width, "every letter of the reload label is drawn");
     // The foot of a 1 is its second cell row from the bottom: bottom row first.
     const auto at = [](const AmmoPicture& p, int cell_x, int cell_y) {
         return &p.rgba[static_cast<size_t>(((cell_y * 6 + 3) * p.width + cell_x * 6 + 3) * 4)];
@@ -1472,8 +1519,9 @@ void test_two_hands() {
 
 // Draws a bow for a while at a pull, lets go, and says after how long Hytale's
 // button came up and what it had counted by then.
-void shoot(float pull, float seconds, float dt, float& late, float& counted) {
+void shoot(float pull, float seconds, float dt, float& late, float& counted, bool quick = false) {
     hvr::BowDraw bow;
+    bow.quick = quick;
     float t = 0;
     counted = late = 0;
     bow.step_draw(true, true, true, true, 0.1f, false, true, dt);
@@ -1482,6 +1530,8 @@ void shoot(float pull, float seconds, float dt, float& late, float& counted) {
         bow.step_draw(true, true, false, false, now, bow.drawn, true, dt);
         if (bow.drawn) counted += dt;
     }
+    bow.step_draw(true, false, false, false, 0.1f, bow.drawn, true, dt);
+    if (bow.drawn) counted += dt, late += dt;
     while (bow.drawn && late < 5) {
         bow.step_draw(true, false, false, false, 0.1f, true, true, dt);
         if (bow.drawn) counted += dt, late += dt;
@@ -1501,6 +1551,13 @@ void test_bow() {
         check(late == 0, "one held long enough shoots at once");
         shoot(0.16f, 0.35f, dt, late, counted);
         check(late < 0.3f && counted < 0.6f, "a small pull stays a small shot");
+        // With bows made quick by the plugin (full strength after kQuickDraw).
+        shoot(0.55f, 0.5f, dt, late, counted, true);
+        check(late == 0 && counted + dt >= kQuickDraw, "a quick bow shoots a full pull the moment you let go");
+        shoot(0.55f, 0.27f, dt, late, counted, true);
+        check(late < 0.35f && counted + dt >= kQuickDraw, "even one snapped back waits hardly at all");
+        shoot(0.16f, 0.35f, dt, late, counted, true);
+        check(late > 0 && late < 0.35f && counted < 0.09f, "a small pull on it is still a small shot");
     }
     BowDraw bow;
     bow.step_draw(true, true, true, true, 0.1f, false, true, 0.01f);
@@ -1688,6 +1745,7 @@ int main() {
 #endif
     test_wall_fade();
     test_text_entry();
+    test_offhand();
     test_radial();
     test_damage_buzz();
     test_teleport();
