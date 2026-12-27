@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "../core/action_aim.h"
 #include "../core/bow_draw.h"
 #include "../core/crossbow_string.h"
 #include "../core/comfort.h"
@@ -339,7 +340,11 @@ bool g_aim_look_valid = false;
 // first, and the one the latest answer is for. An answer is only used while
 // your hand still points about the same way: a fast turn would otherwise drag
 // the camera to where it pointed a moment ago.
-std::deque<Vec3> g_aim_asked_along;
+struct AimAsk {
+    Vec3 along;              // the hand's ray, standing space
+    Vec3 origin, direction;  // the same as sent: from Hytale's eye, in its axes
+};
+std::deque<AimAsk> g_aim_asks;
 Vec3 g_aim_answer_along{0, 0, -1};
 // From the plugin, after a weapon swing: where Hytale's camera should look
 // (its own axes) to hit the mob the blade passed through.
@@ -357,9 +362,13 @@ struct HandAction {
     bool ready = false;     // the camera has arrived
     bool pressing = false;  // the buttons are through to Hytale
     int waited = 0;         // frames waited for the camera
-    float linger = 0;       // seconds it stays on the target after a click that shoots
+    float linger = 0;       // seconds it stays on the target after the click
+    bool exact = false;     // it has to be right on the target now, else it only leans that way
+    Vec3 sent{};            // where the camera was last told to look
+    float slack = 0;        // how far off the target still lands, radians
     Vec3 direction{0, 0, -1};  // where the camera should look, standing space
 } g_act;
+HeldAim g_held_primary, g_held_use;
 float g_light = 1;  // how lit the hands are, following the world's brightness
 // A bow draws like a real one: your string hand takes the string at the bow
 // (its trigger, on the yellow mark), pulls back, and lets go to shoot.
@@ -469,9 +478,18 @@ void poll_plugin(const Settings& s) {
             g_held = state;
             g_hurt = std::fmax(g_hurt, g_damage.step(state.health, state.max_health, GetTickCount64()));
             g_aim_at = GetTickCount64();
-            if (!g_aim_asked_along.empty()) {
-                g_aim_answer_along = g_aim_asked_along.front();
-                g_aim_asked_along.pop_front();
+            if (!g_aim_asks.empty()) {
+                const AimAsk& asked = g_aim_asks.front();
+                g_aim_answer_along = asked.along;
+                if (g_aim_look_valid &&
+                    !aim_answer_plausible(g_aim_look, asked.origin, asked.direction, g_aim_distance)) {
+                    static int logged = 0;
+                    if (logged++ < 5)
+                        logf("Plugin: ignored an answer that would turn the camera away from your hand's target");
+                    g_aim_look_valid = false;
+                    g_aim_distance = -1;
+                }
+                g_aim_asks.pop_front();
             }
             continue;
         }
@@ -536,7 +554,7 @@ void poll_plugin(const Settings& s) {
     if (!now) {
         if (was) items::forget();
         g_bow_asked = -1, g_quick_bow_since = 0;
-        g_held_kind = "none", g_aim_asked_along.clear();
+        g_held_kind = "none", g_aim_asks.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
         g_held = {};
@@ -633,6 +651,8 @@ Vec3 aim_look_now(const Vec3& direction) {
 
 // How long the camera stays on the target after a shot, seconds.
 constexpr float kLinger = 0.25f;
+// The same after breaking, placing or using something.
+constexpr float kSettle = 0.1f;
 // How near its string your hand takes it, meters.
 constexpr float kStringReach = 0.2f;
 
@@ -657,8 +677,8 @@ void send_aim(const Settings& s, bool drawing, bool urgent) {
     const float look_axes[3] = {look.x, look.y, look.z};
     if (plugin().send_line(format_aim_message(ray, look_axes))) {
         // Answers come back in order; drop the oldest if some never do.
-        if (g_aim_asked_along.size() >= 8) g_aim_asked_along.pop_front();
-        g_aim_asked_along.push_back(direction);
+        if (g_aim_asks.size() >= 8) g_aim_asks.pop_front();
+        g_aim_asks.push_back({direction, offset, axes});
     }
 }
 
@@ -784,7 +804,8 @@ void move_by_hands(const Settings& s, const bool down[2], const bool free[2], bo
         Vec3 off;
         if (g_climb.holder >= 0 && g_view.hands[puller].valid) {
             off = g_held_at - palm_offset(s, puller) - engine_position - body_offset();
-            g_hang.off = std::fmax(g_hang.off, length(off));
+            // Going over a ledge, the plugin takes you away from the hold.
+            if (!g_climb.over) g_hang.off = std::fmax(g_hang.off, length(off));
         }
         put(9, climb_speed(transform_direction(turn, g_hand_velocity[puller]) * s.world_scale, off), 39);
     }
@@ -1574,6 +1595,19 @@ void controls(const FrameContext& context, float dt) {
     // Using something turns Hytale's camera to what your hand points at
     // first, so blocks go where you point and arrows fly where the bow aims.
     const bool drawing = g_held_kind == "bow" && primary;
+    // The camera is only on the target while the action needs it, since Hytale
+    // draws only what it faces: a bow as its arrow leaves, a melee weapon or
+    // something thrown as the button goes down and comes up.
+    bool exact = !drawing || g_bow.letting_go;
+    if (s.aim_actions_by_hand && in_world && aims_at_ends(g_held_kind) && g_throw.frames <= 0) {
+        const HeldAim::Out first = g_held_primary.step(primary, g_act.pressing, g_act.ready, true);
+        const HeldAim::Out second = g_held_use.step(use, g_act.pressing, g_act.ready, g_held_kind == "throw");
+        primary = first.button;
+        use = second.button;
+        exact = first.exact || second.exact;
+    } else {
+        g_held_primary = g_held_use = HeldAim{};
+    }
     send_aim(s, drawing, primary || use || food.wait);
     Vec3 origin, direction;
     // Not with a glider, whose use opens it above your head.
@@ -1603,13 +1637,17 @@ void controls(const FrameContext& context, float dt) {
         // The camera still on the last shot's target starts over for this one.
         if (!g_act.aiming || g_act.linger < kLinger) g_act.ready = g_act.pressing = false, g_act.waited = 0;
         g_act.aiming = true;
+        g_act.exact = exact;
+        g_act.slack = aim_slack(g_held_kind);
         g_act.linger = kLinger;
         // A bow draws first and only has to be on target when the arrow leaves.
         if (!g_act.pressing && (g_act.ready || drawing || ++g_act.waited > (shoots() ? 12 : 10))) g_act.pressing = true;
-    } else if (g_act.aiming && in_world && shoots() && g_act.linger > 0) {
-        // Hytale shoots a moment after the click, from wherever its camera
-        // looks then: stay on the target until the shot is gone.
+    } else if (g_act.aiming && in_world &&
+               g_act.linger > (shoots() || charges(g_held_kind) ? 0.0f : kLinger - kSettle)) {
+        // Hytale shoots or strikes a moment after the click, to wherever its
+        // camera looks then: stay on the target until that's done.
         g_act.linger -= dt;
+        g_act.exact = true;
         if (aimed_kind() && action_ray(s, false, origin, direction) && g_aim_look_valid && aim_answer_fits(direction))
             g_act.direction = aim_look_now(direction);
     } else {
@@ -2627,7 +2665,7 @@ void prepare_world(const Settings& s, bool showed_world) {
         g_yaw_offset = have_engine ? MouseFollower::wrap(yaw_of(engine_forward) - yaw_of(forward)) : 0.0f;
         g_world_aligned = true;
         g_hud_placed = false;
-        g_follower = MouseFollower{};
+        g_follower.lose_track();
     }
 
     // Steer Hytale's camera after the head, so aiming, movement and what it
@@ -2638,42 +2676,57 @@ void prepare_world(const Settings& s, bool showed_world) {
         // camera faces, so pointing behind you would blank out your view.
         const HandView& aim_hand = g_view.hands[s.left_handed ? 0 : 1];
         const bool by_hand = s.aim_with_hand && aim_hand.valid && !g_plugin_connected;
-        Vec3 aim = g_act.aiming ? g_act.direction : by_hand ? transform_direction(aim_hand.pose, {0, 0, -1}) : forward;
-        // Between clicks the camera leans toward what your hand points at, so
-        // Hytale's outline sits on the block under your line. Only a little
-        // way off your gaze: Hytale draws only what its camera faces.
-        Vec3 ray_origin, ray_direction;
-        const bool fresh_aim = g_aim_look_valid && action_ray(s, false, ray_origin, ray_direction) &&
-                               aim_answer_fits(ray_direction);
-        if (!g_act.aiming && !by_hand && s.aim_actions_by_hand && fresh_aim && g_held_kind != "bow") {
-            const Vec3 hand_look = aim_look_now(ray_direction);
-            const float limit = 0.26f;  // about 15 degrees
+        Vec3 aim = by_hand ? transform_direction(aim_hand.pose, {0, 0, -1}) : forward;
+        // How far the camera can turn toward something with all you see still drawn.
+        const auto lean = [&](const Vec3& target, float limit) {
             Mat4 eye_projection[2], eye_view[2];
             for (int e = 0; e < 2; ++e) {
                 const ::vr::EVREye eye = e == 0 ? ::vr::Eye_Left : ::vr::Eye_Right;
                 eye_projection[e] = eye_projection_near(e);
                 eye_view[e] = inverse_rigid(g_hmd * from_rows34(::vr::VRSystem()->GetEyeToHeadTransform(eye).m));
             }
-            aim = turn_within_view(forward, hand_look, limit, stereo::engine_projection(), eye_projection, eye_view);
+            return turn_within_view(forward, target, limit, stereo::engine_projection(), eye_projection, eye_view);
+        };
+        Vec3 ray_origin, ray_direction;
+        if (g_act.aiming) {
+            const Vec3 leaning = lean(g_act.direction, 0.6f);
+            const float off = std::acos(std::clamp(dot(leaning, normalize(g_act.direction)), -1.0f, 1.0f));
+            const bool enough = off <= std::fmax(g_act.slack, 0.002f);
+            aim = g_act.exact && !enough ? g_act.direction : leaning;
+            const Vec3 needed = enough ? leaning : g_act.direction;
+            const float close = shoots() ? 0.012f : 0.02f;
+            const bool there =
+                std::fabs(MouseFollower::wrap(yaw_of(needed) + g_yaw_offset - yaw_of(engine_forward))) < close &&
+                std::fabs(pitch_of(needed) - pitch_of(engine_forward)) < close;
+            // A click goes out behind the motion already sent, so it needn't
+            // wait to see the camera there. A shot does, to be sure.
+            g_act.ready = there || (!shoots() && g_follower.arrived && dot(g_act.sent, normalize(needed)) > 0.9998f);
+            g_act.sent = normalize(aim);
+        } else if (!by_hand && s.aim_actions_by_hand && g_aim_look_valid && g_held_kind != "bow" &&
+                   action_ray(s, false, ray_origin, ray_direction) && aim_answer_fits(ray_direction)) {
+            // Between clicks the camera leans toward what your hand points at,
+            // so Hytale's outline sits on the block under your line. Only a
+            // little way off your gaze: about 15 degrees.
+            aim = lean(aim_look_now(ray_direction), 0.26f);
         }
         const float target_yaw = MouseFollower::wrap(yaw_of(aim) + g_yaw_offset);
-        const float close = shoots() ? 0.012f : 0.02f;
-        if (g_act.aiming)
-            g_act.ready = std::fabs(MouseFollower::wrap(target_yaw - yaw_of(engine_forward))) < close &&
-                          std::fabs(pitch_of(aim) - pitch_of(engine_forward)) < close;
         int dx = 0, dy = 0;
         if (jump_settling()) {
             // The jump sets the camera to where it looked a moment ago; that
             // isn't the mouse's doing, so don't learn from it.
-            g_follower.have_last = false;
-            g_follower.moved_yaw = g_follower.moved_pitch = 0;
-            g_follower.counts_x = g_follower.counts_y = g_follower.window = 0;
+            g_follower.lose_track();
         }
-        g_follower.pull = g_act.aiming && !g_act.pressing ? 0.6f : 0.3f;  // snappier while a click waits on it
+        g_follower.pull = g_act.aiming && g_act.exact ? 1.0f : 0.6f;  // all at once while a click waits on it
         g_follower.step(yaw_of(engine_forward), pitch_of(engine_forward), target_yaw, pitch_of(aim), dx, dy);
+        static int logged_lag = 0;
+        if (g_follower.known && g_follower.lag != logged_lag) {
+            logged_lag = g_follower.lag;
+            logf("Camera: Hytale's answers the mouse %d frames later, %.5f and %.5f degrees a count", logged_lag,
+                 g_follower.gain_yaw * 57.29578f, g_follower.gain_pitch * 57.29578f);
+        }
         sdl::inject_mouse_motion(dx, dy);
     } else {
-        g_follower.have_last = false;
+        g_follower.lose_track();
     }
 
     // For the comfort vignette: how fast Hytale moves you when the stick doesn't.
@@ -2713,8 +2766,20 @@ void prepare_world(const Settings& s, bool showed_world) {
             g_neutral.z = position_of(g_hmd).z;
         }
     } else if (!walk) {
-        // Ease back over the character so the offset doesn't linger.
-        g_body_offset = g_body_offset * (1.0f - std::fmin(1.0f, 2.0f * g_frame_dt));
+        // Walking in your room left your head off the spot 3D started at, and the
+        // character off the other way. Make that one offset from the character to
+        // your head, which moves nothing in view. Easing only the character's part
+        // away would slide you as far as you had walked, into the wall you climb.
+        const Mat4 turn = rotation_y(g_yaw_offset);
+        const Vec3 head = position_of(g_hmd);
+        Vec3 off = transform_direction(turn, head - g_neutral) * s.world_scale + g_body_offset;
+        // Then your character comes under your head. Holding on, the view stays
+        // on your hand meanwhile; otherwise it's the view that moves.
+        if (carried_by_hands()) off = settle_over_character(off, g_climb.holder >= 0 ? 0.0f : kLeanReach, g_frame_dt);
+        const Vec3 room = transform_direction(rotation_y(-g_yaw_offset), off) * (1.0f / std::max(s.world_scale, 0.1f));
+        g_neutral.x = head.x - room.x;
+        g_neutral.z = head.z - room.z;
+        g_body_offset = {};
     }
     if (walk) {
         Vec3 offset = transform_direction(rotation_y(g_yaw_offset), position_of(g_hmd) - g_neutral) * s.world_scale;
@@ -2775,6 +2840,13 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.world_locked = g_room_locked;
     setup.no_occlusion = s.no_occlusion;
     setup.batch_draws = s.batch_draws;
+    static int smooth_logged = -1;
+    if (smooth_logged != s.smooth_shading) {
+        smooth_logged = s.smooth_shading;
+        logf("Smoother shading %s", s.smooth_shading ? "on" : "off");  // to compare the timings around it
+    }
+    setup.draw_at_gaze = s.draw_at_gaze;
+    setup.smooth_shading = s.smooth_shading;
     setup.crisp_shadows = s.crisp_shadows;
     setup.corner_shading = s.corner_shading;
     setup.steady = s.steady_view && !jump_settling();  // or it would trail behind a jump

@@ -1,4 +1,5 @@
 // Tests for the platform-free parts of the VR runtime.
+#include "../src/core/action_aim.h"
 #include "../src/core/ammo_label.h"
 #include "../src/core/call_guard.h"
 #include "../src/core/draw_batch.h"
@@ -7,6 +8,7 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/gaze_cull.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
@@ -158,7 +160,7 @@ void test_stick() {
                   culling == "uniform vec3 hvrCull;\nuniform sampler2D uHiZBuffer;\n"
                              "boundingRect[0] -= hvrCull.xy;\n    boundingRect[1] += hvrCull.xy;\n    "
                              "boundingRect[0].x = clamp(boundingRect[0].x, 0, 1);\n"
-                             "maxDepth = max(depth < hvrCull.z ? 1.0 : depth, maxDepth);\n",
+                             "maxDepth = max(depth < hvrCull.z ? max(1.0, hvrCull.z) : depth, maxDepth);\n",
               "hidden things tested for both eyes");
         check(!add_culling_fix(culling), "culling fix only once");
         std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
@@ -190,15 +192,15 @@ void test_stick() {
         std::string shadows =
             "#define USE_SINGLE_SAMPLE 1\nvec2 ComputeNoiseFactor()\n    noiseFactor *= noiseScale;\n"
             "    shadow += texture( uShadowMap, uvw + vec3(noiseFactor, EPSILON));\n";
-        check(add_shading_samples(shadows) && shadows.find("uniform float hvrCrisp;\nvec2 ComputeNoiseFactor()") != std::string::npos &&
-                  shadows.find("hvrSpot < 8") != std::string::npos &&
+        check(add_shading_samples(shadows) && shadows.find("uniform float hvrCrisp;\nuniform float hvrSmooth;\nvec2 ComputeNoiseFactor()") != std::string::npos &&
+                  shadows.find("hvrSmooth > 0.5 ? 8.0 : 1.0") != std::string::npos &&
                   shadows.find("vec3(noiseFactor, EPSILON)") == std::string::npos,
               "shadow edges look at more spots");
         check(!add_shading_samples(shadows), "more spots only once");
         std::string spots =
-            "#define SAMPLES_COUNT 6\n#define SAMPLES_COUNT 8\nVogelDiskOffset(tapIndex, uSamplesData, TWO_PI * noise, ssR);\n";
+            "#define SAMPLES_COUNT 6\n#define SAMPLES_COUNT 8\nuniform sampler2D uSSAOCacheTexture;\nconst int numSamples = SAMPLES_COUNT;\nVogelDiskOffset(tapIndex, uSamplesData, TWO_PI * noise, ssR);\n";
         check(add_shading_samples(spots) && spots.find("#define SAMPLES_COUNT 32\n#define SAMPLES_COUNT 8\n") == 0 &&
-                  spots.find("uSamplesData") == std::string::npos,
+                  spots.find("hvrSmooth > 0.5 ? SAMPLES_COUNT : 6") != std::string::npos,
               "corners look at more spots");
         check(!add_shading_samples(spots), "more corner spots only once");
         check(!add_shading_samples(plain), "no more spots in other shaders");
@@ -355,6 +357,81 @@ void test_stereo_math() {
             if (frame > 200) worst_late = std::fmax(worst_late, std::fabs(MouseFollower::wrap(engine_yaw - 1.0f)));
         }
         check(worst_late < 0.02f, "mouse follower settles with unknown gain and sign, a late camera and bobbing");
+    }
+    for (int late = 1; late <= 4; ++late) {
+        // Attack after attack toward a hand off to the side: the camera goes
+        // there and back without swinging past, however late it answers.
+        MouseFollower follow;
+        std::mt19937 rng(7);
+        std::uniform_real_distribution<float> u(-1, 1);
+        std::vector<float> in_flight;
+        float yaw = 0, from = 0, target = 0, past = 0;
+        int slowest = 0, since = 0;
+        for (int frame = 0; frame < 3000; ++frame) {
+            if (frame % 23 == 0) {
+                from = yaw;
+                target = frame % 46 ? 0.0f : u(rng) * 1.2f;
+                since = 0;
+            }
+            follow.pull = 1;
+            int cx = 0, cy = 0;
+            follow.step(yaw, 0, target, 0, cx, cy);
+            in_flight.push_back(static_cast<float>(cx) * -0.0018f);
+            if (static_cast<int>(in_flight.size()) >= late) yaw += in_flight.front(), in_flight.erase(in_flight.begin());
+            ++since;
+            if (frame < 100) continue;
+            past = std::fmax(past, std::fmax(std::fmin(from, target) - yaw, yaw - std::fmax(from, target)));
+            if (std::fabs(yaw - target) > 0.01f) slowest = std::max(slowest, since);
+        }
+        check(past < 0.03f && slowest <= late + 1 && follow.lag == late, "the camera turns to attacks without overshooting");
+    }
+    {
+        // Hytale's camera turned away to an attack, what it draws turned back.
+        const Mat4 projection = projection_from_tangents(-3.08f, 3.08f, -1.73f, 1.73f, 0.1f, 1000);
+        const Mat4 head = rotation_y(2.4f) * rotation_x(-0.5f) * rotation_z(0.3f);
+        const Vec3 spot{-325.3f, 117.6f, 815.1f};
+        const auto camera = [&](const Mat4& turn) { return projection * inverse_rigid(translation(spot) * turn); };
+        const Mat4 away = camera(rotation_y(-0.7f) * rotation_x(-1.1f)), wanted = camera(head);
+        const CameraFacing facing = camera_facing(away);
+        check(facing.ok && near(static_cast<float>(facing.scale_x), projection.at(0, 0)) &&
+                  near(static_cast<float>(facing.scale_y), projection.at(1, 1)) &&
+                  std::fabs(facing.position[2] - spot.z) < 0.01,
+              "a camera's facing and place are read from its matrix");
+        float got[6][4], want[6][4], worst = 0;
+        view_sides(face_like_head(away, facing, head), got);
+        view_sides(wanted, want);
+        for (int i = 0; i < 6; ++i)
+            for (int j = 0; j < 4; ++j)
+                worst = std::fmax(worst, std::fabs(got[i][j] - want[i][j]) / (j < 3 ? 1.0f : 1000.0f));
+        check(worst < 1e-3f, "what's drawn is what a camera facing like the head sees");
+        view_sides(projection, got);
+        check(got[0][2] > 0.99f && got[2][0] < 0 && got[3][0] > 0, "the sides point outward, like Hytale's");
+        Mat4 flat;
+        check(!camera_facing(flat).ok, "a flat camera (shadows) is left alone");
+    }
+    {
+        HeldAim held;
+        int exact = 0;
+        for (int i = 0; i < 60; ++i) exact += held.step(true, i >= 2, i == 2, true).exact;
+        check(exact == 7, "a held charge only turns the camera as it starts");
+        HeldAim::Out out = held.step(false, true, false, true);
+        check(out.button && out.exact, "and it waits for the camera as you let go");
+        out = held.step(false, true, true, true);
+        check(!out.button && !out.exact, "then it lets go");
+        for (int i = 0; i < 3; ++i) held.step(true, true, true, true);
+        check(!held.step(false, true, false, true).button, "a tap lets go at once");
+        int waited = 0;
+        for (int i = 0; i < 20; ++i) held.step(true, true, true, true);
+        while (held.step(false, true, false, true).button) ++waited;
+        check(waited == HeldAim::kLetGo, "a camera that never gets there doesn't hold it forever");
+    }
+    {
+        const Vec3 hand{0.3f, -0.5f, -0.2f}, way = normalize(Vec3{0.5f, -0.4f, -0.8f});
+        const Vec3 look = normalize(hand + way * 3.3f);
+        check(aim_answer_plausible(look, hand, way, 3), "the plugin's answer along the hand's ray is taken");
+        check(!aim_answer_plausible({-look.x, look.y, look.z}, hand, way, 3) &&
+                  !aim_answer_plausible({look.x, look.y, -look.z}, hand, way, 3),
+              "a mirrored one isn't");
     }
     {
         RoomWalker walker;
@@ -1153,7 +1230,7 @@ void test_hand_moves() {
     const Vec3 ahead{0, 0, -1};
     Vec3 swum;
     for (int i = 0; i < 45; ++i) swum = swum + stroke_push({0, 0, 1.5f}, ahead, 1 / 90.0f);
-    check(swum.z < -2 && swum.z > -4 && near(swum.y, 0), "pulling back swims ahead");
+    check(swum.z < -4 && swum.z > -7 && near(swum.y, 0), "pulling back swims ahead");
     check(near(length(stroke_push({0, 0, -1.5f}, ahead, 0.01f)), 0), "reaching ahead doesn't swim back");
     check(near(length(stroke_push({0, 0, 0.3f}, ahead, 0.01f)), 0), "nor do still hands");
     check(stroke_push({0, -1.5f, 0}, ahead, 0.01f).y > 0, "pushing down goes up");
@@ -1161,6 +1238,11 @@ void test_hand_moves() {
     check(stroke_push({0, 1.5f, 0}, normalize({0, -1, -0.5f}), 0.01f).y < 0, "looking down it dives");
     check(near(climb_speed({0, -1, 0}, {}).y, 1), "pulling down takes you up as fast");
     check(climb_speed({}, {0.1f, 0, 0}).x > 0, "and toward where the view is");
+    const Vec3 lean = settle_over_character({0.2f, 0.4f, 0}, kLeanReach, 0.1f);
+    check(near(lean.x, 0.2f) && near(lean.y, 0.4f), "leaning stays");
+    Vec3 walked{0, 0.4f, 1.5f};
+    for (int i = 0; i < 180; ++i) walked = settle_over_character(walked, kLeanReach, 1 / 90.0f);
+    check(near(walked.z, kLeanReach, 0.01f) && near(walked.y, 0.4f), "where you walked to in your room doesn't");
     check(near(reach_after_hold(0.5f, 0.12f, 0.1f), 0.35f) && near(reach_after_hold(0.13f, 0.12f, 0.1f), 0.12f),
           "after a hold the view eases back");
     check(near((stroke_push({1, 0, 1}, ahead, 0.01f) + stroke_push({-1, 0, 1}, ahead, 0.01f)).x, 0),

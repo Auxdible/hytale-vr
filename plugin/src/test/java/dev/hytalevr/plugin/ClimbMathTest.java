@@ -133,6 +133,14 @@ class ClimbMathTest {
     }
 
     @Test
+    void swimmingKeepsYouUp() {
+        assertEquals(1.2, ClimbMath.afloat(0, 0.5, 0), 1e-9);
+        assertEquals(0, ClimbMath.afloat(1.2, 0.5, 0), 1e-9);
+        assertEquals(0, ClimbMath.afloat(0, 2, 0), 1e-9, "you sink again once you stop");
+        assertEquals(0, ClimbMath.afloat(0, 0.5, -1), 1e-9, "diving goes down");
+    }
+
+    @Test
     void goesOverALedge() {
         final List<double[]> wall = wall(3);
         final double[] feet = {0.5, 2.2, 0.31}, eye = {0.5, 3.8, 0.31}, hand = {0.5, 3.0, -0.1};

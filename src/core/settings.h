@@ -22,8 +22,10 @@ struct Settings {
     bool world_view = true;
     bool room_walk = false;         // walking in your room walks your character
     bool no_occlusion = false;      // turn off Hytale's occlusion culling in 3D (stops pop-in, but draws far more)
+    bool smooth_shading = true;     // more spots per pixel in Hytale's shadows and corners
     bool crisp_shadows = true;      // sun shadows with narrower soft edges than Hytale's
     bool corner_shading = true;     // Hytale's darkening where blocks meet
+    bool draw_at_gaze = true;       // Hytale draws what's where you look, not what its turned camera faces
     bool batch_draws = true;        // draw runs of things for one eye, then the other: fewer switches, faster
     float hud_distance = 1.6f;      // meters
     float hud_width = 1.9f;         // meters

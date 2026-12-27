@@ -2,10 +2,18 @@
 
 ## Unreleased
 
+- The world should no longer vanish where you look while you attack something
+  else: Hytale now draws what's where your head points, and its camera turns to
+  your target for less time. "Keep the world drawn while you attack" (World tab,
+  on) turns the first part off. Not tried in a headset yet.
+- After walking around in your room, grabbing a wall, swimming or opening a menu
+  no longer slides you away from where you stand. Your character now comes under
+  your head while you climb.
 - Shadows close to you should look less like soft gray patches: their blurry
   edges are narrower, and shadows and corners are smoothed so the faint grain
   that moved with your head doesn't show. "Crisp shadows" (World tab, on) turns
-  the narrower edges off.
+  the narrower edges off, and "Smoother shading" (on) the smoothing, which is
+  more work for the graphics card.
 - "Save what my eyes see" (General tab) saves both eyes' pictures and their
   shading to the logs folder once the menu is closed, to track down things that
   only look wrong in the headset. It also happens by itself 45 seconds and 4
@@ -22,8 +30,8 @@
   moves with your arm at once and your character follows. You can also climb
   sideways along a wall and around its corners, and going sideways at the top no
   longer pulls you up over it.
-- Swimming with your arms works: a stroke with both arms takes you about two
-  blocks. Hytale slowed each stroke down before it could show.
+- Swimming with your arms works: a stroke with both arms takes you about three
+  blocks, and you don't sink while you keep swimming. Hytale slowed each stroke down before it could show.
 - Pick your off hand's item from its own radial menu: hold Y and choose "Off
   hand", or touch its slot on the hand's hotbar. Push the right stick toward an
   item and let the stick go, or choose "Nothing" to put it away. The right grip
