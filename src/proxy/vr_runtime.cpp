@@ -1862,6 +1862,7 @@ void place_ammo(const Settings& s) {
     if (text.empty()) return;
     if (const std::string key = text + (ammo_out(g_held) ? "!" : ""); key != shown) {
         shown = key;
+        logf("Ammo: %s shows %s", g_held.kind.c_str(), text.c_str());
         picture = draw_ammo(text, ammo_out(g_held));
         ++serial;
     }

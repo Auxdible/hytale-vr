@@ -12,14 +12,13 @@
 
 namespace hvr {
 
-// "5/24" for a weapon that's loaded (5 in it, 24 more on you), "24" for one
-// that shoots straight from your bag. '*' is endless (Creative). Empty when
+// "3/6" for a weapon that's loaded first (3 in it, of the 6 it holds), "24" for
+// one that shoots straight from your bag. '*' is endless (Creative). Empty when
 // the held item has no ammo, or the plugin doesn't say.
 inline std::string ammo_text(const HeldState& held) {
     const auto number = [](int n) { return std::to_string(std::clamp(n, 0, 9999)); };
-    const std::string spare = held.endless ? "*" : held.spare >= 0 ? number(held.spare) : "";
-    if (held.max_loaded <= 0) return spare;
-    return number(held.loaded) + "/" + (spare.empty() ? number(held.max_loaded) : spare);
+    if (held.max_loaded > 0) return number(held.loaded) + "/" + number(held.max_loaded);
+    return held.endless ? "*" : held.spare >= 0 ? number(held.spare) : "";
 }
 
 // Nothing to shoot without reloading or finding more.

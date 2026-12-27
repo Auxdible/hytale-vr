@@ -1329,9 +1329,9 @@ void test_item_models() {
 void test_ammo() {
     using namespace hvr;
     const auto text = [](const char* held) { return ammo_text(parse_held(held)); };
-    check(text("crossbow+reload+ammo5/6+spare24+hp10.00/100.00") == "5/24", "loaded, then what's in your bag");
-    check(text("crossbow+creative+ammo5/6+spare*") == "5/*", "endless in Creative");
-    check(text("crossbow+ammo5/6") == "5/6", "loaded out of its most when nothing else is known");
+    check(text("crossbow+reload+ammo5/6+spare24+hp10.00/100.00") == "5/6", "what's loaded, not what's in your bag");
+    check(text("crossbow+creative+ammo5/6+spare*") == "5/6", "in Creative too, where it still empties");
+    check(text("crossbow+reload+empty+ammo0/6+spare24") == "0/6", "an empty one says so");
     check(text("bow+spare24") == "24" && text("gun+spare0") == "0" && text("gun+creative+spare*") == "*",
           "bows and rifles shoot from your bag");
     check(text("gun").empty() && text("crossbow+reload").empty() && text("bow+spare+ammo+ammo/6").empty(),

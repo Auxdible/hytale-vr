@@ -81,11 +81,11 @@
   in the VR menu's Controls tab. The keyboard comes up with it, and Enter sends.
   Command starts the message with "/" for you.
 - Bows, crossbows and guns show how many shots are left, floating beside the
-  hand that holds them: "5/24" is 5 loaded and 24 more arrows on you, a plain
-  "24" is a weapon that shoots straight from your bag, and it turns red when
-  there's nothing to shoot. In Creative the arrows are endless. It needs the
-  server plugin from the same build. "Ammo count beside bows, crossbows and
-  guns" in the VR menu turns it off.
+  hand that holds them. A crossbow shows the arrows loaded in it ("3/6"); bows
+  and Hytale's rifles shoot straight from your bag, so they show the arrows
+  you carry ("24"), endless in Creative. It turns red when there's nothing to
+  shoot. It needs the server plugin from the same build. "Ammo count beside
+  bows, crossbows and guns" in the VR menu turns it off.
 - What you hold is a real object in your hand now. The server plugin says which
   item it is, and it's drawn from its own model, by the grip Hytale's artists
   gave it, instead of moving Hytale's first-person drawing around. Your fingers

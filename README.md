@@ -104,9 +104,9 @@ puts it back.
 | Touch the hotbar | Pick that slot, or the next off hand item on the slot at the left |
 | Right stick click | Recenter |
 
-Bows, crossbows and guns show how many shots are left beside your hand: what's
-loaded, then the arrows on you ("5/24"), or just the arrows for a weapon that
-shoots straight from your bag. It needs the server plugin on the world.
+Bows, crossbows and guns show how many shots are left beside your hand: the
+arrows loaded in a crossbow ("3/6"), or the arrows on you for a weapon that
+shoots straight from your bag ("24"). It needs the server plugin on the world.
 
 Climbing and arm strokes need the server plugin on the world, and don't work on
 servers without it. Your hand lights up a little at a block it can hold. Doors,
