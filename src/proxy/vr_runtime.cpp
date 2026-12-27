@@ -26,6 +26,7 @@
 #include "../core/damage_buzz.h"
 #include "../core/held_moves.h"
 #include "../core/hotbar.h"
+#include "../core/offhand.h"
 #include "../core/radial.h"
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
@@ -212,6 +213,10 @@ DWORD WINAPI start_worker(void*) {
 
 // The controllers' radial menu (see RadialMenu).
 RadialMenu g_radial;
+// Its second level: what's in the utility slots, and putting that away.
+StickRadial g_offhand_radial;
+bool g_offhand_closing = false;  // it just closed, and what closed it is still held
+OffhandSlots g_offhand;  // as the server plugin last said
 std::atomic<uint64_t> g_open_chat{0};  // asked for from the VR menu: open it if you're playing by then (0 = no)
 // A key pressed from the radial menu, held for at least this long.
 struct RadialKey {
@@ -238,6 +243,7 @@ void shutdown_now() {
     g_type_queue.clear(sdl::inject_key);
     g_typing = TypingMode{};
     g_radial = RadialMenu{};
+    g_offhand_radial = {};
     g_radial_key = RadialKey{};
     g_open_chat = 0;
     sdl::set_keep_focus(false);
@@ -477,6 +483,7 @@ void poll_plugin() {
             items::take_file(line);
             continue;
         }
+        if (parse_offhand(line, g_offhand)) continue;
         ArcAnswer arc;
         if (parse_arc(line, arc)) {
             while (!g_arcs_asked.empty() && g_arcs_asked.front().id < arc.id) g_arcs_asked.pop_front();
@@ -516,6 +523,7 @@ void poll_plugin() {
         g_damage = DamageBuzz{};
         g_teleport.forget_plugin(), g_arcs_asked.clear();
         g_climb.forget_plugin(), g_strokes = {};
+        g_offhand = {};
     }
 }
 
@@ -934,10 +942,26 @@ struct Throw {
     Vec3 direction{0, 0, -1};
 } g_throw;
 GripChord g_chord;
+int g_offhand_key = 0;
 int g_offhand_frames = 0;  // frames left to hold the off hand's key
-// Goes to the next item in Hytale's utility slots for your other hand (see
-// tune_hytale_settings). A short tap: held longer, Hytale opens its wheel.
-void switch_offhand() { g_offhand_frames = 2; }
+// Takes out what's in this utility slot, or puts it away (-1).
+void take_offhand(int slot) {
+    logf("Off hand: %s", slot < 0 ? "put away" : g_offhand.names[slot].c_str());
+    plugin().send_line("OFFHAND " + std::to_string(slot));
+}
+// Goes to the next item in Hytale's utility slots for your other hand. The
+// server plugin does it. Without one it's a short tap on Hytale's key, which
+// needs its quick swap (see tune_hytale_settings): otherwise its wheel only
+// flashes up.
+void switch_offhand() {
+    if (!g_offhand.known()) {
+        logf("Off hand: pressing Hytale's key (scancode %d), since the server plugin hasn't said what's in its slots",
+             g_offhand_key);
+        g_offhand_frames = 2;
+        return;
+    }
+    if (const int slot = next_offhand(g_offhand); slot != g_offhand.active) take_offhand(slot);
+}
 
 // Crouching in your room: holds Hytale's crouch key, and lifts the view by
 // however far Hytale lowers its camera, since your own head already went down.
@@ -952,9 +976,9 @@ struct Crouch {
 Vec3 body_offset() { return {g_body_offset.x, g_crouch.lift, g_body_offset.z}; }
 
 // Touching a hotbar slot with the other hand picks it (number keys 1-9), and
-// touching the off hand's switches to its next item.
+// touching the off hand's opens its radial.
 struct HotbarTouch {
-    int slot = -1;        // the slot being touched now
+    SlotTouch finger;
     int key = 0;          // the number key being pressed for it
     int press_frames = 0;
 } g_touch;
@@ -1013,6 +1037,13 @@ void start_chat(const Settings& s, const char* start = "") {
     if (*start) g_type_queue.add({start, 0, 6});
 }
 
+// The radial with what's in the utility slots, or the next one where the
+// server plugin can't say.
+void open_offhand() {
+    if (g_offhand.known()) g_offhand_radial.show();
+    else switch_offhand();
+}
+
 void radial_pick(const Settings& s, RadialAction action) {
     logf("Radial menu: %s", kRadialLabels[static_cast<int>(action)]);
     const auto press = [](int key, float seconds = 0) { g_radial_key = {key, 4, seconds}; };
@@ -1023,7 +1054,7 @@ void radial_pick(const Settings& s, RadialAction action) {
         // Long enough to read, if the list only shows while the key is down.
         case RadialAction::Players: press(s.key_players, 4.0f); break;
         case RadialAction::Drop: press(s.key_drop); break;
-        case RadialAction::OffHand: switch_offhand(); break;
+        case RadialAction::OffHand: open_offhand(); break;
         case RadialAction::Creative: press(s.key_creative); break;
     }
 }
@@ -1069,6 +1100,16 @@ void drop_controller_state() {
     g_plugin_click = g_reload_touched = g_crouch_key = g_stand_to_eat = false;
     g_sprinting = g_stick_moving = false;
     g_scroll = 0;
+}
+
+// As a radial menu opens: it goes straight ahead of you, wherever the HUD had
+// drifted to, and the controllers let go of the rest. Anyone crouching stays down.
+void make_way_for_radial(const Settings& s) {
+    const bool crouched = g_crouch_key;
+    drop_controller_state();
+    g_crouch_key = crouched;
+    input::key(s.key_crouch, crouched);
+    g_hud_placed = false;
 }
 
 void handle_events() {
@@ -1133,7 +1174,7 @@ void controls(const FrameContext& context, float dt) {
     {
         const bool down[2] = {boolean(g_actions.crouch).down, boolean(g_actions.hotbar_next).down};
         const bool free[2] = {!(grabbing && free_hand == 0), !(grabbing && free_hand == 1)};
-        move_by_hands(s, down, free, chord_world && !g_typing.up && !g_radial.open, dt);
+        move_by_hands(s, down, free, chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open, dt);
     }
     const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0];
     const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) && !g_climb.grip[1];
@@ -1170,17 +1211,36 @@ void controls(const FrameContext& context, float dt) {
         stick(g_actions.look, x, y);
         // Nor while an arrow you let go is still waiting for Hytale to draw as far as you did.
         const bool busy = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_bow.drawn;
+        if (g_offhand_radial.open) {
+            const int slots = static_cast<int>(g_offhand.names.size());
+            const StickRadial::Out out = g_offhand_radial.step(
+                !chord_world || !slots || boolean(g_actions.vr_menu).pressed || boolean(g_actions.back).pressed, x, y,
+                slots + 1);
+            if (out.moved) haptic(s, 1, 0.015f, 160.0f, 0.35f);
+            if (out.pick >= 0) {
+                haptic(s, 1, 0.03f, 140.0f, 0.6f);
+                // The slice after the slots puts the item away.
+                const int slot = out.pick < slots ? out.pick : -1;
+                if (slot != g_offhand.active && (slot < 0 || !g_offhand.names[slot].empty())) take_offhand(slot);
+            }
+            // The press that closed it opens nothing else.
+            g_radial = RadialMenu{};
+            g_radial.was_down = boolean(g_actions.vr_menu).down;
+            g_offhand_closing = !g_offhand_radial.open;
+            return;
+        }
+        // Nor does that button or the stick act in Hytale until it's let go.
+        g_offhand_closing = g_offhand_closing && chord_world &&
+                            (boolean(g_actions.back).down || std::sqrt(x * x + y * y) >= RadialMenu::kMiddle);
+        if (g_offhand_closing) {
+            g_radial.was_down = boolean(g_actions.vr_menu).down;
+            return;
+        }
         const RadialMenu::Out radial =
             g_radial.step(s.radial_menu && chord_world && !chord_grip, busy, boolean(g_actions.vr_menu).down, x, y, dt);
         if (radial.tap && !chord_grip) g_menu_button = true;
         if (radial.opened) {
-            // Straight ahead of you, wherever the HUD had drifted to. Anyone
-            // crouching stays down.
-            const bool crouched = g_crouch_key;
-            drop_controller_state();
-            g_crouch_key = crouched;
-            input::key(s.key_crouch, crouched);
-            g_hud_placed = false;
+            make_way_for_radial(s);
         }
         if (radial.opened || radial.moved) haptic(s, 1, 0.015f, 160.0f, 0.35f);
         if (radial.pick >= 0) {
@@ -1627,6 +1687,7 @@ void controls(const FrameContext& context, float dt) {
     g_reload_touched = false;
     if (chord.rotate_block) rotate_frames = 4;
     if (chord.pick_block) pick_frames = 4;
+    g_offhand_key = s.key_offhand;
     if (chord.offhand) switch_offhand();
     if (s.key_offhand > 0) input::key(s.key_offhand, play && g_offhand_frames > 0);
     g_offhand_frames = std::max(0, g_offhand_frames - 1);
@@ -1770,7 +1831,28 @@ std::string headset_name() {
 void recenter() { g_recenter = true; }
 void force_world() { g_force_world = true; }
 void open_chat() { g_open_chat = GetTickCount64() + 1500; }
-Radial radial() { return {g_radial.open, g_radial.hover}; }
+Radial radial() {
+    Radial out;
+    if (g_offhand_radial.open) {
+        out.open = true;
+        out.hover = g_offhand_radial.hover;
+        for (const std::string& name : g_offhand.names) out.labels.push_back(name.empty() ? "Empty" : two_lines(name));
+        out.labels.push_back("Nothing");
+        out.marked = g_offhand.active >= 0 && !g_offhand.names[g_offhand.active].empty()
+                         ? g_offhand.active
+                         : static_cast<int>(g_offhand.names.size());
+        out.middle = !g_offhand.any()   ? "Fill these\nin your\ninventory"
+                     : !g_offhand.shows ? "Your item\ntakes both\nhands"
+                     : out.hover < 0    ? "Push the\nright stick"
+                                        : "Let go of\nthe stick\nto pick";
+    } else if (g_radial.open) {
+        out.open = true;
+        out.hover = g_radial.hover;
+        out.labels.assign(std::begin(kRadialLabels), std::end(kRadialLabels));
+        out.middle = out.hover < 0 ? "Push the\nright stick" : "Let go\nto pick";
+    }
+    return out;
+}
 bool take_menu_button() { return g_menu_button.exchange(false); }
 bool plugin_connected() { return g_plugin_connected; }
 int eye_pixels() { return g_gl_ready ? g_eye_pixels.load() : 0; }
@@ -1850,7 +1932,7 @@ void place_hotbar(const Settings& s) {
     const bool screen_open = !g_context.game_relative && !g_context.menu_open;
     g_view.hotbar = s.hotbar_on_hand && hand.valid && !screen_open;
     if (!g_view.hotbar) {
-        g_touch.slot = -1;
+        g_touch.finger = {};
         return;
     }
     const float u0 = s.hotbar_left, u1 = s.hotbar_right;
@@ -1886,18 +1968,21 @@ void place_hotbar(const Settings& s) {
         if (std::fabs(local.z) < 0.04f && std::fabs(local.x) <= 0.5f && std::fabs(local.y) <= 0.8f)
             slot = hotbar_slot(local.x + 0.5f);
     }
-    if (slot >= 0 && slot != g_touch.slot) {
+    // With both hands on a weapon or a bow's string, the hotbar only gets in the way.
+    const bool hands_full = g_two_hands || g_bow.nocked || g_bow.drawn || g_offhand_radial.open || g_radial.open;
+    slot = g_touch.finger.step(slot, hands_full, g_frame_dt);
+    if (slot >= 0) {
         if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
         g_touch.key = 0;
         if (slot == kOffhandSlot) {
-            switch_offhand();
+            open_offhand();
+            if (g_offhand_radial.open) make_way_for_radial(s);
         } else {
             g_touch.key = 30 + slot;  // SDL scancodes for 1-9
             g_touch.press_frames = 3;
         }
         haptic(s, finger_hand, 0.02f, 160.0f, 0.4f);
     }
-    g_touch.slot = slot;
 }
 
 // How many shots are left, beside the bow, crossbow or gun in your hand. The

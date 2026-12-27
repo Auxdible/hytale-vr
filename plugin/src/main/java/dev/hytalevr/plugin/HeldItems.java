@@ -55,7 +55,8 @@ final class HeldItems {
     private HeldItems() {}
 
     /**
-     * Sends ITEM lines for the hands whose item changed since this client was
+     * Sends ITEM lines for the hands whose item changed, and an OFFHAND line
+     * when the utility slots did, since this client was
      * last told. Must run on the player's world thread.
      */
     static void send(BridgeServer.Client client, PlayerRef playerRef, World world) {
@@ -65,6 +66,8 @@ final class HeldItems {
         final InventoryComponent.Utility utility =
                 store.getComponent(player, InventoryComponent.Utility.getComponentType());
         sendSlot(client, MAIN, SwingHandler.heldItem(player, store), player, store);
+        final String slots = OffHand.describe(playerRef, player, store);
+        if (slots != null && !slots.equals(client.sentOffHand) && client.send(slots)) client.sentOffHand = slots;
         sendSlot(client, OFF_HAND, utility != null ? utility.getActiveItem() : null, player, store);
     }
 

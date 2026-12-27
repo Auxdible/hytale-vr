@@ -8,6 +8,7 @@
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/hotbar.h"
+#include "../src/core/offhand.h"
 #include "../src/core/radial.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
@@ -854,6 +855,47 @@ void test_wall_fade() {
     check(!f.blocked && f.step(1, now + 703) == 0, "back at Hytale's camera is always clear");
 }
 
+void test_offhand() {
+    using namespace hvr;
+    OffhandSlots slots;
+    check(!slots.known() && !parse_offhand("AIM none none", slots), "nothing known before the plugin says");
+    check(!parse_offhand("OFFHAND x 1 a", slots) && !parse_offhand("OFFHAND 0 2 a", slots), "nor from a broken line");
+    check(parse_offhand("OFFHAND 1 1 Iron Shield|Torch||", slots) && slots.names.size() == 4 && slots.active == 1 &&
+              slots.shows && slots.names[0] == "Iron Shield" && slots.names[3].empty(),
+          "four slots, two of them filled");
+    check(next_offhand(slots) == -1, "after the last item comes none");
+    slots.active = -1;
+    check(next_offhand(slots) == 0, "and then the first again");
+    slots.active = 0;
+    check(next_offhand(slots) == 1, "and the one after it");
+    check(parse_offhand("OFFHAND -1 0 |||", slots) && slots.known() && !slots.any() && !slots.shows &&
+              next_offhand(slots) == -1,
+          "all empty");
+    check(two_lines("Iron Shield") == "Iron\nShield" && two_lines("Torch") == "Torch", "long names take two lines");
+
+    StickRadial r;
+    r.show();
+    check(r.step(false, 1, 0, 5).pick < 0 && r.hover < 0, "the push that opened it chooses nothing");
+    r.step(false, 0, 0, 5);
+    check(r.open && r.step(false, 0, 1, 5).moved && r.hover == 0, "after the middle, a push does");
+    check(r.step(false, 0, 0.5f, 5).pick < 0, "half way back it's still up");
+    check(r.step(false, 0, 0, 5).pick == 0 && !r.open, "letting the stick go picks it and closes");
+    r.show();
+    r.step(false, 0, 0, 5);
+    r.step(false, 0, 1, 5);
+    check(r.step(true, 0, 1, 5).pick < 0 && !r.open, "a button closes it without picking");
+
+    SlotTouch touch;
+    const float dt = 1.0f / 72;
+    int touches = 0;
+    for (int i = 0; i < 72; ++i) touches += touch.step(i % 6 < 3 ? 9 : -1, false, dt) == 9;
+    check(touches == 1, "a finger at a slot's edge touches it once");
+    for (int i = 0; i < 36; ++i) touch.step(-1, false, dt);
+    check(touch.step(9, false, dt) == 9 && touch.step(3, false, dt) == 3, "again after leaving, or on to another");
+    for (int i = 0; i < 36; ++i) touch.step(-1, false, dt);
+    check(touch.step(5, true, dt) == -1 && touch.step(5, false, dt) == -1, "nothing with your hands full, nor just after");
+}
+
 void test_radial() {
     using namespace hvr;
     const float dt = 1.0f / 72;
@@ -1692,6 +1734,7 @@ int main() {
 #endif
     test_wall_fade();
     test_text_entry();
+    test_offhand();
     test_radial();
     test_damage_buzz();
     test_teleport();
