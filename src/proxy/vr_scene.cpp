@@ -1,6 +1,7 @@
 #include "vr_scene.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -301,7 +302,7 @@ void Scene::destroy() {
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
     items_[0] = items_[1] = ItemBuffers{};
-    ammo_label_ = reload_label_ = Label{};
+    ammo_label_ = reload_label_ = wrist_label_ = Label{};
     trail_vao_ = trail_vbo_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
@@ -752,7 +753,22 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
             front = transform_point(inverse_rigid(s.frame()), scene.eye).z > 0;
             glr.glUniform4f(u_color_, 1, 1, 1, 1);
         }
-        if (front) draw(kQuadFirst, kQuadCount, vp, scene.screen.model(), 6, nullptr);
+        if (front && scene.hud_without_hotbar) {
+            // The HUD around the hotbar: under it, over it and to its sides.
+            const float* r = scene.hotbar_uv;
+            const float right = r[0] + r[2], top = r[1] + r[3];
+            for (const auto& [u0, v0, u1, v1] : {std::array{0.0f, 0.0f, 1.0f, r[1]}, std::array{0.0f, top, 1.0f, 1.0f},
+                                                 std::array{0.0f, r[1], r[0], top}, std::array{right, r[1], 1.0f, top}}) {
+                if (u1 <= u0 || v1 <= v0) continue;
+                glr.glUniform4f(u_uv_, u0, v0, u1 - u0, v1 - v0);
+                draw(kQuadFirst, kQuadCount, vp, scene.screen.model() *
+                     translation({(u0 + u1) * 0.5f - 0.5f, (v0 + v1) * 0.5f - 0.5f, 0}) * hvr::scale({u1 - u0, v1 - v0, 1}),
+                     6, nullptr);
+            }
+            glr.glUniform4f(u_uv_, 0, 0, 1, 1);
+        } else if (front) {
+            draw(kQuadFirst, kQuadCount, vp, scene.screen.model(), 6, nullptr);
+        }
         if (scene.hotbar) {
             const float* r = scene.hotbar_uv;
             glr.glUniform4f(u_uv_, r[0], r[1], r[2], r[3]);
@@ -794,6 +810,7 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         draw_trails(shared ? depth->view_projection : vp, scene);
         const Mat4& labels = shared ? depth->view_projection : vp;
         if (scene.ammo) draw_label(ammo_label_, labels, scene.ammo_model, scene.ammo_picture, scene.ammo_serial);
+        if (scene.wrist) draw_label(wrist_label_, labels, scene.wrist_model, scene.wrist_picture, scene.wrist_serial);
         if (scene.reload_label) draw_label(reload_label_, labels, scene.reload_label_model, scene.reload_picture, 1);
     }
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));

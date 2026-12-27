@@ -109,6 +109,7 @@ puts it back.
 | Grip of an empty hand, as something thrown flies past it | Catch it |
 | Raise your other hand with a shield | Block; the shield turns to face ahead |
 | Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
+| Turn the back of your other wrist to your eyes | Health, stamina and the time of day show on it, like a watch, and the hotbar over that hand makes way. Reach for the hotbar to bring it back |
 | Open the map | It's a sheet in your other hand; point at it with your main hand |
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
 | Touch the hotbar | Pick that slot. The off hand's slot at the left only shows what's in it; hold Y to change that. Does nothing while both hands hold a weapon or a bow's string, and it's hidden while the VR menu is open |
@@ -121,6 +122,10 @@ VR menu) turns that off, or picks a hotbar slot for each place. If the hips are 
 high or low for you, "Hips below your eyes" moves them. Without the server
 plugin nobody says what's in your hotbar, so they hold slots 1 to 4: right
 shoulder, left shoulder, right hip, left hip.
+
+The wrist display needs the server plugin on the world. The hotbar on your hand has
+Hytale's health bar with it, so both are left off the HUD in front of you. "Leave
+the hotbar off the HUD in front of you" (World tab) brings them back there.
 
 Bows, crossbows and guns show how many shots are left beside your hand: the
 arrows loaded in a crossbow ("3/6"), or the arrows on you for a weapon that

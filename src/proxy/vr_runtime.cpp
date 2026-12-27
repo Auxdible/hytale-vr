@@ -22,6 +22,7 @@
 #include "../core/crossbow_string.h"
 #include "../core/comfort.h"
 #include "../core/wall_fade.h"
+#include "../core/wrist.h"
 #include "../core/controls.h"
 #include "../core/item_fixes.h"
 #include "../core/item_shape.h"
@@ -1125,6 +1126,7 @@ void press_slot(int slot) {
     g_touch.key = 30 + slot;                          // SDL scancodes for 1-9
     g_touch.press_frames = 3;
 }
+bool g_wrist_first = false;  // the wrist display is where the hotbar would be
 float g_show_hotbar = 0;  // seconds left to show the hotbar with the VR menu open
 
 Vec3 g_anchor_head{0, 1.6f, 0};
@@ -2429,6 +2431,7 @@ void place_hotbar(const Settings& s) {
     g_show_hotbar = g_context.menu_open ? std::fmax(g_show_hotbar - g_frame_dt, 0.0f) : 0.0f;
     const bool playing = g_context.game_relative && !g_context.menu_open;
     g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
+    g_view.hud_without_hotbar = g_view.hotbar && s.hotbar_off_hud && playing;
     if (!g_view.hotbar) {
         g_touch.finger = {};
         g_touch.hidden = true;
@@ -2457,6 +2460,12 @@ void place_hotbar(const Settings& s) {
     m.at(0, 2) = back.x, m.at(1, 2) = back.y, m.at(2, 2) = back.z;
     m.at(0, 3) = at.x, m.at(1, 3) = at.y, m.at(2, 3) = at.z;
     g_view.hotbar_model = m * hvr::scale({s.hotbar_width, s.hotbar_width / aspect, 1});
+    if (g_wrist_first) {
+        g_view.hotbar = false;
+        g_touch.finger = {};
+        g_touch.hidden = true;
+        return;
+    }
 
     // A fingertip (the other controller's tip) within a few centimeters of a slot picks it.
     const int finger_hand = s.left_handed ? 0 : 1;
@@ -2506,6 +2515,47 @@ void place_ammo(const Settings& s) {
     g_view.ammo_serial = serial;
     g_view.ammo_model = ammo_place(position_of(hand.pose * translation(kPalm)), ahead,
                                    transform_direction(hand.pose, {0, 1, 0}), main == 1, g_view.eye, picture);
+}
+
+// Health, stamina and the time of day, while you look at the back of the wrist
+// the hotbar floats over. Call after place_hotbar.
+void place_wrist(const Settings& s) {
+    static WristLook look;
+    static WristFace face;
+    static AmmoPicture picture;
+    static uint64_t serial = 0;
+    const int side = s.left_handed ? 1 : 0;
+    const HandView& hand = g_view.hands[side];
+    const WristFace now = wrist_face(g_held);
+    // Never over a menu or the map, nor while that hand is busy.
+    const bool may = s.wrist_display && hand.valid && g_hmd_valid && !now.empty() && g_context.game_relative &&
+                     !g_context.menu_open && !g_two_hands && !g_bow.nocked && !g_bow.drawn && !g_gliding &&
+                     !g_offhand_radial.open && !g_radial.open;
+    // Reaching for the hotbar brings that back.
+    const HandView& other = g_view.hands[1 - side];
+    const bool reaching = (g_view.hotbar || g_wrist_first) && other.valid &&
+                          length(position_of(other.pose) - position_of(g_view.hotbar_model)) < 0.18f;
+    const Mat4 palm = hand.placed ? hand.palm : hand.pose * translation(kPalm);
+    const WristSpot wrist = wrist_spot(palm, side == 0, g_view.arm_scale);
+    const bool was = look.on;
+    const float shown = look.step(wrist, g_hmd, may && !reaching, g_frame_dt);
+    g_view.wrist = shown > 0;
+    if (!g_view.wrist) {
+        g_wrist_first = false;
+        return;
+    }
+    if (look.on && !was) logf("Wrist: health %d, stamina %d, minute %d", now.health, now.stamina, now.minutes);
+    if (!(now == face) || !serial) {
+        face = now;
+        picture = draw_wrist(face);
+        ++serial;
+    }
+    g_view.wrist_picture = &picture;
+    g_view.wrist_serial = serial;
+    g_view.wrist_model = wrist_place(wrist, g_hmd, s.wrist_width * (0.6f + 0.4f * shown), picture);
+    // The hotbar makes way until you look elsewhere, so the two don't take turns.
+    g_wrist_first = g_wrist_first || (g_view.hotbar && in_the_way(g_view.hotbar_model, g_view.wrist_model, g_view.eye));
+    if (g_wrist_first) g_view.hotbar = false;
 }
 
 // The HUD floats ahead of you and catches up when you look well away.
@@ -3615,6 +3665,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.eye = position_of(g_hmd);
         place_hotbar(settings);
         place_ammo(settings);
+        place_wrist(settings);
         // Comfort: the edges darken while the stick moves or turns you.
         const float target = settings.vignette * std::fmax(g_motion, settings.vignette_carried ? g_carried : 0.0f);
         g_vignette += (target - g_vignette) * std::fmin(1.0f, (target > g_vignette ? 6.0f : 3.0f) * g_frame_dt);
@@ -3674,7 +3725,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.sheet = false;
         g_wall_fade = {};
         g_view.light = 1;
-        g_view.target = g_view.arc = g_view.ammo = g_view.reload_label = false;
+        g_view.target = g_view.arc = g_view.ammo = g_view.reload_label = g_view.wrist = false;
         g_view.grip_area = g_view.reload_area = 0;
         g_view.trails[0].clear(), g_view.trails[1].clear(), g_view.strike.clear();
         for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;

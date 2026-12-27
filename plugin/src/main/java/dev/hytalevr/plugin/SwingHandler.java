@@ -23,11 +23,13 @@ import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue;
 import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntityStatTypes;
 import com.hypixel.hytale.server.core.modules.interaction.BlockHarvestUtils;
+import com.hypixel.hytale.server.core.modules.time.WorldTimeResource;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.joml.Vector3d;
 import org.joml.Vector3i;
@@ -371,8 +373,17 @@ final class SwingHandler {
             final EntityStatMap stats = store.getComponent(player, EntityStatMap.getComponentType());
             final EntityStatValue health = stats != null ? stats.get(DefaultEntityStatTypes.getHealth()) : null;
             if (health != null) state.append(HeldKinds.healthFlag(health.get(), health.getMax()));
+            final EntityStatValue stamina = stats != null ? stats.get(DefaultEntityStatTypes.getStamina()) : null;
+            if (stamina != null) state.append(HeldKinds.staminaFlag(stamina.get(), stamina.getMax()));
         } catch (RuntimeException | LinkageError e) {
-            // Only the damage buzz needs it, so the rest still goes out without.
+            // Only the damage buzz and the wrist display need it, so the rest still goes out without.
+        }
+        try {
+            final WorldTimeResource time = store.getResource(WorldTimeResource.getResourceType());
+            final LocalDateTime now = time != null ? time.getGameDateTime() : null;
+            if (now != null) state.append(HeldKinds.timeFlag(now.getHour(), now.getMinute()));
+        } catch (RuntimeException | LinkageError e) {
+            // Likewise.
         }
         return state.toString();
     }

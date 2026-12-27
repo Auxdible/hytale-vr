@@ -12,6 +12,14 @@
 - Eating and drinking start when the food or drink itself reaches your mouth, not
   the hand that holds it. Meat on a bone and bottles go by the end out of your
   fist. Not tried in a headset yet.
+- Health, stamina and the time of day on your wrist: turn the back of your other
+  wrist to your eyes, like looking at a watch. The rim turns red when your health
+  is low. The hotbar over that hand makes way meanwhile. "Health, stamina and
+  time on your wrist" (VR menu) turns it off or sizes it. Needs the server
+  plugin. Not tried in a headset yet.
+- The hotbar and health bar are no longer on the HUD in front of you as well when
+  they're on your hand. "Leave the hotbar off the HUD in front of you" (VR menu)
+  turns that off.
 - Throwing goes by your arm: hold the trigger, throw, and let go. A spear, bomb,
   kunai, dart or stone leaves your hand, the way and as fast as the hand moved,
   where it used to start at your eyes and always fly as hard. Spears no longer

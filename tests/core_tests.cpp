@@ -5,6 +5,7 @@
 #include "../src/core/draw_batch.h"
 #include "../src/core/comfort.h"
 #include "../src/core/wall_fade.h"
+#include "../src/core/wrist.h"
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_map.h"
@@ -1650,6 +1651,64 @@ void test_item_models() {
     check(item_fix(fixes, key) == 0 && item_fix(fixes, 1234) == 1, "and can go back");
 }
 
+void test_wrist() {
+    using namespace hvr;
+    const HeldState held = parse_held("weapon+hp42.30/100.00+stamina7.5/10.0+time875");
+    const WristFace face = wrist_face(held);
+    check(face.health == 43 && face.stamina == 8 && face.minutes == 870 && !face.empty(), "the plugin's numbers reach the wrist");
+    check(face.stamina_bar == 21 && !face.low(), "and fill the bars");
+    check(wrist_face(parse_held("weapon+hp0.20/100.00")).health == 1 && wrist_face(parse_held("weapon+hp20.00/100.00")).low(),
+          "the last bit of health still shows, in red");
+    check(wrist_face(parse_held("weapon")).empty() && wrist_face(parse_held("weapon+stamina/10+hp/+time")).empty() &&
+              draw_wrist({}).rgba.empty(), "nothing from an older plugin or a broken flag");
+    check(clock_text(870) == "2:30 PM" && clock_text(0) == "12:00 AM" && clock_text(725) == "12:05 PM", "the time reads like a clock");
+    const AmmoPicture full = draw_wrist(face), old = draw_wrist(wrist_face(parse_held("weapon+hp10.00/100.00")));
+    check(full.width == old.width && full.height > old.height && full.rgba.size() == static_cast<size_t>(full.width * full.height * 4),
+          "it's only as tall as what it knows");
+    check(draw_wrist(wrist_face(parse_held("weapon+hp5000/5000"))).width > full.width, "a big number has room");
+
+    // Your head looking ahead and down, level with x to the right.
+    const Mat4 head = translation({0, 1.6f, 0}) * rotation_x(-0.9f);
+    const Vec3 eye = position_of(head);
+    // A forearm across your chest, fingers to the other side, palm down.
+    const auto watch = [](bool left) {
+        const float s = left ? 1.0f : -1.0f;
+        Mat4 m;
+        const Vec3 columns[4] = {{0, -s, 0}, {0, 0, 1}, {-s, 0, 0}, {0.02f * s, 1.25f, -0.28f}};  // thumb toward you
+        for (int c = 0; c < 4; ++c) m.at(0, c) = columns[c].x, m.at(1, c) = columns[c].y, m.at(2, c) = columns[c].z;
+        return m;
+    };
+    for (bool left : {true, false}) {
+        const WristSpot wrist = wrist_spot(watch(left), left, 0.0125f);
+        check(wrist.out.y > 0.99f && (wrist.at.x < 0) == left, "the back of the wrist is up, behind the hand");
+        WristLook look;
+        check(look.step(wrist, head, true, 0.05f) == 0, "a glance doesn't bring it up");
+        for (int i = 0; i < 20; ++i) look.step(wrist, head, true, 0.05f);
+        check(look.shown == 1, "a look does");
+        check(look.step(wrist, head, false, 0.01f) == 0, "a menu takes it away at once");
+        // Holding a controller at rest, thumb up, it's turned away.
+        const WristSpot rest = wrist_spot(translation({left ? -0.2f : 0.2f, 1.2f, -0.3f}), left, 0.0125f);
+        for (int i = 0; i < 20; ++i) look.step(rest, head, true, 0.05f);
+        check(look.shown == 0, "hands at rest don't show it");
+    }
+
+    // Facing you, right way up, on the wrist.
+    const WristSpot wrist = wrist_spot(watch(true), true, 0.0125f);
+    const Mat4 place = wrist_place(wrist, head, 0.11f, full);
+    check(length(position_of(place) - wrist.at) < 1e-5f && near(dot(transform_direction(place, {1, 0, 0}), transform_direction(head, {0, 1, 0})), 0) &&
+              dot(transform_direction(place, {0, 1, 0}), transform_direction(head, {0, 1, 0})) > 0 &&
+              dot(transform_direction(place, {0, 0, 1}), eye - wrist.at) > 0, "it sits on the wrist and faces you");
+    // The hotbar, 13 cm over the controller.
+    const Vec3 controller = transform_point(watch(true), {0, 0.025f, -0.07f});
+    const auto bar = [&](Vec3 at) { return label_place(at, {0, 0, -1}, {0.25f, 0.05f, 1}, eye); };
+    check(in_the_way(bar(controller + Vec3{0, 0.13f, 0}), place, eye), "in the watch pose the hotbar would cover it");
+    check(!in_the_way(bar(controller + Vec3{0, 0.13f, -0.3f}), place, eye) &&
+              !in_the_way(bar(controller + Vec3{0.4f, 0.13f, 0}), place, eye), "further off it doesn't");
+    check(!in_the_way(bar(eye + Vec3{0, 0.1f, 0.1f}), place, eye), "nor behind you");
+    const Settings saved = parse_settings("wrist_display = false\nhotbar_off_hud = false\nwrist_width = 9\n");
+    check(!saved.wrist_display && !saved.hotbar_off_hud && near(saved.wrist_width, 0.2f), "its settings are kept");
+}
+
 void test_ammo() {
     using namespace hvr;
     const auto text = [](const char* held) { return ammo_text(parse_held(held)); };
@@ -2398,6 +2457,7 @@ int main() {
     test_two_hands();
     test_bow();
     test_ammo();
+    test_wrist();
     test_item_models();
     test_draw_batch();
 #ifdef TEST_CALL_GUARD

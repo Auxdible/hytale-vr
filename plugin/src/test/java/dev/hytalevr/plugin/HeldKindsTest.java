@@ -15,6 +15,9 @@ class HeldKindsTest {
         assertEquals("+hp0.00/100.00", HeldKinds.healthFlag(-3f, 100f));
         assertEquals("", HeldKinds.healthFlag(5f, 0f));
         assertEquals("", HeldKinds.healthFlag(Float.NaN, 100f));
+        assertEquals("+stamina7.5/10.0", HeldKinds.staminaFlag(7.5f, 10f));
+        assertEquals("", HeldKinds.staminaFlag(7.5f, 0f));
+        assertEquals("+time870", HeldKinds.timeFlag(14, 30));
     }
 
     @Test
