@@ -2289,7 +2289,6 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const float k = item_unit(s) * std::max(s.world_scale, 0.1f);
         setup.own_reach = held->item.reach * k;
         setup.own_tail = held->item.tail * k;
-        setup.own_flash = held::flash_shift(held->item);
         setup.own_model = item_fix_key(held->item.info.id);
     }
 }
@@ -2696,6 +2695,10 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (fix & 1) mesh = mesh * (item.aimed ? rotation_z(3.14159265f) : rotation_y(3.14159265f));
         if (fix & 2) mesh = mesh * rotation_x(3.14159265f);
         show_item(s, hand, mesh);
+        // Hytale's effects on it, a gun's muzzle flash moved to its barrel.
+        setup.own_place[hand] = inverse_rigid(g_hmd) * mesh * scale({unit, unit, unit}) *
+                                translation({0, held::flash_shift(item), 0}) * item.hold;
+        setup.own_placed[hand] = true;
         // A shield turns around its handle inside the fist.
         close_fist(s, hand, palm, shield ? fist : axes, item.fist);
     }

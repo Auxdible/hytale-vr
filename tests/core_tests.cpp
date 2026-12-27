@@ -166,6 +166,19 @@ void test_stick() {
                              "maxDepth = max(depth < hvrCull.z ? max(1.0, hvrCull.z) : depth, maxDepth);\n",
               "hidden things tested for both eyes");
         check(!add_culling_fix(culling), "culling fix only once");
+        std::string trail = "void beginFXVertex(out int config)\n{\n}\np = vertTopLeftPosition;\n"
+                            "mat4 viewMatrix = isFirstPerson == 1 ? FirstPersonViewMatrix : ViewMatrix;\n";
+        std::string sparks = "void beginFXVertex(out int config)\n{\n}\n"
+                             "mat4 viewMatrix = isFirstPerson == 1 ? FirstPersonViewMatrix : ViewMatrix;\n"
+                             "positionVS.xyz += offsetVS;\n";
+        check(add_held_effects_fix(trail) && add_held_effects_fix(sparks) &&
+                  trail.rfind("uniform mat4 hvrOtherHand;\nuniform vec4 hvrHeldAt[2];\nvoid beginFXVertex", 0) == 0 &&
+                  trail.find("(hvrOther ? hvrOtherHand : FirstPersonViewMatrix)") != std::string::npos &&
+                  trail.find("vertBottomRightPosition") != std::string::npos &&
+                  sparks.find("vertBottomRightPosition") == std::string::npos &&
+                  sparks.find("offsetVS * length(viewMatrix[0].xyz)") != std::string::npos,
+              "each hand's item has its own effects");
+        check(!add_held_effects_fix(trail) && !add_held_effects_fix(sparks), "held effects fix only once");
         std::string ripple = "uniform float uDistortionAmplitude;\ncos(texCoords.x * uDistortionFrequency)\n"
                              "sin(texCoords.y * uDistortionFrequency)\n";
         check(add_ripple_fix(ripple) && ripple.find("(texCoords.x + hvrViewCenter.x)") != std::string::npos,

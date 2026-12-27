@@ -165,6 +165,7 @@ constexpr GLenum VENDOR = 0x1F00, RENDERER = 0x1F01, VERSION = 0x1F02, SHADING_L
     X(void, glUniform2f, (GLint location, GLfloat v0, GLfloat v1))                                           \
     X(void, glUniform3f, (GLint location, GLfloat v0, GLfloat v1, GLfloat v2))                               \
     X(void, glUniform4f, (GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3))                   \
+    X(void, glUniform4fv, (GLint location, GLsizei count, const GLfloat* value))                             \
     X(void, glUniformMatrix4fv, (GLint location, GLsizei count, GLboolean transpose, const GLfloat* value))  \
     X(void, glGenVertexArrays, (GLsizei n, GLuint * arrays))                                                 \
     X(void, glDeleteVertexArrays, (GLsizei n, const GLuint* arrays))                                         \

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Charged moves glow where they should: Hytale's rings, sparks and trails sit on
+  the blade, bow or barrel in your hand, where they used to float above it (half
+  a meter up on a bow), and each dagger gets its own. They also match the item's
+  size in your hand.
 - Blocking holds things in front of you: your shield turns around its handle to
   face ahead, where it used to stay edge-on, and a sword, dagger, mace,
   battleaxe or spear crosses in front of you. A weapon held in both hands stays
