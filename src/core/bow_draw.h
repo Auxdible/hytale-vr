@@ -25,11 +25,12 @@ constexpr float bow_hold(int step, bool quick) {
     return 0.15f + kBowSteps[step] * kQuickDraw / kBowSteps[kBowStepCount - 1] + (step == kBowStepCount - 1 ? 0.04f : 0.0f);
 }
 constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
+constexpr float kFullPower = 0.75f * kFullDraw;  // a pull this long already shoots as hard as it can
 
 // The strength a pull (meters) asks for, 1 to 5. The last fifth or so of the
 // way is all full strength, so short arms and a hand at the cheek reach it.
 inline int bow_strength(float pull) {
-    const float part = std::clamp(pull / (0.75f * kFullDraw), 0.0f, 1.0f);
+    const float part = std::clamp(pull / kFullPower, 0.0f, 1.0f);
     return std::clamp(1 + static_cast<int>(part * (kBowStepCount - 1) + 0.001f), 1, kBowStepCount);
 }
 
@@ -40,6 +41,7 @@ struct BowDraw {
     float buzz = 0;          // seconds to the next creak in the string hand
     float held = 0;          // seconds the button has been through to Hytale
     int step = 0;            // how many of its strengths have passed
+    int ready = 0;           // the strength a shot would have now: as far as you and Hytale both are
     int wanted = 0;          // the strength you let go at
     float from = 0;          // how far the string hand was when it took the string
     float rest = 0;          // seconds before the next draw, so Hytale sees the button up
@@ -47,7 +49,8 @@ struct BowDraw {
 
     struct Out {
         bool took = false;     // the string, just now
-        bool stepped = false;  // reached the next strength
+        bool stepped = false;  // Hytale reached the next strength
+        bool stronger = false; // a shot now would be one strength harder than a moment ago
         bool let_go = false;   // your hand let go of the string
     };
 
@@ -72,6 +75,12 @@ struct BowDraw {
             // up. A quick bow waits for a real pull, or a tug would shoot hard.
             if (nocked && !drawn && rest <= 0 && (pull > from + (quick ? 0.1f : kTug) || pull > 0.3f)) drawn = true;
             last_pull = pull;
+            if (drawn) {
+                const int now = std::min(step, bow_strength(pull));
+                if (now > ready) ready = now, out.stronger = true;
+                // A hand that shakes at a step's edge doesn't lose it.
+                else ready = std::min(ready, std::min(step, bow_strength(pull + 0.03f)));
+            }
             return out;
         }
         if (quick && nocked && rest <= 0 && last_pull > from + kTug) drawn = true;  // a short tug shoots too
@@ -86,6 +95,9 @@ struct BowDraw {
         }
         return out;
     }
+
+    // Pulled as far as it counts: more changes nothing.
+    bool full() const { return nocked && drawn && ready == kBowStepCount; }
 
     // How strong a shot would be now, 0 to 1, rising smoothly between steps.
     float power() const {
