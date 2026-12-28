@@ -15,6 +15,16 @@
   camera looks, which was down along your hand, and a dagger's pounce went about
   half as far that way. Now the camera looks level as you let go, then at your
   target. Not tried in a headset yet.
+- Your inventory is a backpack. Tap X, or squeeze a grip at the small of your
+  back, and it stands open in front of you with everything in it as real things
+  in pockets: the hotbar in front, the bag's rows behind it, Hytale's backpack
+  upgrade at the top, armor on the left and the off hand's slots on the right.
+  Grip takes a stack out and letting go puts it down, swaps it or, away from the
+  pack, throws it out. The trigger takes half, and the other button puts down one
+  at a time. Hold the bag itself to move it. You can still walk and turn. Holding
+  X opens Hytale's own inventory, where crafting stays. "Open your inventory as a
+  backpack" (Interactions tab) turns it off, with a size under it. Needs the
+  server plugin of this same build. Not tried in the game yet.
 - Reload a crossbow by hand: hold your other hand's trigger at the yellow spot,
   pull the string back until it clicks, and Hytale loads the arrows. That trigger
   does nothing else until you let go. Just touching the spot, squeezing the grip

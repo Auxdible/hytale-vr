@@ -87,7 +87,11 @@ puts it back.
 | Right stick | Turn (in the world; flick up/down for the hotbar), look, or scroll in menus |
 | A | Jump |
 | B | Back (Esc) |
-| X | Inventory |
+| X (tap), or either grip with that hand at the small of your back | Open your inventory as a backpack in front of you. X or B closes it |
+| X (hold) | Hytale's own inventory screen, with its crafting |
+| In the backpack: grip | Take a whole stack out; let go at another pocket to put it there or swap, away from the pack to throw it out |
+| In the backpack: trigger | Take half of a stack. While you carry something, the other button puts one down |
+| In the backpack: grip on the bag itself | Move the pack |
 | Y (tap) | VR menu |
 | Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, off hand, creative tools, or a command |
 | Left grip | Crouch (or crouch for real) |

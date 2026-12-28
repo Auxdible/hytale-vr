@@ -1,0 +1,543 @@
+// Your inventory as a backpack: it stands open in front of you with everything
+// in it as real things in rows of pockets, and your hands take them out, move
+// them about and throw them away. The server plugin knows what's in it and
+// makes the moves; this decides where the pockets are and what your hands are
+// doing there. Platform-free.
+//
+// Places here are in the pack's own frame, in meters: the origin at the middle
+// of the hotbar's row, over the mouth of the bag, +y up, +z toward you.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "blocky_model.h"
+#include "vrmath.h"
+
+namespace hvr {
+
+// Hytale's numbers for the parts of an inventory.
+constexpr int kPackHotbar = -1, kPackBag = -2, kPackArmor = -3, kPackOffhand = -5, kPackUpgrade = -9;
+
+struct PackPlace {
+    int section = 0, slot = -1;
+    bool operator==(const PackPlace& o) const { return section == o.section && slot == o.slot; }
+    bool operator!=(const PackPlace& o) const { return !(*this == o); }
+};
+
+struct PackItem {
+    int key = 0;  // the number of its look, 0 for an empty pocket
+    int count = 0, most = 1;
+    int wear = -1;  // how whole it is, 0..99, or -1
+    std::string name;
+};
+
+struct Pocket {
+    PackPlace place;
+    Vec3 at;
+    Mat4 turn;  // +z out of it, toward you
+    PackItem item;
+};
+
+class Backpack {
+public:
+    static constexpr float kPitch = 0.078f;  // from one pocket to the next, at size 1
+    static constexpr float kTouch = 0.052f;  // how near a hand is at a pocket, and how much further it stays
+    static constexpr float kStay = 0.012f;
+    static constexpr float kThrowOut = 0.2f; // let go this far from every pocket, and the bag, it's thrown out
+    static constexpr float kPatience = 0.9f; // seconds a move shows before the plugin has said so
+    static constexpr float kUnseen = 0.8f;   // seconds a hand may be out of sight with something in it
+
+    struct Hand {
+        bool valid = false;
+        bool grip = false, trigger = false;  // the buttons, held
+        Vec3 tip;                            // where it touches things
+    };
+    struct Move {
+        PackPlace from, to;  // to.slot -1: thrown out
+        int count = 0, key = 0;
+        int id = 0;
+    };
+    // What a hand has out of its pocket. It stays in the inventory until it's put somewhere.
+    struct Carry {
+        PackPlace from;
+        int count = 0;  // 0: nothing
+        PackItem item;
+        bool by_trigger = false;
+        float unseen = 0;
+    };
+    struct Out {
+        std::vector<Move> moves;
+        bool over[2] = {}, took[2] = {}, put[2] = {}, back[2] = {}, refused[2] = {}, threw[2] = {};
+        bool grabbed_bag[2] = {};
+    };
+
+    std::vector<Pocket> pockets;
+    std::map<int, std::string> looks;  // the plugin's descriptions, for drawing
+    std::string bag;                   // and of the pack itself
+    int active = -1;                   // the hotbar's slot in your hand
+    bool known = false, refused = false;  // the plugin has said what's in it, or that you may not
+    Carry carry[2];
+    int over[2] = {-1, -1};            // the pocket each hand is at
+    bool holding_bag[2] = {};
+    uint64_t layout = 0;               // changes with where the pockets are
+
+    float size() const { return size_; }
+    void set_size(float size) {
+        if (std::fabs(size - size_) < 1e-4f) return;
+        size_ = size;
+        lay_out();
+    }
+
+    // Asks for everything anew. id: the open message's, which the plugin repeats.
+    void forget(int id = 0) {
+        const float size = size_;
+        const uint64_t layout_before = layout;
+        *this = Backpack{};
+        size_ = size;
+        layout = layout_before + 1;
+        opening_ = id;
+    }
+
+    // A PACK line from the plugin. False for anything else.
+    bool take(const std::string& line) {
+        if (line.rfind("PACK ", 0) != 0) return false;
+        const char* rest = line.c_str() + 5;
+        int v[7] = {}, used = 0;
+        if (std::sscanf(rest, "open %d", &v[0]) == 1) {
+            if (v[0] == opening_) opened_ = true;
+        } else if (line == "PACK none") {
+            refused = true;
+        } else if (!opened_) {
+            // Of the last time it was open.
+        } else if (line.rfind("PACK bag ", 0) == 0) {
+            bag = line.substr(9);
+        } else if (std::sscanf(rest, "look %d %n", &v[0], &used) == 1 && used > 0) {
+            looks[v[0]] = rest + used;
+        } else if (std::sscanf(rest, "shape %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) {
+            for (int i = 0; i < 5; ++i) v[i] = std::clamp(v[i], 0, 90);
+            active = v[5];
+            const bool same = std::equal(v, v + 5, counts_);
+            std::copy(v, v + 5, counts_);
+            if (!same || pockets.empty()) lay_out();
+            known = true;
+        } else if (std::sscanf(rest, "slot %d %d %d%n", &v[0], &v[1], &v[2], &used) == 3) {
+            PackItem item;
+            item.key = v[2];
+            if (item.key > 0) {
+                const char* more = rest + used;
+                used = 0;
+                if (std::sscanf(more, "%d %d %d %n", &item.count, &item.most, &item.wear, &used) != 3 || used <= 0) return true;
+                item.name = more + used;
+            }
+            if (Pocket* p = find({v[0], v[1]})) p->item = item;
+        } else if (char word[16] = {}; std::sscanf(rest, "done %d %15s", &v[0], word) == 2) {
+            const std::string how = word;
+            for (size_t i = 0; i < going_.size(); ++i) {
+                if (going_[i].move.id != v[0]) continue;
+                if (how == "later") {
+                    going_[i].left = 0.4f;  // Hytale puts the weapon in your hand away first
+                } else {
+                    if (how != "yes" && going_[i].hand >= 0) failed_[going_[i].hand] = true;
+                    going_.erase(going_.begin() + static_cast<ptrdiff_t>(i));
+                }
+                break;
+            }
+        }
+        return true;
+    }
+
+    Pocket* find(PackPlace place) {
+        for (Pocket& p : pockets)
+            if (p.place == place) return &p;
+        return nullptr;
+    }
+
+    // What a pocket shows: what's in it, less what's in your hands, with what's on its way.
+    PackItem shown(const Pocket& pocket) const {
+        PackItem item = pocket.item;
+        for (const Carry& c : carry)
+            if (c.count > 0 && c.from == pocket.place) item.count -= c.count;
+        for (const Going& g : going_) {
+            if (g.move.from == pocket.place) {
+                item.count -= g.move.count;
+                if (item.count <= 0 && g.back.key) item = g.back;  // swapped
+            } else if (g.move.to == pocket.place) {
+                if (item.key == g.item.key) item.count = std::min(item.count + g.move.count, item.most);
+                else item = g.item, item.count = g.move.count;
+            }
+        }
+        if (item.key == 0 || item.count <= 0) return {};
+        return item;
+    }
+
+    Out step(const Hand hands[2], int next_id, float dt) {
+        Out out;
+        for (size_t i = going_.size(); i-- > 0;)
+            if ((going_[i].left -= dt) <= 0) going_.erase(going_.begin() + static_cast<ptrdiff_t>(i));
+        for (int h = 0; h < 2; ++h) {
+            if (failed_[h]) out.refused[h] = true, failed_[h] = false;
+            hand(hands[h], h, next_id, dt, out);
+        }
+        return out;
+    }
+
+    // Lets go of everything, back where it came from.
+    void let_go() {
+        for (int h = 0; h < 2; ++h) carry[h] = {}, over[h] = -1, holding_bag[h] = false;
+    }
+
+    // Whether a hand is at the bag under the pockets.
+    bool at_bag(Vec3 p) const {
+        const float k = size_;
+        return std::fabs(p.x) < 0.24f * k && p.y < -0.055f * k && p.y > -0.42f * k && std::fabs(p.z + 0.04f * k) < 0.19f * k;
+    }
+
+    // The lowest and highest of the pockets, for placing it before you.
+    float low() const { return low_; }
+    float high() const { return high_; }
+
+private:
+    struct Going {
+        Move move;
+        PackItem item, back;  // what's moved, and what comes back in its place
+        float left = kPatience;
+        int hand = -1;
+    };
+
+    int near_pocket(Vec3 p, float reach) const {
+        int best = -1;
+        for (size_t i = 0; i < pockets.size(); ++i) {
+            const float d = length(p - pockets[i].at);
+            if (d < reach) reach = d, best = static_cast<int>(i);
+        }
+        return best;
+    }
+
+    void hand(const Hand& in, int h, int& next_id, float dt, Out& out) {
+        const bool pressed[2] = {in.grip && !was_[h][0], in.trigger && !was_[h][1]};
+        was_[h][0] = in.grip, was_[h][1] = in.trigger;
+        Carry& c = carry[h];
+        if (!in.grip) holding_bag[h] = false;
+        if (!in.valid) {
+            over[h] = -1;
+            // Out of the cameras' sight for a moment it keeps what it has.
+            if (c.count > 0 && (c.unseen += dt) > kUnseen) c = {}, out.back[h] = true;
+            return;
+        }
+        c.unseen = 0;
+        const int before = over[h];
+        const int closest = near_pocket(in.tip, kTouch * size_);
+        const auto still_at = [&](int i) {
+            return i >= 0 && i < static_cast<int>(pockets.size()) &&
+                   length(in.tip - pockets[static_cast<size_t>(i)].at) < (kTouch + kStay) * size_;
+        };
+        // Between two pockets it doesn't flicker from one to the other.
+        if (closest >= 0 && still_at(before) &&
+            length(in.tip - pockets[static_cast<size_t>(closest)].at) + kStay * size_ >
+                length(in.tip - pockets[static_cast<size_t>(before)].at))
+            over[h] = before;
+        else
+            over[h] = closest >= 0 ? closest : still_at(before) ? before : -1;
+        if (holding_bag[h]) over[h] = -1;
+        out.over[h] = over[h] >= 0 && over[h] != before;
+        Pocket* at = over[h] >= 0 ? &pockets[static_cast<size_t>(over[h])] : nullptr;
+
+        if (c.count <= 0) {
+            if (holding_bag[h] || (!pressed[0] && !pressed[1])) return;
+            const PackItem there = at ? shown(*at) : PackItem{};
+            // Something on its way here isn't here yet.
+            if (at && there.key && there.key == at->item.key && !moving(at->place)) {
+                c.from = at->place;
+                c.item = there;
+                c.by_trigger = !pressed[0];
+                c.count = pressed[0] ? there.count : (there.count + 1) / 2;
+                out.took[h] = true;
+            } else if (!at && pressed[0] && at_bag(in.tip)) {
+                holding_bag[h] = true;
+                out.grabbed_bag[h] = true;
+            }
+            return;
+        }
+
+        const Pocket* source = find(c.from);
+        if (!source || source->item.key != c.item.key || source->item.count < c.count) {
+            // It's gone from there: used up, or taken by something else.
+            c = {};
+            out.back[h] = true;
+            return;
+        }
+        // The other button puts them down one at a time.
+        if (pressed[c.by_trigger ? 0 : 1] && at && at->place != c.from) {
+            const PackItem there = shown(*at);
+            if (c.count > 0 && fits(*at, c.item) && (!there.key || (there.key == c.item.key && there.count < there.most))) {
+                go(c, at->place, 1, {}, h, next_id, out);
+                out.put[h] = true;
+            } else {
+                out.refused[h] = true;
+            }
+            if (c.count <= 0) c = {};
+            return;
+        }
+        if (c.by_trigger ? in.trigger : in.grip) return;
+
+        if (!at) {
+            if (near_pocket(in.tip, kThrowOut * size_) >= 0 || at_bag(in.tip)) {
+                out.back[h] = true;
+            } else {
+                go(c, {}, c.count, {}, h, next_id, out);
+                out.threw[h] = true;
+            }
+        } else if (at->place == c.from) {
+            out.back[h] = true;
+        } else {
+            const PackItem there = shown(*at);
+            const bool other = there.key && there.key != c.item.key;
+            const bool all = c.count == source->item.count;
+            // Only a whole stack trades places, and nothing under one that's still in your other hand.
+            if (!fits(*at, c.item) || moving(at->place) || (other && (!all || carried_from(at->place, h))) ||
+                (there.key == c.item.key && there.count >= there.most)) {
+                out.refused[h] = true;
+            } else {
+                go(c, at->place, c.count, other ? there : PackItem{}, h, next_id, out);
+                out.put[h] = true;
+            }
+        }
+        c = {};
+    }
+
+    // Only the plugin knows what each armor pocket takes, but stacks go in none.
+    static bool fits(const Pocket& at, const PackItem& item) { return at.place.section != kPackArmor || item.most <= 1; }
+
+    bool moving(PackPlace place) const {
+        for (const Going& g : going_)
+            if ((g.move.from == place || g.move.to == place) && g.back.key) return true;
+        return false;
+    }
+    bool carried_from(PackPlace place, int but) const {
+        const Carry& c = carry[1 - but];
+        return c.count > 0 && c.from == place;
+    }
+
+    void go(Carry& c, PackPlace to, int count, PackItem back, int h, int& next_id, Out& out) {
+        Going g;
+        g.move = {c.from, to, count, c.item.key, ++next_id};
+        g.item = c.item;
+        g.back = back;
+        g.hand = h;
+        out.moves.push_back(g.move);
+        going_.push_back(g);
+        c.count -= count;
+    }
+
+    // Rows that rise from the bag like seats in a theater, bent around you: the
+    // hotbar at the front, the bag's four rows over it, and the backpack
+    // upgrade's over those. Armor stands on the left, the off hand's on the right.
+    void lay_out() {
+        std::map<int, std::map<int, PackItem>> kept;
+        for (const Pocket& p : pockets) kept[p.place.section][p.place.slot] = p.item;
+        pockets.clear();
+        ++layout;
+        over[0] = over[1] = -1;
+        const float pitch = kPitch * size_, bend = 0.6f;
+        const int hotbar = counts_[0], storage = counts_[1], upgrade = counts_[2], offhand = counts_[3], armor = counts_[4];
+        Vec3 row{0, 0, 0};
+        int rows = 0;
+        const auto lean = [&] { return std::max(50.0f - 6.0f * static_cast<float>(rows), 8.0f) * 3.14159265f / 180.0f; };
+        const auto put = [&](PackPlace place, float column) {
+            const float around = column * pitch / bend;
+            Pocket p;
+            p.place = place;
+            p.turn = rotation_y(-around) * rotation_x(-lean());
+            p.at = row + Vec3{bend * std::sin(around), 0, bend * (1 - std::cos(around))};
+            p.item = kept[place.section][place.slot];
+            pockets.push_back(p);
+        };
+        const auto up = [&](float by) {
+            row = row + Vec3{0, std::cos(lean()), -std::sin(lean())} * (by * pitch);
+            ++rows;
+        };
+        const auto across = [&](int section, int first, int count, int wide) {
+            const int here = std::min(count - first, wide);
+            for (int i = 0; i < here; ++i)
+                put({section, first + i}, static_cast<float>(i) - 0.5f * static_cast<float>(wide - 1));
+        };
+        const int wide = 9;
+        low_ = 0;
+        across(kPackHotbar, 0, hotbar, std::max(std::min(hotbar, wide), 1));
+        up(1.3f);
+        const int bag_rows = (storage + wide - 1) / wide;
+        // Hytale's first row is the top one.
+        for (int r = std::max({bag_rows, armor, offhand}) - 1; r >= 0; --r) {
+            if (r < bag_rows) across(kPackBag, r * wide, storage, wide);
+            if (r < armor) put({kPackArmor, r}, -5.3f);
+            if (r < offhand) put({kPackOffhand, r}, 5.3f);
+            high_ = row.y;
+            up(r > 0 ? 1.0f : 1.3f);
+        }
+        for (int r = (upgrade + wide - 1) / wide - 1; r >= 0; --r) {
+            across(kPackUpgrade, r * wide, upgrade, wide);
+            high_ = row.y;
+            up(1.0f);
+        }
+    }
+
+    float size_ = 1, low_ = 0, high_ = 0;
+    int counts_[5] = {};
+    int opening_ = 0;
+    bool opened_ = false;
+    bool was_[2][2] = {{true, true}, {true, true}};  // a button that's down as it opens does nothing
+    bool failed_[2] = {};
+    std::vector<Going> going_;
+};
+
+// The button that opens it: a tap for the backpack, held for Hytale's own
+// inventory screen, as it always did where there's no backpack.
+struct PackButton {
+    static constexpr float kHold = 0.4f;
+    struct Out {
+        bool toggle = false, key = false;  // Hytale's inventory key is down
+    };
+    Out step(bool down, bool can, float dt) {
+        Out out;
+        if (down && !was_) ours_ = can, held_ = 0;
+        if (down) held_ += dt;
+        out.key = down && (!ours_ || held_ >= kHold);
+        out.toggle = !down && was_ && ours_ && can && held_ < kHold;
+        was_ = down;
+        return out;
+    }
+
+private:
+    bool was_ = true, ours_ = false;
+    float held_ = 0;
+};
+
+// Where the pack stands when it opens: at arm's reach the way you face, its
+// middle at your chest. Standing space.
+inline Mat4 pack_before_you(Vec3 eye, float yaw, float low, float high) {
+    const Vec3 ahead{-std::sin(yaw), 0, -std::cos(yaw)};
+    return translation(eye + ahead * 0.42f + Vec3{0, -0.30f - 0.5f * (low + high), 0}) * rotation_y(yaw);
+}
+
+// The same, carried by a hand that has hold of it: grip is where, in the
+// pack's frame. It keeps facing you.
+inline Mat4 pack_in_hand(Vec3 hand, Vec3 grip, Vec3 eye, float yaw_before) {
+    const Vec3 to = hand - eye;
+    const float flat = std::sqrt(to.x * to.x + to.z * to.z);
+    const float yaw = flat > 0.12f ? std::atan2(-to.x, -to.z) : yaw_before;
+    return translation(hand) * rotation_y(yaw) * translation(grip * -1.0f);
+}
+
+// Your hand at the small of your back, where the pack hangs: under the reach
+// over your shoulders and between your hips (see on_body and body_place).
+inline bool at_pack_on_back(Vec3 at) {
+    if (at.z < 0.12f || at.z > 0.5f) return false;
+    const float side = std::fabs(at.x);
+    return (side < 0.22f && at.y < -0.24f && at.y > -0.38f) || (side < 0.08f && at.y < -0.24f && at.y > -0.65f);
+}
+
+// An item in a pocket, from its mesh to the pocket's frame: its broad side
+// toward you, a long one from corner to corner, a block turned to show three sides.
+inline Mat4 in_pocket(const blocky::Bounds& mesh, float size) {
+    constexpr float kDegree = 3.14159265f / 180.0f;
+    const Vec3 e = mesh.extent();
+    const float most = std::max({e.x, e.y, e.z, 1e-3f}), least = std::min({e.x, e.y, e.z});
+    Mat4 turn;
+    float room = 1;
+    if (least > 0.6f * most) {
+        turn = rotation_x(25 * kDegree) * rotation_y(35 * kDegree);
+        room = 0.72f;
+    } else {
+        if (e.z > e.x) turn = rotation_y(90 * kDegree);
+        const float across = std::max(e.x, e.z);
+        if (std::min(across, e.y) < 0.55f * std::max(across, e.y)) {
+            turn = rotation_z((e.y > across ? -45.0f : 45.0f) * kDegree) * turn;
+            room = 1.2f;
+        }
+    }
+    const float k = size * room / most;
+    return turn * scale({k, k, k}) * translation(mesh.center() * -1.0f);
+}
+
+// The bag under the pockets, from its mesh to the pack's frame. Hytale's
+// packs are modeled with their front, the flap and pockets, toward +z: toward you.
+inline Mat4 bag_under(const blocky::Bounds& mesh, float size) {
+    const Vec3 e = mesh.extent(), middle = mesh.center();
+    const float k = 0.40f * size / std::max({e.x, e.y, 1e-3f});
+    return translation({0, -0.05f * size, -0.05f * size}) * scale({k, k, k}) *
+           translation(Vec3{-middle.x, -mesh.high.y, -middle.z});
+}
+
+// --- How the pockets look ---
+
+enum PocketLook { kPlainPocket, kBeltPocket, kHeldPocket, kHeadPocket, kChestPocket, kHandsPocket, kLegsPocket, kOffhandPocket,
+                  kPocketLooks };
+constexpr int kPocketTexels = 16;
+
+inline int pocket_look(PackPlace place, int active) {
+    if (place.section == kPackHotbar) return place.slot == active ? kHeldPocket : kBeltPocket;
+    if (place.section == kPackArmor) return kHeadPocket + std::clamp(place.slot, 0, 3);
+    return place.section == kPackOffhand ? kOffhandPocket : kPlainPocket;
+}
+
+// One tile for each look, side by side: stitched leather with a dark middle,
+// and a faint shape of what belongs there. Top row first.
+inline std::vector<uint8_t> draw_pockets() {
+    static constexpr const char* kShapes[kPocketLooks] = {
+        "", "", "",
+        "..######.." ".########." ".########." ".##....##." ".##....##." ".##....##." "..#....#.." "..........",
+        "##......##" "####..####" "##########" ".########." ".########." ".########." ".########." "..######..",
+        ".##....##." ".##....##." ".##....##." "###....###" "###....###" "###....###" "##......##" "..........",
+        ".########." ".########." ".###..###." ".##....##." ".##....##." ".##....##." ".##....##." ".##....##.",
+        ".########." ".########." ".########." ".########." ".########." "..######.." "...####..." "....##....",
+    };
+    const int n = kPocketTexels, width = n * kPocketLooks;
+    std::vector<uint8_t> rgba(static_cast<size_t>(width * n * 4));
+    for (int look = 0; look < kPocketLooks; ++look)
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const int in = std::min({x, y, n - 1 - x, n - 1 - y});  // from the edge
+                const bool grain = ((x * 7 + y * 13 + look * 5) % 11) < 3;
+                int r = 116, g = 76, b = 46;  // leather
+                if (look == kBeltPocket) r = 142, g = 96, b = 54;
+                if (look == kHeldPocket) r = 226, g = 178, b = 74;
+                if (grain) r = r * 9 / 10, g = g * 9 / 10, b = b * 9 / 10;
+                if (in == 0) r = r * 6 / 10, g = g * 6 / 10, b = b * 6 / 10;
+                if (in == 1 && (x + y) % 3 == 0) r = 214, g = 188, b = 140;  // stitches
+                if (in >= 2) {
+                    r = 50, g = 35, b = 26;
+                    if (grain) r = 45, g = 31, b = 23;
+                    if (y == 2) r = 30, g = 21, b = 16;  // the shadow of its edge
+                    const int sx = x - 3, sy = y - 4;
+                    if (look >= kHeadPocket && sx >= 0 && sx < 10 && sy >= 0 && sy < 8 && kShapes[look][sy * 10 + sx] == '#')
+                        r = 92, g = 70, b = 54;
+                }
+                uint8_t* to = &rgba[static_cast<size_t>((y * width + look * n + x) * 4)];
+                to[0] = static_cast<uint8_t>(r), to[1] = static_cast<uint8_t>(g), to[2] = static_cast<uint8_t>(b), to[3] = 255;
+            }
+    return rgba;
+}
+
+// Every pocket's square in the pack's frame, for a texture from draw_pockets.
+inline void build_pockets(const Backpack& pack, std::vector<blocky::Vertex>& out) {
+    out.clear();
+    const float half = 0.48f * Backpack::kPitch * pack.size(), back = -0.018f * pack.size();
+    for (const Pocket& p : pack.pockets) {
+        const float wide = 1.0f / static_cast<float>(kPocketLooks);
+        const float left = static_cast<float>(pocket_look(p.place, pack.active)) * wide;
+        const auto corner = [&](float x, float y) {
+            const Vec3 at = p.at + transform_direction(p.turn, {x * half, y * half, back});
+            out.push_back({at.x, at.y, at.z, left + wide * (0.002f + 0.996f * (0.5f + 0.5f * x)), 0.5f - 0.5f * y});
+        };
+        corner(-1, -1), corner(1, -1), corner(1, 1);
+        corner(-1, -1), corner(1, 1), corner(-1, 1);
+    }
+}
+
+}  // namespace hvr

@@ -20,6 +20,7 @@
 
 #include "../core/action_aim.h"
 #include "../core/anvil.h"
+#include "../core/backpack.h"
 #include "../core/bow_draw.h"
 #include "../core/crossbow_string.h"
 #include "../core/comfort.h"
@@ -292,7 +293,7 @@ void shutdown_now() {
     logf("SteamVR session ended");
 }
 
-Pressed boolean(::vr::VRActionHandle_t action) {
+Pressed read_button(::vr::VRActionHandle_t action) {
     ::vr::InputDigitalActionData_t data{};
     Pressed result;
     if (action && ::vr::VRInput()->GetDigitalActionData(action, &data, sizeof(data), ::vr::k_ulInvalidInputValueHandle) ==
@@ -301,6 +302,23 @@ Pressed boolean(::vr::VRActionHandle_t action) {
         result.pressed = data.bState && data.bChanged;
     }
     return result;
+}
+
+// The buttons that belong to your backpack while it's open: both triggers, both
+// grips and B. Each does nothing else until it's let go after that, too.
+constexpr int kPackButtons = 5;
+bool g_pack_has[kPackButtons] = {};
+
+::vr::VRActionHandle_t pack_action(int i) {
+    const ::vr::VRActionHandle_t actions[kPackButtons] = {g_actions.crouch, g_actions.hotbar_next, g_actions.secondary,
+                                                          g_actions.primary, g_actions.back};
+    return actions[i];
+}
+
+Pressed boolean(::vr::VRActionHandle_t action) {
+    for (int i = 0; i < kPackButtons; ++i)
+        if (g_pack_has[i] && pack_action(i) == action) return {};
+    return read_button(action);
 }
 
 void stick(::vr::VRActionHandle_t action, float& x, float& y) {
@@ -512,6 +530,19 @@ void take_anvil(const AnvilSpot& spot) {
     g_anvil_place.at = at, g_anvil_place.front = spot.front, g_anvil_place.along = spot.along;
 }
 
+// Your inventory as a backpack in front of you (see Backpack).
+Backpack g_pack;
+PackButton g_pack_button;
+bool g_pack_open = false, g_pack_placed = false;
+Mat4 g_pack_frame;            // the pack's frame, standing space
+float g_pack_yaw = 0;
+Vec3 g_pack_grip[2];          // where each hand has hold of the bag, in that frame
+Mat4 g_pack_turn[2];          // how what each hand took out sits in it
+int g_pack_id = 0;
+uint64_t g_pack_opened_at = 0, g_pack_looked_at = 0;
+bool g_pack_key = false;      // Hytale's own inventory key is down
+int g_pack_key_frames = 0;    // and for how much longer, by itself
+
 void poll_plugin(const Settings& s) {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
@@ -604,7 +635,7 @@ void poll_plugin(const Settings& s) {
             items::take_file(line);
             continue;
         }
-        if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar)) continue;
+        if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar) || g_pack.take(line)) continue;
         if (AnvilSpot spot; parse_anvil(line, spot)) {
             take_anvil(spot);
             continue;
@@ -1411,6 +1442,152 @@ void grab_off_body(const Settings& s, const bool down[2], const bool free[2], bo
     haptic(s, out.hand, 0.05f, 110.0f, 0.7f);
 }
 
+// Where a hand touches what's in the pack: the controller's tip, standing space.
+Vec3 pack_tip(int hand) { return position_of(g_view.hands[hand].pose); }
+
+void open_pack(const Settings& s, int by_hand) {
+    g_pack_open = true;
+    g_pack_placed = false;
+    g_pack.set_size(s.pack_size);
+    g_pack.forget(++g_pack_id);
+    g_pack_opened_at = g_pack_looked_at = GetTickCount64();
+    plugin().send_line("PACK " + std::to_string(g_pack_id) + " open\n");
+    g_pack_yaw = yaw_of(transform_direction(g_hmd, {0, 0, -1}));
+    if (by_hand >= 0) {
+        // Off your back it comes along by the loop at its top.
+        g_pack.holding_bag[by_hand] = true;
+        g_pack_grip[by_hand] = Vec3{0, -0.07f, -0.05f} * s.pack_size;
+        haptic(s, by_hand, 0.06f, 110.0f, 0.8f);
+    } else {
+        g_pack_frame = pack_before_you(position_of(g_hmd), g_pack_yaw, g_pack.low(), g_pack.high());
+    }
+    logf(by_hand >= 0 ? "Backpack: off your back" : "Backpack: open");
+}
+
+void close_pack(const char* why) {
+    if (!g_pack_open) return;
+    g_pack_open = false;
+    g_pack.let_go();
+    plugin().send_line("PACK " + std::to_string(++g_pack_id) + " shut\n");
+    // A hand still on the move from it isn't swinging at anything.
+    for (float& c : g_swing.cooldown) c = std::fmax(c, 0.4f);
+    logf("Backpack: closed (%s)", why);
+}
+
+// Your backpack: the button and the reach behind you that open it, and your
+// hands in it. can: in the world, with nothing else going on. Call before
+// anything else reads the controllers' buttons.
+void use_backpack(const Settings& s, bool can, float dt) {
+    can = can && s.backpack && g_plugin_connected && g_hmd_valid;
+    const Pressed b = read_button(g_actions.back);
+    const PackButton::Out button =
+        g_pack_button.step(read_button(g_actions.inventory).down, can && (g_pack_open || !boolean(g_actions.hotbar_next).down), dt);
+    g_pack_key = button.key || g_pack_key_frames > 0;
+    g_pack_key_frames = std::max(0, g_pack_key_frames - 1);
+    const Vec3 eye = position_of(g_hmd);
+    if (!g_pack_open) {
+        static bool felt[2] = {};
+        int from_back = -1;
+        for (int hand = 0; hand < 2; ++hand) {
+            const Vec3 at = on_body(g_hmd, g_body_facing.yaw, pack_tip(hand));
+            const bool there = can && g_body_facing.have && g_view.hands[hand].valid && at_pack_on_back(at) &&
+                               body_place(at, s.left_handed ? 0 : 1, s.hip_drop) < 0;
+            if (there && !felt[hand]) haptic(s, hand, 0.015f, 150.0f, 0.3f);
+            felt[hand] = there;
+            if (there && boolean(hand == 0 ? g_actions.crouch : g_actions.hotbar_next).pressed) from_back = hand;
+        }
+        if (can && (button.toggle || from_back >= 0)) open_pack(s, from_back);
+    } else {
+        const uint64_t now = GetTickCount64();
+        const Vec3 middle = transform_point(g_pack_frame, {0, 0.5f * (g_pack.low() + g_pack.high()), 0});
+        const Vec3 off = middle - eye;
+        const bool held = g_pack.holding_bag[0] || g_pack.holding_bag[1];
+        if (!can) {
+            close_pack("something else came up");
+        } else if (button.toggle || b.pressed) {
+            close_pack("the button");
+        } else if (g_pack.refused) {
+            haptic(s, 0, 0.12f, 50.0f, 0.5f);
+            close_pack("the world doesn't allow it");
+        } else if (!g_pack.known && now - g_pack_opened_at > 1200) {
+            close_pack("no answer; the server plugin may be older than this build");
+            g_pack_key_frames = 4;
+        } else if (!held && std::sqrt(off.x * off.x + off.z * off.z) > 1.2f) {
+            close_pack("you walked off");
+        }
+    }
+    if (g_pack_open) {
+        g_pack.set_size(s.pack_size);
+        const Mat4 to_pack = inverse_rigid(g_pack_frame);
+        Backpack::Hand hands[2];
+        for (int hand = 0; hand < 2; ++hand) {
+            hands[hand].valid = g_view.hands[hand].valid;
+            hands[hand].grip = read_button(hand == 0 ? g_actions.crouch : g_actions.hotbar_next).down;
+            hands[hand].trigger = read_button(hand == 0 ? g_actions.secondary : g_actions.primary).down;
+            hands[hand].tip = transform_point(to_pack, pack_tip(hand));
+        }
+        const bool held[2] = {g_pack.holding_bag[0], g_pack.holding_bag[1]};
+        if (g_pack.known && !g_pack_placed) {
+            // Now that it's known how many rows there are.
+            g_pack_placed = true;
+            if (!held[0] && !held[1]) g_pack_frame = pack_before_you(eye, g_pack_yaw, g_pack.low(), g_pack.high());
+        }
+        const Backpack::Out out = g_pack.step(hands, g_pack_id, dt);
+        for (const Backpack::Move& m : out.moves) {
+            g_pack_id = std::max(g_pack_id, m.id);
+            char line[96];
+            if (m.to.slot < 0)
+                std::snprintf(line, sizeof(line), "PACK %d drop %d %d %d %d\n", m.id, m.from.section, m.from.slot, m.count, m.key);
+            else
+                std::snprintf(line, sizeof(line), "PACK %d move %d %d %d %d %d %d\n", m.id, m.from.section, m.from.slot,
+                              m.count, m.to.section, m.to.slot, m.key);
+            plugin().send_line(line);
+            logf("Backpack: %d of %d/%d to %d/%d", m.count, m.from.section, m.from.slot, m.to.section, m.to.slot);
+        }
+        for (int hand = 0; hand < 2; ++hand) {
+            if (out.took[hand]) {
+                const Pocket* from = g_pack.find(g_pack.carry[hand].from);
+                const Mat4 turn = inverse_rigid(g_view.hands[hand].pose) * g_pack_frame * (from ? from->turn : Mat4{});
+                g_pack_turn[hand] = translation(position_of(turn) * -1.0f) * turn;
+            }
+            if (out.grabbed_bag[hand]) g_pack_grip[hand] = hands[hand].tip;
+            if (out.refused[hand]) haptic(s, hand, 0.12f, 50.0f, 0.5f);
+            else if (out.took[hand] || out.grabbed_bag[hand]) haptic(s, hand, 0.03f, 140.0f, 0.6f);
+            else if (out.put[hand]) haptic(s, hand, 0.04f, 110.0f, 0.7f);
+            else if (out.threw[hand]) haptic(s, hand, 0.06f, 90.0f, 0.7f);
+            else if (out.back[hand] || out.over[hand]) haptic(s, hand, 0.01f, 180.0f, 0.25f);
+            if (g_pack.holding_bag[hand] && g_view.hands[hand].valid && !(hand == 1 && g_pack.holding_bag[0])) {
+                g_pack_frame = pack_in_hand(pack_tip(hand), g_pack_grip[hand], eye, g_pack_yaw);
+                g_pack_yaw = yaw_of(transform_direction(g_pack_frame, {0, 0, -1}));
+            }
+        }
+        // Let go of behind you or out of reach, it comes to stand in front of you.
+        if ((held[0] || held[1]) && !g_pack.holding_bag[0] && !g_pack.holding_bag[1]) {
+            const Vec3 off = position_of(g_pack_frame) - eye, ahead = transform_direction(g_hmd, {0, 0, -1});
+            const float yaw = yaw_of(ahead);
+            if (length(Vec3{off.x, 0, off.z}) > 0.8f || std::fabs(off.y) > 1.1f ||
+                off.x * -std::sin(yaw) + off.z * -std::cos(yaw) < 0.1f) {
+                g_pack_yaw = yaw;
+                g_pack_frame = pack_before_you(eye, yaw, g_pack.low(), g_pack.high());
+            }
+        }
+        const uint64_t now = GetTickCount64();
+        if (now - g_pack_looked_at > 150) {
+            g_pack_looked_at = now;
+            plugin().send_line("PACK " + std::to_string(g_pack_id) + " look\n");
+        }
+    }
+    for (int i = 0; i < kPackButtons; ++i)
+        g_pack_has[i] = g_pack_open || (g_pack_has[i] && read_button(pack_action(i)).down);
+}
+
+// What your hands do elsewhere waits while they're in the pack.
+Settings while_packing(Settings s) {
+    s.swing_to_hit = s.both_fists = s.eat_by_hand = s.raise_shield = s.raise_spyglass = s.parry = false;
+    s.crossbow_floor_reload = s.touch_hotbar = false;
+    return s;
+}
+
 // Something in standing space as the plugin takes it: from Hytale's camera,
 // in Hytale's world axes. False without a camera to go by.
 bool plugin_axes(const Settings& s, const Vec3& origin, const Vec3& way, HandRay& ray, float look_axes[3]) {
@@ -1730,7 +1907,9 @@ MapControls::Out map_controls(const Settings& s, float move_x, float move_y, flo
 }
 
 void controls(const FrameContext& context, float dt) {
-    const Settings& s = *context.settings;
+    static Settings packing;
+    if (g_pack_open) packing = while_packing(*context.settings);
+    const Settings& s = g_pack_open ? packing : *context.settings;
     poll_plugin(s);
     // Even once the keyboard is closed: the last Enter may still be on its way.
     g_type_queue.step(sdl::inject_text, sdl::inject_key);
@@ -1767,6 +1946,11 @@ void controls(const FrameContext& context, float dt) {
     // In the world the right grip held makes the face buttons and the turning
     // stick's click Hytale's abilities and pick block (see GripChord).
     const bool chord_world = s.controller_input && g_world_frame && context.game_relative && !context.menu_open;
+    // Not with something underway that a button holds.
+    use_backpack(s, chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open && !g_gliding &&
+                        !g_climb.moving() && !g_two_hands && !g_string_grip && g_anvil.stage == Anvil::Stage::Idle &&
+                        g_hands_on.hand < 0 && !boolean(g_actions.primary).down && !boolean(g_actions.secondary).down &&
+                        !g_bow.drawn, dt);
     // Your other hand's grip takes hold of a two-handed item when it's on it;
     // then it doesn't crouch (left) or interact and change buttons (right).
     const int free_hand = 1 - item_hand(s);
@@ -1782,7 +1966,7 @@ void controls(const FrameContext& context, float dt) {
     {
         const bool down[2] = {boolean(g_actions.crouch).down, boolean(g_actions.hotbar_next).down};
         const bool free[2] = {!(grabbing && free_hand == 0), !(grabbing && free_hand == 1)};
-        const bool playing = chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open;
+        const bool playing = chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open && !g_pack_open;
         // Your body comes before a wall behind you, but not while you climb.
         bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
         const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
@@ -2584,7 +2768,7 @@ void controls(const FrameContext& context, float dt) {
                              !g_mounted && !g_gliding;
         input::key_past_windows(s.key_walk, g_soft_walk.step(std::sqrt(mx * mx + my * my), s.deadzone, allowed));
     }
-    input::key(s.key_inventory, play && inventory_button.down && !chord.modifier && !on_map);
+    input::key(s.key_inventory, play && (g_pack_key || g_pack_key_frames > 0) && !chord.modifier && !on_map);
     input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
     // mounts and dismounts): on a tap, or held on its own.
@@ -2787,6 +2971,7 @@ void place_hotbar(const Settings& s) {
     const bool playing = g_context.game_relative && !g_context.menu_open;
     g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
     g_view.hud_without_hotbar = g_view.hotbar && s.hotbar_off_hud && playing;
+    if (g_pack_open) g_view.hotbar = false;  // the pack has its own
     if (!g_view.hotbar) {
         g_touch.finger = {};
         g_touch.hidden = true;
@@ -2853,7 +3038,7 @@ void place_ammo(const Settings& s) {
     const int main = item_hand(s);
     const HandView& hand = g_view.hands[main];
     g_view.ammo = false;
-    if (!s.show_ammo || !hand.valid || g_gliding) return;
+    if (!s.show_ammo || !hand.valid || g_gliding || g_pack_open) return;
     const std::string text = ammo_text(g_held);
     if (text.empty()) return;
     if (const std::string key = text + (ammo_out(g_held) ? "!" : ""); key != shown) {
@@ -3591,7 +3776,7 @@ void show_gear(const Settings& s) {
         if (!item) continue;
         bool close = false;
         for (int hand = 0; hand < 2; ++hand)
-            close = close || ((hand == main_hand || is_shoulder(place)) && g_view.hands[hand].valid &&
+            close = close || (!g_pack_open && (hand == main_hand || is_shoulder(place)) && g_view.hands[hand].valid &&
                               body_place(on_body(g_hmd, g_body_facing.yaw, position_of(g_view.hands[hand].pose)),
                                          main_hand, s.hip_drop) == place);
         LooseItem hung;
@@ -3600,6 +3785,123 @@ void show_gear(const Settings& s) {
                   hung.view);
         hung.light = close ? 1.5f : 1.0f;
         g_view.loose.push_back(hung);
+    }
+}
+
+// With your backpack open your hands are free for it: what they hold is out of the way.
+void empty_hands_for_pack(stereo::EyeSetup& setup) {
+    if (!g_pack_open) return;
+    for (int hand = 0; hand < 2; ++hand) {
+        g_view.items[hand].shown = g_view.hands[hand].placed = false;
+        if (setup.hytale_hand) setup.own_item[hand] = true;  // so Hytale doesn't draw it there either
+        const bool busy = g_pack.holding_bag[hand] || g_pack.carry[hand].count > 0;
+        g_view.hands[hand].glow = busy ? 1.0f : g_pack.over[hand] >= 0 ? 0.5f : 0.0f;
+    }
+    g_view.grip_area = g_view.reload_area = 0;
+}
+
+// The open backpack: the bag, its pockets, what's in them and what your hands
+// have out. Call after show_anvil, which starts the list of loose items.
+void show_pack(const Settings& s) {
+    struct Written {
+        AmmoPicture picture;
+        uint64_t serial;
+    };
+    static std::map<std::string, Written> labels;
+    static uint64_t label_serial = 1ull << 40;  // apart from the anvil's
+    static DrawnItems items;
+    static const std::vector<uint8_t> leather = draw_pockets();
+    static const uint64_t leather_serial = 1ull << 40;
+    static std::vector<blocky::Vertex> squares;
+    static uint64_t squares_serial = 0, squares_layout = 0;
+    static int squares_active = -2;
+    if (labels.size() > 400) labels.clear();
+    if (items.size() > 300) items.clear();
+    if (!g_pack_open || !g_hmd_valid || !g_pack.known) return;
+    // It's yours to look into at night, too.
+    const float light = std::fmax(1.0f, 0.55f / std::fmax(g_light, 0.05f));
+    const float size = g_pack.size();
+    int new_ones = 0;
+    const auto drawn = [&](const std::string& json) -> const DrawnItem* {
+        if (json.empty() || json == "{}") return nullptr;
+        // A full pack takes a few frames to appear, not one long one.
+        const auto have = items.find(json);
+        const bool loaded = have != items.end() && have->second.loaded;
+        if (!loaded && new_ones >= 6) return nullptr;
+        const DrawnItem* item = drawn_item(items, s, json);
+        if (item && !loaded) ++new_ones;
+        return item;
+    };
+    const auto look = [&](int key) -> const DrawnItem* {
+        const auto it = g_pack.looks.find(key);
+        return it == g_pack.looks.end() ? nullptr : drawn(it->second);
+    };
+    // Every pocket keeps its place in the list, so its item isn't sent to the GPU again.
+    const auto put = [&](const DrawnItem* item, const Mat4& model, float bright) {
+        LooseItem loose;
+        if (item) view_item(*item, model, loose.view);
+        loose.light = light * bright;
+        g_view.loose.push_back(loose);
+    };
+    const auto write = [&](const std::string& text, Vec3 at, float height) {
+        std::string upper;
+        for (const char c : text) upper += static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+        const auto [it, made] = labels.try_emplace(upper);
+        if (made) it->second = {draw_ammo(upper, false), label_serial++};
+        const AmmoPicture& picture = it->second.picture;
+        if (picture.width <= 0 || picture.height <= 0) return;
+        LooseLabel label;
+        label.model = label_place(at, transform_direction(g_pack_frame, {0, 0, -1}),
+                                  {height * static_cast<float>(picture.width) / static_cast<float>(picture.height), height, 1},
+                                  g_view.eye);
+        label.picture = &picture;
+        label.serial = it->second.serial;
+        g_view.loose_labels.push_back(label);
+    };
+    const auto name_of = [](const PackItem& item) {
+        return item.wear >= 0 && item.wear < 99 ? item.name + "  " + std::to_string(item.wear) + "%" : item.name;
+    };
+
+    if (squares_layout != g_pack.layout || squares_active != g_pack.active || !squares_serial) {
+        squares_layout = g_pack.layout, squares_active = g_pack.active;
+        build_pockets(g_pack, squares);
+        squares_serial = g_item_mesh_serial++;
+    }
+    {
+        LooseItem pockets;
+        pockets.view.shown = true;
+        pockets.view.model = g_pack_frame;
+        pockets.view.mesh = &squares;
+        pockets.view.mesh_serial = squares_serial;
+        pockets.view.rgba = leather.data();
+        pockets.view.width = kPocketTexels * kPocketLooks, pockets.view.height = kPocketTexels;
+        pockets.view.texture_serial = leather_serial;
+        pockets.light = light;
+        g_view.loose.push_back(pockets);
+    }
+    const DrawnItem* bag = drawn(g_pack.bag);
+    put(bag, bag ? g_pack_frame * bag_under(bag->bounds, size) : Mat4{}, 1);
+    const float room = 0.056f * size;
+    for (size_t i = 0; i < g_pack.pockets.size(); ++i) {
+        const Pocket& pocket = g_pack.pockets[i];
+        const PackItem there = g_pack.shown(pocket);
+        const bool at = g_pack.over[0] == static_cast<int>(i) || g_pack.over[1] == static_cast<int>(i);
+        const DrawnItem* item = there.key ? look(there.key) : nullptr;
+        const Mat4 frame = g_pack_frame * translation(pocket.at) * pocket.turn;
+        put(item, item ? frame * translation({0, 0, at ? 0.012f * size : 0}) * in_pocket(item->bounds, room * (at ? 1.25f : 1.0f))
+                       : Mat4{}, at ? 1.5f : 1.0f);
+        if (there.key && there.count > 1)
+            write(std::to_string(there.count), transform_point(frame, Vec3{0.020f, -0.024f, 0.022f} * size), 0.017f * size);
+        const bool carrying = g_pack.carry[0].count > 0 || g_pack.carry[1].count > 0;
+        if (at && there.key && !carrying) write(name_of(there), transform_point(frame, Vec3{0, 0.055f, 0.03f} * size), 0.022f * size);
+    }
+    for (int hand = 0; hand < 2; ++hand) {
+        const Backpack::Carry& c = g_pack.carry[hand];
+        const DrawnItem* item = c.count > 0 && g_view.hands[hand].valid ? look(c.item.key) : nullptr;
+        put(item, item ? g_view.hands[hand].pose * g_pack_turn[hand] * in_pocket(item->bounds, 0.075f * size) : Mat4{}, 1.2f);
+        if (c.count <= 0 || !g_view.hands[hand].valid) continue;
+        const std::string many = c.count > 1 ? std::to_string(c.count) + " " : "";
+        write(many + name_of(c.item), pack_tip(hand) + Vec3{0, 0.065f * size, 0}, 0.022f * size);
     }
 }
 
@@ -4049,6 +4351,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     }
     if (!g_gliding) draw_items(s, setup, grip_hand);
     hold_at_anvil(s, setup, grip_hand);
+    empty_hands_for_pack(setup);
     find_food(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {
@@ -4278,7 +4581,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         const uint64_t tick = GetTickCount64();
         const int holder = item_hand(settings);
         Vec3 origin, direction;
-        g_view.target = settings.target_line && g_plugin_connected && g_aim_distance > 0 && tick - g_aim_at < 500 &&
+        g_view.target = settings.target_line && !g_pack_open && g_plugin_connected && g_aim_distance > 0 && tick - g_aim_at < 500 &&
                         g_hmd_valid && !g_view.hands[holder].laser &&
                         action_ray(settings, g_held_kind == "bow" && g_act.aiming, origin, direction);
         g_view.target_hand = holder;
@@ -4289,11 +4592,12 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             g_view.target_point = origin + direction * (g_aim_distance / std::max(settings.world_scale, 0.1f));
         show_arc(settings);
         show_anvil(settings);
+        show_pack(settings);
         show_gear(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.
             Scene::HandDepth depth;
-            const bool share = settings.hands_share_depth && world.item_depth && g_hmd_valid;
+            const bool share = settings.hands_share_depth && !g_pack_open && world.item_depth && g_hmd_valid;
             if (share) {
                 const float ws = settings.world_scale;
                 depth.fbo = world.item_fbo[eye];

@@ -22,7 +22,7 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
-constexpr size_t kKept = 48;                 // items kept loaded, for switching between them
+constexpr size_t kKept = 160;                // items kept loaded, for switching between them: a full backpack's
 constexpr size_t kMostBytes = 8u << 20;      // of one file from the plugin
 constexpr auto kPatience = std::chrono::seconds(6);  // for the plugin to send a file
 

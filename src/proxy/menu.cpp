@@ -473,6 +473,8 @@ bool interaction_details(Settings& s, const Interaction& it) {
         changed |= grab_place(std::string(main) + " hip", &s.grab_hip, s, kMainHip);
         changed |= grab_place(std::string(other) + " hip", &s.grab_other_hip, s, kOtherHip);
         changed |= slider("Hips below your eyes", &s.hip_drop, 0.4f, 0.9f, "%.2f m");
+    } else if (it.on == &Settings::backpack) {
+        changed |= slider("Backpack size", &s.pack_size, 0.7f, 1.5f, "%.2f");
     } else if (it.on == &Settings::held_map) {
         changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
         changed |= ImGui::Checkbox("Button hints on the map", &s.map_hints);
@@ -542,7 +544,7 @@ void tab_controls(Settings& s) {
         {swap ? "Left stick" : "Right stick", "Turn (in the world), look, or scroll in menus"},
         {"A", "Jump"},
         {"B", "Back (Esc)"},
-        {"X", "Inventory"},
+        {"X", s.backpack ? "Tap: your backpack. Hold: Hytale's inventory" : "Inventory"},
         {"Y", "Tap: this VR menu. Hold: chat, map, drop and more"},
         {"Left grip", "Crouch"},
         {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},

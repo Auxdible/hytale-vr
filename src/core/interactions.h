@@ -58,6 +58,10 @@ inline constexpr Interaction kInteractions[] = {
      "Squeeze the grip with a hand behind your shoulder to take out what hangs there. At your side, squeeze and pull it "
      "out. The same grab again puts it back and takes out what you held before.",
      &Settings::body_grab, nullptr, 0, false},
+    {"Items", "Open your inventory as a backpack",
+     "Tap X, or squeeze a grip at the small of your back. Grip takes things out, the trigger half of them. Hold X for "
+     "Hytale's own inventory, to craft. Off, X always opens that one.",
+     &Settings::backpack},
     {"Items", "Touch the hotbar to pick a slot",
      "With the hotbar on your other hand. Off, it only shows, and the stick switches items.",
      &Settings::touch_hotbar, nullptr, 0, false},
