@@ -18,6 +18,7 @@
 #include "census.h"
 #include "eye_shot.h"
 #include "gl_api.h"
+#include "interactions_view.h"
 #include "log.h"
 #include "radial_view.h"
 #include "sdl_hooks.h"
@@ -308,8 +309,6 @@ void tab_world(Settings& s) {
     if (ImGui::Button("Switch to 3D now")) session::force_world();
     ImGui::SameLine();
     hint("if you're in a world and still see the big screen");
-    changed |= ImGui::Checkbox("Walk when you move in your room", &s.room_walk);
-    hint("Your character steps to where your head is, so leaning and walking around work.");
     changed |= ImGui::Checkbox("Draw hidden terrain too (slow)", &s.no_occlusion);
     hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
@@ -371,20 +370,6 @@ void tab_world(Settings& s) {
     hint("Teleporting: push the stick forward to aim an arc from that hand, let go to land there, pull back to "
          "cancel. Needs the Hytale VR server plugin on the world; without it, and while you swim, climb, ride or "
          "glide, the stick walks.");
-    ImGui::TextUnformatted("Climb with your hands");
-    ImGui::SameLine();
-    changed |= ImGui::RadioButton("any block", &s.climb_mode, 2);
-    ImGui::SameLine();
-    changed |= ImGui::RadioButton("ladders and vines", &s.climb_mode, 1);
-    ImGui::SameLine();
-    changed |= ImGui::RadioButton("off##climb", &s.climb_mode, 0);
-    hint("Hold a grip with that hand on a block and pull yourself along. Let go while pulling to leap. Pull a "
-         "ledge down to your chest to get up on it. Doors, chests and benches still open. Needs the server plugin.");
-    changed |= ImGui::Checkbox("Swim with your arms", &s.swim_strokes);
-    hint("In water, pull your hands back to swim where you look, or down to go up. The stick swims too. Needs the "
-         "server plugin.");
-    changed |= ImGui::Checkbox("Fly gliders with your body", &s.glider_lean);
-    hint("Lower one hand to turn that way, tip your hands down to dive and up to slow down. Off, the stick flies them.");
     ImGui::TextUnformatted("The stick walks where");
     ImGui::SameLine();
     changed |= ImGui::RadioButton("you look", &s.move_with, 0);
@@ -397,10 +382,6 @@ void tab_world(Settings& s) {
          "on Hold in Hytale's controls, as it is by default.");
     changed |= ImGui::Checkbox("Seated", &s.seated);
     hint("For playing sitting down: you see from your character's eyes, and leaning doesn't crouch or walk.");
-    if (!s.seated) {
-        changed |= ImGui::Checkbox("Crouch for real", &s.real_crouch);
-        if (s.real_crouch) changed |= slider("Crouch depth", &s.crouch_depth, 0.15f, 0.7f, "%.2f m");
-    }
     changed |= slider("HUD distance", &s.hud_distance, 0.6f, 5.0f, "%.1f m");
     changed |= slider("HUD width", &s.hud_width, 0.6f, 6.0f, "%.1f m");
     changed |= slider("World scale", &s.world_scale, 0.25f, 4.0f, "%.2fx");
@@ -412,8 +393,6 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Your character's arms", &s.character_arms);
     if (s.character_arms) changed |= slider("Hand size", &s.arm_size, 0.2f, 2.0f, "%.2fx");
     changed |= ImGui::Checkbox("Line to what you'll interact with", &s.target_line);
-    changed |= ImGui::Checkbox("Use and place where your hand points", &s.aim_actions_by_hand);
-    hint("Hytale's camera turns to your hand's target for the moment you click.");
     changed |= ImGui::Checkbox("Held item in your hand", &s.hytale_hand);
     if (s.hytale_hand) {
         changed |= ImGui::Checkbox("Draw items from their own models", &s.real_items);
@@ -421,8 +400,6 @@ void tab_world(Settings& s) {
         changed |= slider("Item size", &s.item_size, 0.2f, 2.0f, "%.2fx");
         changed |= ImGui::Checkbox("Blocks and items hide your hands", &s.hands_share_depth);
         hint("Hands go behind blocks, and your hand and the item cover each other as they really would. Turn off if hands go missing.");
-        changed |= ImGui::Checkbox("Hold weapons and tools with both hands", &s.two_hand_grip);
-        hint("Put your other hand on the yellow area, hold its grip button, and both hands point the item.");
         changed |= grip_areas(s);
         if (s.character_arms) {
             changed |= slider("Item lean", &s.grip_tilt, -90.0f, 90.0f, "%.0f deg");
@@ -451,14 +428,7 @@ void tab_world(Settings& s) {
              ? "Server plugin connected: swings hit where your hand is, with no swing animation."
              : "Server plugin not connected: swings are a left click. It's installed for single player worlds.");
     changed |= ImGui::Checkbox("Ammo count beside bows, crossbows and guns", &s.show_ammo);
-    changed |= ImGui::Checkbox("Hold the map in your other hand", &s.held_map);
-    if (s.held_map) changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
-    changed |= ImGui::Checkbox("Health, stamina and time on your wrist", &s.wrist_display);
-    if (s.wrist_display) {
-        hint(s.left_handed ? "Turn the back of your right wrist to your eyes, like a watch. Needs the server plugin."
-                           : "Turn the back of your left wrist to your eyes, like a watch. Needs the server plugin.");
-        changed |= slider("Wrist display size", &s.wrist_width, 0.06f, 0.2f, "%.2f m");
-    }
+    changed |= ImGui::Checkbox("Streak behind swings and trigger attacks", &s.swing_trail);
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
         changed |= ImGui::Checkbox("Leave the hotbar off the HUD in front of you", &s.hotbar_off_hud);
@@ -473,61 +443,8 @@ void tab_world(Settings& s) {
         if (moved) session::show_hotbar();
         changed |= moved;
     }
-    changed |= ImGui::Checkbox("Other players see your arms move", &s.show_hands_to_others);
-    hint("Wave, point or hold something up. They need no mod, but the world has to be hosted on your PC, with the "
-         "server plugin.");
-    changed |= ImGui::Checkbox("Use blocks by grabbing them", &s.grab_blocks);
-    hint("Squeeze either grip with your hand at a door, chest, bench or lever to use it, or at a plant to pick it. Your "
-         "hand lights up there. Needs the server plugin.");
-    changed |= ImGui::Checkbox("Make weapons by hand at the anvil", &s.hand_craft);
-    hint("Hold a metal bar and touch the Blacksmith's Anvil with it, touch the weapon you want of those that float up, "
-         "then squeeze a grip at the anvil for a hammer and strike the bar. Off, or for anything else: the bench's own "
-         "menu. Needs the server plugin.");
-    changed |= ImGui::Checkbox("Grab items off your body", &s.body_grab);
-    if (s.body_grab) {
-        changed |= ImGui::Checkbox("Show them on your body", &s.show_gear);
-        hint("Your sword and tools hang at your sides, your bow on your back. Needs the server plugin.");
-        hint("Squeeze the grip with a hand behind your shoulder to take out what hangs there. At your side, squeeze and "
-             "pull it out. The same grab again puts it back and takes out what you held before.");
-        const char* main = s.left_handed ? "Left" : "Right";
-        const char* other = s.left_handed ? "Right" : "Left";
-        changed |= grab_place(std::string(main) + " shoulder", &s.grab_shoulder, s, kMainShoulder);
-        changed |= grab_place(std::string(other) + " shoulder", &s.grab_other_shoulder, s, kOtherShoulder);
-        changed |= grab_place(std::string(main) + " hip", &s.grab_hip, s, kMainHip);
-        changed |= grab_place(std::string(other) + " hip", &s.grab_other_hip, s, kOtherHip);
-        changed |= slider("Hips below your eyes", &s.hip_drop, 0.4f, 0.9f, "%.2f m");
-    }
     changed |= ImGui::Checkbox("Aim with your hand", &s.aim_with_hand);
     hint("Hytale aims, breaks and places where your right controller points instead of where you look.");
-    changed |= ImGui::Checkbox("Swing to hit", &s.swing_to_hit);
-    if (s.swing_to_hit) changed |= slider("Swing speed", &s.swing_speed, 0.8f, 6.0f, "%.1f m/s");
-    changed |= ImGui::Checkbox("Streak behind swings and trigger attacks", &s.swing_trail);
-    changed |= ImGui::Checkbox("The trigger strikes at once", &s.trigger_strikes);
-    hint("With a weapon. Keep the trigger down to charge its held move after that. Off, Hytale strikes as you let go.");
-    changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
-    hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
-    changed |= ImGui::Checkbox("Throw with your arm", &s.throw_by_hand);
-    if (s.throw_by_hand) {
-        hint("Hold the trigger, throw, and let go: a spear, a bomb or a kunai leaves your hand the way and as fast as "
-             "it moved. Needs the server plugin.");
-        changed |= slider("Throwing strength", &s.throw_strength, 0.5f, 2.0f, "%.1fx");
-    }
-    changed |= ImGui::Checkbox("Catch thrown things", &s.catch_thrown);
-    hint("Squeeze the grip of an empty hand as a spear, a bomb or a stone flies past it.");
-    changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
-    changed |= ImGui::Checkbox("Parry by moving", &s.parry);
-    hint("Move your weapon or shield into a blow to stop it. It costs no stamina.");
-    changed |= ImGui::Checkbox("Hold it in front of you while blocking", &s.guard_pose);
-    hint("Your shield turns to face ahead and your weapon crosses in front of you, as Hytale's characters block.");
-    changed |= ImGui::Checkbox("Take arrows from over your shoulder", &s.back_arrows);
-    hint("With a bow out, pull the trigger behind your shoulder, keep it down and bring the arrow to the string. "
-         "Taking the string itself still works too.");
-    changed |= ImGui::Checkbox("Bows are ready as fast as you pull", &s.quick_bow);
-    hint("Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull. Needs the server plugin.");
-    changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);
-    changed |= ImGui::Checkbox("Touch a crossbow's yellow spot to reload", &s.crossbow_touch_reload);
-    changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.0f, 8.0f, "%.1fx");
-    hint("Raise a spyglass to your eye to look through it.");
     if (changed) app::settings_changed();
     ImGui::Spacing();
     if (ImGui::Button("Recenter")) session::recenter();
@@ -535,6 +452,45 @@ void tab_world(Settings& s) {
     hint(s.swap_sticks ? "or click the left stick" : "or click the right stick");
     ImGui::Spacing();
     hint(("Renderer: " + stereo::summary()).c_str());
+}
+
+// The settings that belong to one interaction, shown under it while it's on.
+bool interaction_details(Settings& s, const Interaction& it) {
+    bool changed = false;
+    if (it.choice == &Settings::climb_mode) {
+        changed |= ImGui::RadioButton("Any block", &s.climb_mode, 2);
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("Ladders and vines", &s.climb_mode, 1);
+    } else if (it.on == &Settings::real_crouch) {
+        changed |= slider("Crouch depth", &s.crouch_depth, 0.15f, 0.7f, "%.2f m");
+    } else if (it.on == &Settings::body_grab) {
+        changed |= ImGui::Checkbox("Show them on your body", &s.show_gear);
+        hint("Your sword and tools hang at your sides, your bow on your back. Needs the server plugin.");
+        const char* main = s.left_handed ? "Left" : "Right";
+        const char* other = s.left_handed ? "Right" : "Left";
+        changed |= grab_place(std::string(main) + " shoulder", &s.grab_shoulder, s, kMainShoulder);
+        changed |= grab_place(std::string(other) + " shoulder", &s.grab_other_shoulder, s, kOtherShoulder);
+        changed |= grab_place(std::string(main) + " hip", &s.grab_hip, s, kMainHip);
+        changed |= grab_place(std::string(other) + " hip", &s.grab_other_hip, s, kOtherHip);
+        changed |= slider("Hips below your eyes", &s.hip_drop, 0.4f, 0.9f, "%.2f m");
+    } else if (it.on == &Settings::held_map) {
+        changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
+    } else if (it.on == &Settings::raise_spyglass) {
+        changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.5f, 8.0f, "%.1fx");
+    } else if (it.on == &Settings::wrist_display) {
+        changed |= slider("Wrist display size", &s.wrist_width, 0.06f, 0.2f, "%.2f m");
+    } else if (it.on == &Settings::swing_to_hit) {
+        changed |= slider("Swing speed", &s.swing_speed, 0.8f, 6.0f, "%.1f m/s");
+    } else if (it.on == &Settings::throw_by_hand) {
+        changed |= slider("Throwing strength", &s.throw_strength, 0.5f, 2.0f, "%.1fx");
+    }
+    return changed;
+}
+
+void tab_interactions(Settings& s) {
+    if (draw_interactions(s, g_title, kDim, session::plugin_connected(),
+                          [&](const Interaction& it) { return interaction_details(s, it); }))
+        app::settings_changed();
 }
 
 void tab_screen(Settings& s) {
@@ -716,6 +672,10 @@ void draw_window() {
     if (ImGui::BeginTabBar("tabs")) {
         if (ImGui::BeginTabItem("World")) {
             tab_world(s);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Interactions")) {
+            tab_interactions(s);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Screen")) {

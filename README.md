@@ -128,7 +128,7 @@ Your gear hangs on your body, where you can see it: your sword at your left side
 a tool at your right one, and your bow, gun or staff on your back with its end
 over your left shoulder. A second weapon or tool goes over the right one. It
 lights up when your hand can take it, and it's gone from there while you hold it.
-"Show them on your body" (World tab of the VR menu) hides it. "Grab items off your
+"Show them on your body" (Interactions tab of the VR menu) hides it. "Grab items off your
 body" there turns the grabs off too, or picks a hotbar slot for each place. If
 your sides are too high or low for you, "Hips below your eyes" moves them.
 Without the server plugin nothing shows, and the places hold hotbar slots 1 to 4:
@@ -147,14 +147,20 @@ reloads it too.
 
 A bow shoots as hard as you pulled it, the moment you let go. That needs the
 server plugin on the world. Without it, or with "Bows are ready as fast as you
-pull" (World tab) off, a full shot leaves once Hytale has counted its own 1.2
+pull" (Interactions tab) off, a full shot leaves once Hytale has counted its own 1.2
 seconds, even if you let go sooner.
 
 Climbing and arm strokes need the server plugin on the world, and don't work on
 servers without it. Your hand lights up a little at a block it can hold. Doors,
 chests and benches can't be held, so the right grip still opens them. "Climb
-with your hands" and "Swim with your arms" (World tab) limit climbing to ladders
+with your hands" and "Swim with your arms" (Interactions tab) limit climbing to ladders
 and vines, or turn either off.
+
+Each of these moves of your hands and body has its own switch in the VR menu's
+Interactions tab: climbing, swimming, using blocks by hand, making weapons at the
+anvil, grabbing items off your body, eating at your mouth, throwing, catching,
+parrying and the rest. "All off" leaves the buttons, "Back to normal" sets them as
+a new install has them.
 
 With "Swap the sticks" (Controls tab), the left and right stick trade places in
 this list, clicks and the right grip's pick and rotate included. "Left-handed"
