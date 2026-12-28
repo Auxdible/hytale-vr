@@ -475,6 +475,7 @@ bool interaction_details(Settings& s, const Interaction& it) {
         changed |= slider("Hips below your eyes", &s.hip_drop, 0.4f, 0.9f, "%.2f m");
     } else if (it.on == &Settings::held_map) {
         changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
+        changed |= ImGui::Checkbox("Button hints on the map", &s.map_hints);
     } else if (it.on == &Settings::raise_spyglass) {
         changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.5f, 8.0f, "%.1fx");
     } else if (it.on == &Settings::wrist_display) {

@@ -31,6 +31,7 @@
 #include "../core/damage_buzz.h"
 #include "../core/hands_on.h"
 #include "../core/held_map.h"
+#include "../core/map_controls.h"
 #include "../core/held_moves.h"
 #include "../core/guard_pose.h"
 #include "../core/body_gear.h"
@@ -106,6 +107,9 @@ GLuint g_last_world_texture[2] = {};
 Screen g_cinema_screen;
 Screen g_hud_panel;
 MapWatch g_map;  // whether Hytale's map screen is open
+MapControls g_map_controls;
+Mat4 g_map_view;            // from chunks to where they are on the map
+bool g_map_view_known = false;
 bool g_hud_placed = false;
 bool g_world_aligned = false;   // yaw offset and neutral spot are set
 float g_yaw_offset = 0;         // Hytale yaw = headset yaw + this
@@ -1622,6 +1626,57 @@ Screen world_screen(const Settings& s) {
                     g_context.render_aspect > 0 ? g_context.render_aspect : 16.0f / 9.0f);
 }
 
+// What the buttons do, along the top of a held map.
+void write_on_map(const Settings& s) {
+    static AmmoPicture picture;
+    static int shown = -1;
+    static uint64_t serial = 0;
+    g_view.sheet_hints = nullptr;
+    if (!g_view.sheet || !s.map_hints || !s.controller_input) return;
+    if (shown != static_cast<int>(s.swap_sticks)) {
+        shown = s.swap_sticks;
+        const std::string move = s.swap_sticks ? "RIGHT" : "LEFT", zoom = s.swap_sticks ? "LEFT" : "RIGHT";
+        picture = draw_map_hints({move + " STICK: MOVE   " + zoom + " STICK: ZOOM   A: FIND ME   X: MARK   B: CLOSE",
+                                  "TRIGGER: DRAG   OTHER TRIGGER: MENU   HOLD BOTH AND STRETCH: ZOOM"});
+        ++serial;
+    }
+    g_view.sheet_hints = &picture;
+    g_view.sheet_hints_serial = serial;
+}
+
+// The controllers on Hytale's map, turned into what its mouse does.
+MapControls::Out map_controls(const Settings& s, float move_x, float move_y, float zoom, const Pressed& main,
+                              const Pressed& other, bool center, bool marker, float dt) {
+    MapControls::In in;
+    in.main_trigger = main.down;
+    in.other_trigger = other.down;
+    in.center = center;
+    in.marker = marker;
+    in.hovering = g_was_hovering;
+    in.move_x = stick_curve(move_x, s.deadzone);
+    in.move_y = stick_curve(move_y, s.deadzone);
+    in.zoom = stick_curve(zoom, s.deadzone);
+    if (g_view.hands[0].valid && g_view.hands[1].valid)
+        in.hands_apart = length(position_of(g_view.hands[0].pose) - position_of(g_view.hands[1].pose));
+    Mat4 view;
+    Vec3 forward, position;
+    if (g_map_view_known && stereo::engine_camera(view, forward, position)) {
+        in.offset_known = true;
+        map_offset(g_map_view, position.x / 32.0f, position.z / 32.0f, in.right, in.down);
+    }
+    const int hand = s.left_handed ? 0 : 1;
+    if (center) {
+        logf("Map: centering on you, %.2f views right and %.2f down of the middle%s", -in.right, -in.down,
+             in.offset_known ? "" : " (not known)");
+        haptic(s, hand, 0.02f, 160.0f, 0.4f);
+    }
+    if (marker && in.hovering) haptic(s, hand, 0.03f, 140.0f, 0.6f);
+    const MapControls::Out out = g_map_controls.step(in, dt);
+    if (out.centered) logf("Map: centered on you");
+    if (out.lost) logf("Map: couldn't center on you; still %.2f right and %.2f down", -in.right, -in.down);
+    return out;
+}
+
 void controls(const FrameContext& context, float dt) {
     const Settings& s = *context.settings;
     poll_plugin(s);
@@ -1789,6 +1844,38 @@ void controls(const FrameContext& context, float dt) {
     const int pointer_hand = s.left_handed ? 0 : 1;
     HandView& pointer = g_view.hands[pointer_hand];
     bool hovering = false;
+    const bool on_map = g_map.open && g_world_frame && pointer_mode && !context.menu_open && s.controller_input;
+    MapControls::Out map;
+    if (on_map) {
+        float mx, my, zx, zy;
+        stick(move_stick, mx, my);
+        stick(turn_stick, zx, zy);
+        const Pressed primary = boolean(g_actions.primary), secondary = boolean(g_actions.secondary);
+        map = map_controls(s, mx, my, zy, s.left_handed ? secondary : primary, s.left_handed ? primary : secondary,
+                           boolean(g_actions.jump).pressed, boolean(g_actions.inventory).pressed, dt);
+    } else {
+        g_map_controls = {};
+    }
+    const auto aim_mouse = [&](float u, float v, bool always) {
+        const float x = u * static_cast<float>(context.window_points_w);
+        const float y = v * static_cast<float>(context.window_points_h);
+        // With the Windows cursor where it can click, straight into Hytale where it can't.
+        const bool reaches = input::cursor_reaches(u, v);
+        if (!always && reaches != sdl::pointing() && std::fabs(x - g_last_warp_x) <= 0.5f &&
+            std::fabs(y - g_last_warp_y) <= 0.5f)
+            return;
+        if (reaches) sdl::warp_mouse(x, y);
+        else sdl::point_mouse(x, y);
+        static int last_reaches = -1;
+        if (last_reaches != static_cast<int>(reaches)) {
+            last_reaches = reaches;
+            logf("The laser moves %s", reaches ? "the Windows cursor"
+                                               : "Hytale's mouse directly (its window is covered, off the "
+                                                 "monitor or not in focus there)");
+        }
+        g_last_warp_x = x;
+        g_last_warp_y = y;
+    };
     if (pointer.valid && pointer_mode) {
         const Vec3 origin = position_of(pointer.pose);
         const Vec3 direction = normalize(transform_direction(pointer.pose, {0, 0, -1}));
@@ -1815,29 +1902,12 @@ void controls(const FrameContext& context, float dt) {
             }
             g_view.dot_u = g_steady_u;
             g_view.dot_v = g_steady_v;
-            const float x = g_steady_u * static_cast<float>(context.window_points_w);
-            const float y = g_steady_v * static_cast<float>(context.window_points_h);
-            // With the Windows cursor where it can click, straight into Hytale where it can't.
-            const bool reaches = input::cursor_reaches(g_steady_u, g_steady_v);
-            if (s.controller_input &&
-                (!g_was_hovering || reaches == sdl::pointing() || std::fabs(x - g_last_warp_x) > 0.5f ||
-                 std::fabs(y - g_last_warp_y) > 0.5f)) {
-                if (reaches) sdl::warp_mouse(x, y);
-                else sdl::point_mouse(x, y);
-                static int last_reaches = -1;
-                if (last_reaches != static_cast<int>(reaches)) {
-                    last_reaches = reaches;
-                    logf("The laser moves %s", reaches ? "the Windows cursor"
-                                                       : "Hytale's mouse directly (its window is covered, off the "
-                                                         "monitor or not in focus there)");
-                }
-                g_last_warp_x = x;
-                g_last_warp_y = y;
-            }
+            if (s.controller_input && !map.cursor) aim_mouse(g_steady_u, g_steady_v, !g_was_hovering);
         }
     }
+    if (map.cursor) aim_mouse(map.u, map.v, false);
     if (!pointer_mode || !s.controller_input) sdl::stop_pointing();
-    else if (!hovering) sdl::laser_off();
+    else if (!hovering && !map.cursor) sdl::laser_off();
     if (hovering && !g_was_hovering) haptic(s, pointer_hand, 0.015f, 150.0f, 0.25f);
     g_was_hovering = hovering;
     g_pointer_was_active = pointer_mode;
@@ -2223,9 +2293,9 @@ void controls(const FrameContext& context, float dt) {
     g_attack_held = attacking ? (g_attack_down ? g_attack_held + dt : 0) : 0;
     g_attack_down = attacking;
     send_guard(s, in_world && !g_climb.moving() && !g_gliding, dt);
-    input::mouse_button(1, attacking);
+    input::mouse_button(1, on_map ? map.left : attacking);
     g_blocking = in_world && (blocking || (use && through));
-    input::mouse_button(3, (use && through) || food.eat || blocking || scoping);
+    input::mouse_button(3, on_map ? map.right : (use && through) || food.eat || blocking || scoping);
     // A light tick in the hand as you break or place in the world.
     if (g_world_frame && !pointer_mode && !context.menu_open) {
         const Pressed* triggers[2] = {&left_trigger, &right_trigger};
@@ -2236,6 +2306,7 @@ void controls(const FrameContext& context, float dt) {
     const bool play = !context.menu_open;
     float mx, my;
     stick(move_stick, mx, my);
+    if (on_map) mx = my = 0;  // it moves the map
     {
         // Teleporting, a push forward aims an arc instead of walking. Riding
         // and gliding are always steered with the stick.
@@ -2375,14 +2446,14 @@ void controls(const FrameContext& context, float dt) {
         }
         for (int& f : ability_frames) f = std::max(0, f - 1);
         rotate_frames = std::max(0, rotate_frames - 1);
-        input::mouse_button(2, play && pick_frames > 0);
+        input::mouse_button(2, on_map ? map.middle : play && pick_frames > 0);
         pick_frames = std::max(0, pick_frames - 1);
     }
     if (chord.ability >= 0 || chord.pick_block || chord.rotate_block || chord.offhand) {
         const int hand = s.left_handed ? 0 : 1;
         haptic(s, hand, 0.02f, 160.0f, 0.4f);
     }
-    input::key(s.key_jump, play && jump_button.down && !chord.modifier);
+    input::key(s.key_jump, play && jump_button.down && !chord.modifier && !on_map);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
     const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down && !g_hands_on.holding[1];
     const Pressed sprint_button = boolean(move_click);
@@ -2407,7 +2478,7 @@ void controls(const FrameContext& context, float dt) {
                              !g_mounted && !g_gliding;
         input::key_past_windows(s.key_walk, g_soft_walk.step(std::sqrt(mx * mx + my * my), s.deadzone, allowed));
     }
-    input::key(s.key_inventory, play && inventory_button.down && !chord.modifier);
+    input::key(s.key_inventory, play && inventory_button.down && !chord.modifier && !on_map);
     input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
     // mounts and dismounts): on a tap, or held on its own.
@@ -2456,6 +2527,9 @@ void controls(const FrameContext& context, float dt) {
                    dx, dy);
         input::mouse_move(dx, dy);
         g_scroll = 0;
+    } else if (on_map) {
+        g_scroll = 0;
+        input::wheel(map.wheel);
     } else {
         g_scroll += stick_curve(ly, s.deadzone) * 10.0f * dt;
         const int clicks = static_cast<int>(g_scroll);
@@ -4025,6 +4099,19 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             logf(g_map.open ? "Map: open" : "Map: closed");
         g_view.screen = world_screen(settings);
         g_view.sheet = g_view.screen.posed;
+        write_on_map(settings);
+        if (world.map_tiles) g_map_view = world.map_view;
+        g_map_view_known = g_map.open && (g_map_view_known || world.map_tiles);
+        if (g_map.open && !had_map) {
+            // It should open around you; if not, "centering on you" goes by something wrong.
+            Mat4 v;
+            Vec3 f, at;
+            float right = 0, down = 0;
+            if (g_map_view_known && stereo::engine_camera(v, f, at)) {
+                map_offset(g_map_view, at.x / 32.0f, at.z / 32.0f, right, down);
+                logf("Map: you're %.2f views right and %.2f down of its middle", -right, -down);
+            }
+        }
         // What you hold there would stick through the paper.
         if (g_view.sheet) g_view.items[settings.left_handed ? 1 : 0].shown = false;
         g_view.floor = false;

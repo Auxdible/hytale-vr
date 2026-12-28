@@ -10,6 +10,12 @@
   off" and "Back to normal" set them together, and those that wait for the server
   plugin are marked while it isn't connected. What you had set stays as it was.
   Not tried in a headset yet.
+- Controls for the map: the left stick moves it, the right stick zooms, and so do
+  your hands while you hold both triggers (apart zooms in, together zooms out). A
+  brings you back to the middle, X puts a marker where you point, the other
+  trigger opens Hytale's menu there and B closes it. You can zoom while you hold
+  the map with the trigger. The buttons are written along the top of the map;
+  "Button hints on the map" (VR menu) hides them. Not tried in a headset yet.
 - Make weapons by hand at the Blacksmith's Anvil: touch it with a metal bar and
   the bar lies on it, with the weapons that metal makes floating above. Touch one,
   squeeze a grip at the anvil for a hammer (or bring your own builder's hammer),

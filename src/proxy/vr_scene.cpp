@@ -747,13 +747,21 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
             const Screen& s = scene.screen;
             const float l = std::max(scene.light, 0.35f);
             const float rim[4] = {0.30f * l, 0.20f * l, 0.11f * l, 1.0f}, paper[4] = {0.72f * l, 0.60f * l, 0.42f * l, 1.0f};
+            const AmmoPicture* hints = scene.sheet_hints;
+            const float top = hints && hints->width ? s.width * static_cast<float>(hints->height) / static_cast<float>(hints->width) : 0;
             const auto layer = [&](float past, const float* color) {
                 draw(kQuadFirst, kQuadCount, vp,
-                     s.frame() * hvr::scale({s.width + 2 * past, s.height + 2 * past, 1}), 1, color);
+                     s.frame() * translation({0, top * 0.5f, 0}) *
+                         hvr::scale({s.width + 2 * past, s.height + top + 2 * past, 1}), 1, color);
             };
             layer(0.016f, rim);
             layer(0.012f, paper);
             front = transform_point(inverse_rigid(s.frame()), scene.eye).z > 0;
+            if (front && top > 0) {
+                draw_label(sheet_label_, vp, s.frame() * translation({0, (s.height + top) * 0.5f, 0}) * hvr::scale({s.width, top, 1}),
+                           hints, scene.sheet_hints_serial);
+                glr.glBindTexture(gl::TEXTURE_2D, hud_texture);
+            }
             glr.glUniform4f(u_color_, 1, 1, 1, 1);
         }
         if (front && scene.hud_without_hotbar) {
