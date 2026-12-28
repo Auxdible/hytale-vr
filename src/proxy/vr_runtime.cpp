@@ -389,7 +389,10 @@ struct HandAction {
     Vec3 sent{};            // where the camera was last told to look
     float slack = 0;        // how far off the target still lands, radians
     Vec3 direction{0, 0, -1};  // where the camera should look, standing space
+    bool lunge = false;        // a held move goes off, which leaps the way the camera looks
+    Vec3 target{0, 0, -1};     // what your hand points at, when direction is only for the leap
 } g_act;
+float g_signature_for = 0;     // seconds a weapon's own ability may still leap
 HeldAim g_held_primary, g_held_use;
 // Attacks with the trigger (see trigger_attack.h).
 TriggerStrike g_trigger_strike;
@@ -468,6 +471,9 @@ bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 // Both hands on a weapon or tool (see two_hand_grip).
 bool g_two_hands = false;
 int item_hand(const Settings& s);
+bool g_dual = false;           // the held item is one in each hand, as Hytale's files say
+bool item_in_both() { return g_dual || stereo::offhand_item(); }
+float g_thrown_for = 0;        // seconds what you threw stays out of your hand
 bool g_throw_refused = false;  // the plugin couldn't throw this one: leave it to Hytale's button
 CatchHand g_catch[2];
 int g_guard_hand = 1;          // whose weapon or shield last moved
@@ -615,6 +621,7 @@ void poll_plugin(const Settings& s) {
         if (line.rfind("THROWN ", 0) == 0) {
             const std::string went = line.substr(std::min(line.find(' ', 7), line.size() - 1) + 1);
             // Too soon after the last one: it's still in your hand.
+            if (went != "thrown") g_thrown_for = 0;
             if (went == "wait") {
                 haptic(s, item_hand(s), 0.08f, 50.0f, 0.4f);
             } else if (went != "thrown") {
@@ -1558,7 +1565,7 @@ float g_string_let_go = 9;  // seconds since your hand had a bow's string or an 
 // the main hand holds.
 bool free_fist(const Settings& s, int hand) {
     if (!s.both_fists || !g_plugin_connected || hand == item_hand(s) || !g_view.hands[hand].valid) return false;
-    if (g_shield_ready || (g_held_kind == "weapon" && stereo::offhand_item())) return false;
+    if (g_shield_ready || (g_held_kind == "weapon" && item_in_both())) return false;
     if (g_offhand.shows && g_offhand.active >= 0 && !g_offhand.names[g_offhand.active].empty()) return false;
     if (g_held_kind == "bow" && g_string_let_go < 0.5f) return false;
     // Holding on to something, or about to.
@@ -1584,6 +1591,7 @@ void send_throw(const Settings& s, const Vec3& way, float power, bool pointed) {
         return;
     logf("Threw a %s: %s, %.0f%% of Hytale's speed", g_held_kind.c_str(), pointed ? "where your hand points" : "by arm",
          power * 100);
+    g_thrown_for = 0.35f;  // then the next one of the stack, if there is one
     haptic(s, hand, 0.03f + 0.03f * power, 110.0f, 0.4f + 0.6f * power);
 }
 
@@ -1591,7 +1599,7 @@ void send_throw(const Settings& s, const Vec3& way, float power, bool pointed) {
 // nothing else to hold.
 void catch_thrown(const Settings& s, const bool down[2], const bool free[2], bool can, float dt) {
     for (int hand = 0; hand < 2; ++hand) {
-        const bool empty = hand == item_hand(s) ? g_held_kind == "none" : !stereo::offhand_item() && !g_two_hands;
+        const bool empty = hand == item_hand(s) ? g_held_kind == "none" : !item_in_both() && !g_two_hands;
         if (!g_catch[hand].step(down[hand], can && s.catch_thrown && free[hand] && empty && g_view.hands[hand].valid, dt))
             continue;
         HandRay ray;
@@ -1610,7 +1618,7 @@ void send_guard(const Settings& s, bool can, float dt) {
     for (int hand = 0; hand < 2; ++hand) {
         const bool shield = hand == main ? g_held_kind == "shield" : g_shield_ready;
         const bool armed = hand == main ? shield || g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff"
-                                        : shield || (g_held_kind == "weapon" && stereo::offhand_item());
+                                        : shield || (g_held_kind == "weapon" && item_in_both());
         Vec3 origin, way;
         const bool known = can && s.parry && g_plugin_connected && armed && !(g_two_hands && hand != main) &&
                            g_view.hands[hand].valid && swing_ray(hand, true, origin, way);
@@ -2009,7 +2017,7 @@ void controls(const FrameContext& context, float dt) {
                               (s.left_handed ? left_trigger.down : right_trigger.down);
         for (int hand = 0; hand < 2; ++hand) {
             const bool fist = fists[hand];
-            if (!fist && (!swings_to_hit() || (hand != attack_hand && !stereo::offhand_item()))) continue;
+            if (!fist && (!swings_to_hit() || (hand != attack_hand && !item_in_both()))) continue;
             float speed = g_hand_speed[hand];
             // Its trigger does something else, or punches by itself.
             if (fist && (hand == 0 ? left_trigger : right_trigger).down) speed = 0;
@@ -2110,6 +2118,10 @@ void controls(const FrameContext& context, float dt) {
                                                    normalize(transform_direction(g_hmd, {0, 0, -1})),
                                                    s.swing_releases_charge, s.throw_strength, dt);
         stab = let.tapped && g_held_kind == "spear";
+        // A tick as it's ready to be thrown.
+        static bool winding = false;
+        if (g_throw_arm.winding() && !winding) haptic(s, attack_hand, 0.03f, 160.0f, 0.5f);
+        winding = g_throw_arm.winding();
         if (let.threw) {
             send_throw(s, let.way, let.power, false);
         } else if (let.tapped && !stab) {
@@ -2326,12 +2338,16 @@ void controls(const FrameContext& context, float dt) {
                                         position_of(g_hmd));
         else
             g_act.direction = direction;
+        g_act.target = g_act.direction;
+        // A held move leaps the way the camera looks.
+        g_act.lunge = g_held_kind == "weapon" && g_attack_held > 0.3f && !swung;
+        if (g_act.lunge) g_act.direction = lunge_way(g_act.target, transform_direction(g_hmd, {0, 0, -1}));
         // The camera still on the last shot's target starts over for this one.
         if (!g_act.aiming || g_act.grab || g_act.linger < kLinger) g_act.ready = g_act.pressing = false, g_act.waited = 0;
         g_act.grab = false;
         g_act.aiming = true;
         g_act.exact = exact;
-        g_act.slack = aim_slack(g_held_kind);
+        g_act.slack = g_act.lunge ? 0.05f : aim_slack(g_held_kind);
         g_act.linger = kLinger;
         // A bow draws first and only has to be on target when the arrow leaves.
         if (!g_act.pressing && (g_act.ready || drawing || ++g_act.waited > (shoots() ? 12 : 10))) g_act.pressing = true;
@@ -2341,6 +2357,8 @@ void controls(const FrameContext& context, float dt) {
         // camera looks then: stay on the target until that's done.
         g_act.linger -= dt;
         g_act.exact = true;
+        // It has leapt: the strike goes at the target.
+        if (g_act.lunge && g_act.linger < kLinger - kLungeFor) g_act.direction = g_act.target;
         if (!g_act.grab && aimed_kind() && action_ray(s, false, origin, direction) && g_aim_look_valid && aim_answer_fits(direction))
             g_act.direction = aim_look_now(direction);
     } else {
@@ -2483,6 +2501,7 @@ void controls(const FrameContext& context, float dt) {
     // Ability, rotate and pick presses are held a few frames so Hytale sees them.
     static int ability_frames[4] = {}, rotate_frames = 0, pick_frames = 0;
     if (chord.ability >= 0) ability_frames[chord.ability] = 4;
+    g_signature_for = chord.ability >= 0 && g_held_kind == "weapon" ? 1.2f : std::fmax(g_signature_for - dt, 0.0f);
     // A crossbow pointed at the floor for a moment reloads (Ability 4), as a
     // real one is cocked with its front on the ground.
     {
@@ -2927,6 +2946,7 @@ struct ItemInHand {
     uint64_t serial = 0;
     bool main = false;  // the hotbar's item, not the off hand's
     float guard = 0;    // 0..1: how far it's turned to block
+    float thrown = 0;   // 0..1: how far it's turned to be thrown
     GripEdit edit;      // where you moved its grips to
 } g_items[2];
 uint64_t g_item_mesh_serial = 1;
@@ -2966,12 +2986,17 @@ Mat4 edited_hold(const Settings& s, const GripEdit& edit) {
 void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     const float unit = fist_unit(s), degrees = 3.14159265f / 180.0f;
     std::shared_ptr<const items::Loaded> now[2];
+    g_dual = false;
     if (s.real_items && setup.hytale_hand) {
         const int off = 1 - main;
         now[main] = items::held(0, unit);
+        g_dual = now[main] && now[main]->item.info.dual;
         const bool both = stereo::offhand_item(), nothing = items::state(0) == items::Ready::Nothing;
-        // Two daggers are one item in both hands; a shield or torch is its own.
-        if (items::state(1) == items::Ready::Nothing)
+        // Two daggers are one item in both hands, whatever is in the off hand's
+        // slot: Hytale leaves that out too. A shield or torch is its own.
+        if (g_dual)
+            now[off] = now[main];
+        else if (items::state(1) == items::Ready::Nothing)
             now[off] = both ? now[main] : nullptr;
         else if (both || nothing)
             now[off] = items::held(1, unit);
@@ -2979,7 +3004,7 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     for (int hand = 0; hand < 2; ++hand) {
         ItemInHand& in = g_items[hand];
         if (!setup.grip_valid[hand]) now[hand] = nullptr;
-        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.guard = 0, in.loaded = now[hand];
+        if (in.loaded != now[hand]) in.state = {}, in.string = {}, in.guard = in.thrown = 0, in.loaded = now[hand];
         in.main = hand == main || (in.loaded && in.loaded == now[main]);
         setup.own_item[hand] = in.loaded != nullptr;
         if (!in.loaded) continue;
@@ -3168,7 +3193,7 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     const int off = 1 - main;
     g_view.hands[0].glow = g_view.hands[1].glow = 0;
     g_view.grip_area = 0;
-    const bool can = s.two_hand_grip && p.known && p.takes_second && g_other_known && !stereo::offhand_item();
+    const bool can = s.two_hand_grip && p.known && p.takes_second && g_other_known && !item_in_both();
     if (!can) g_two_hands = g_two_hand_near = false, ease = 0;
     if (!p.known) steady = SteadyAim{};
     if (!p.known || (!can && !p.aimed)) return;
@@ -3223,7 +3248,7 @@ void step_trails(const Settings& s, int main) {
         float tip = 0;
         if (hand == main) tip = g_places.known && !g_places.aimed ? g_places.tip : 0;
         else if (g_items[main].loaded ? g_items[hand].loaded == g_items[main].loaded
-                                      : stereo::offhand_item() && !g_shield_ready)
+                                      : item_in_both() && !g_shield_ready)
             tip = g_places.tip;  // a dagger in each hand
         const bool swings = swings_to_hit() && g_held_kind != "none" && g_held_kind != "shield";
         if (!s.swing_trail || !swings || tip < 0.1f || !g_grip_pose_valid[hand] || !g_context.game_relative ||
@@ -3353,6 +3378,7 @@ void close_fist(const Settings& s, int hand, const Mat4& palm, const Mat4& axes,
 void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     const float unit = item_unit(s);
     if (!g_items[main].loaded || !g_items[main].loaded->item.bow) g_arrow_rest_known = false;
+    g_thrown_for = std::fmax(g_thrown_for - g_frame_dt, 0.0f);
     for (int hand = 0; hand < 2; ++hand) {
         ItemInHand& in = g_items[hand];
         if (!in.loaded) continue;
@@ -3373,6 +3399,19 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
             const Vec3 ahead = level_ahead(g_hmd);
             axes = shield ? guard_shield(axes, ahead, eased) : guard_blade(axes, ahead, hand == 1, eased);
             setup.grip[hand] = inverse_rigid(g_hmd) * axes * moved * inverse_rigid(item_to_grip(item));
+        }
+        const bool winding = hand == main && g_throw_arm.winding();
+        in.thrown = std::clamp(in.thrown + (winding ? 1.0f : -1.0f) * g_frame_dt / 0.15f, 0.0f, 1.0f);
+        if (winding) g_view.hands[hand].glow = 0.6f;
+        if (in.thrown > 0 && item.info.kind == "spear") {
+            const float eased = in.thrown * in.thrown * (3 - 2 * in.thrown);
+            axes = throwing_pose(axes, transform_direction(g_hmd, {0, 0, -1}), eased);
+            setup.grip[hand] = inverse_rigid(g_hmd) * axes * moved * inverse_rigid(item_to_grip(item));
+        }
+        // On its way: your hand is empty until the next one.
+        if (hand == main && g_thrown_for > 0) {
+            in.thrown = 0;
+            continue;
         }
         Mat4 mesh = axes * moved;
         if (item.bow && hand == main) {
@@ -3777,6 +3816,7 @@ void prepare_world(const Settings& s, bool showed_world) {
             // little way off your gaze: about 15 degrees.
             aim = lean(aim_look_now(ray_direction), 0.26f);
         }
+        if (g_signature_for > 0 && !g_act.aiming) aim = lunge_way(aim, forward, 0.17f);
         const float target_yaw = MouseFollower::wrap(yaw_of(aim) + g_yaw_offset);
         int dx = 0, dy = 0;
         if (jump_settling()) {

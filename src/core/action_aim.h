@@ -46,6 +46,20 @@ struct HeldAim {
     }
 };
 
+// Hytale leaps along its camera: a dagger's pounce 20 degrees down goes about
+// half as far as a level one. A hand points lower than eyes do, so as a held
+// move goes off the camera looks its way, but no lower than this (radians).
+constexpr float kLungeLow = 0.05f;
+constexpr float kLungeFor = 0.13f;  // seconds from letting go until Hytale has leapt
+inline Vec3 lunge_way(const Vec3& way, const Vec3& gaze, float low = kLungeLow) {
+    if (way.y >= -std::sin(low) * length(way)) return way;
+    // Nearly straight down there's no telling which way is ahead.
+    Vec3 level{way.x, 0, way.z};
+    if (length(level) < 0.2f * length(way)) level = {gaze.x, 0, gaze.z};
+    if (length(level) < 1e-3f) return way;
+    return normalize(level) * std::cos(low) - Vec3{0, 1, 0} * std::sin(low);
+}
+
 // Whether the way the plugin says to look is toward what the hand's ray
 // reaches. Both from Hytale's eye and in its axes; origin and direction are the
 // hand's, distance how far along it the target is. A plugin that mistakes the

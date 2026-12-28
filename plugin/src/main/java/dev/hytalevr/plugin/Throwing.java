@@ -236,7 +236,8 @@ final class Throwing {
         projectile.shoot(holder, id.getUuid(), from.x, from.y, from.z, rotation.yaw(), rotation.pitch());
         // Hytale starts it a block ahead of the eye; your hand is where it is already.
         holder.ensureAndGetComponent(TransformComponent.getComponentType()).setPosition(new Vector3d(from));
-        final double speed = projectile.getSimplePhysicsProvider().getVelocity().length() * power;
+        // The physics only takes on what shoot() set at its first tick: asked now, it says 0.
+        final double speed = projectile.getProjectile().getMuzzleVelocity() * power;
         projectile.getSimplePhysicsProvider().setVelocity(new Vector3d(way).mul(speed));
         commands.addEntity(holder, AddReason.SPAWN);
     }

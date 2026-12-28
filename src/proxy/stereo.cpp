@@ -2797,16 +2797,25 @@ namespace {
 
 // Which of Hytale's hands holds what it's drawing. Its left is at -x, but arms
 // cross in some moves (two daggers drawn back for a leap), so an item seen on
-// one side for a while stays that hand's.
+// one side for a while stays that hand's. Two daggers are one mesh drawn
+// twice, so which of a frame's draws of it this is counts too: told apart only
+// by the side they're on, one dagger went missing whenever they were on the same.
 bool drawn_by_right_hand(float x, const DrawElements& elements, GLsizei count) {
     struct Seen {
         int score = 0;  // frames on the right, less those on the left
         int frame = -100;
     };
-    static std::map<std::tuple<GLint, uintptr_t, GLsizei>, Seen> seen;
+    struct Drawn {
+        int times = 0, frame = -100;
+    };
+    static std::map<std::tuple<GLint, uintptr_t, GLsizei, int>, Seen> seen;
+    static std::map<std::tuple<GLint, uintptr_t, GLsizei>, Drawn> drawn;
     if (t.vao < 0) glr.glGetIntegerv(gl::VERTEX_ARRAY_BINDING, &t.vao);
-    if (seen.size() > 64) seen.clear();
-    Seen& item = seen[{t.vao, reinterpret_cast<uintptr_t>(elements.indices) + static_cast<uintptr_t>(elements.base_vertex), count}];
+    if (seen.size() > 64) seen.clear(), drawn.clear();
+    const uintptr_t mesh = reinterpret_cast<uintptr_t>(elements.indices) + static_cast<uintptr_t>(elements.base_vertex);
+    Drawn& before = drawn[{t.vao, mesh, count}];
+    if (before.frame != g_frame) before = {0, g_frame};
+    Seen& item = seen[{t.vao, mesh, count, before.times++}];
     if (g_frame - item.frame > 10) item.score = 0;
     item.score = std::clamp(item.score + (x >= 0 ? 1 : -1), -300, 300);
     item.frame = g_frame;

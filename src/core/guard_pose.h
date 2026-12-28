@@ -57,4 +57,23 @@ inline Mat4 guard_blade(const Mat4& axes, Vec3 ahead, bool right_hand, float amo
     return out;
 }
 
+// A spear about to be thrown lies in the hand along the way you look, its tip
+// ahead, instead of standing up out of the fist.
+inline Mat4 throwing_pose(const Mat4& axes, Vec3 ahead, float amount) {
+    if (amount <= 0 || length(ahead) < 0.1f) return axes;
+    // Over the top on the way there, so a spear pointing back doesn't go through your arm.
+    Vec3 y = transform_direction(axes, {0, 1, 0}) * (1 - amount) + normalize(ahead) * amount +
+             Vec3{0, 1, 0} * (1.2f * amount * (1 - amount));
+    if (length(y) < 0.05f) return axes;
+    y = normalize(y);
+    Vec3 z = transform_direction(axes, {0, 0, 1});
+    z = z - y * dot(z, y);
+    if (length(z) < 0.05f) z = cross(transform_direction(axes, {1, 0, 0}), y);
+    z = normalize(z);
+    const Vec3 columns[3] = {cross(y, z), y, z};
+    Mat4 out = axes;
+    for (int c = 0; c < 3; ++c) out.at(0, c) = columns[c].x, out.at(1, c) = columns[c].y, out.at(2, c) = columns[c].z;
+    return out;
+}
+
 }  // namespace hvr

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Thrown spears, darts and stones fly again. They dropped right where they left
+  your hand, because the server plugin asked for their speed a moment before
+  Hytale sets it. Hold the trigger and a tick in the hand says it's ready; a spear
+  then lies along the way you look, tip ahead, and your hand is empty for a moment
+  after the throw. Needs the server plugin. Not tried in a headset yet.
+- Both daggers stay in your hands. One went missing whenever Hytale's own
+  animation brought both to one side, and a shield in the off hand took its place;
+  Hytale leaves the shield out with daggers, and so does this now. Not tried in a
+  headset yet.
+- Charged moves carry you as far as they do without VR. Hytale leaps the way its
+  camera looks, which was down along your hand, and a dagger's pounce went about
+  half as far that way. Now the camera looks level as you let go, then at your
+  target. Not tried in a headset yet.
 - Reload a crossbow by hand: hold your other hand's trigger at the yellow spot,
   pull the string back until it clicks, and Hytale loads the arrows. That trigger
   does nothing else until you let go. Just touching the spot, squeezing the grip

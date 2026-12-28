@@ -46,6 +46,7 @@ struct ItemInfo {
     float scale = 1;
     std::string cube[6];  // front, back, left, right, top, bottom; empty for none
     bool has_cube = false, has_tint = false;
+    bool dual = false;  // one in each hand, like daggers
     float tint[3] = {1, 1, 1};
     std::map<std::string, AnimationRef> animations;
     std::map<std::string, std::string> hashes;  // sha256 of each file, by path
