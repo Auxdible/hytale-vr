@@ -3294,7 +3294,37 @@ void test_throw_arm() {
     }
 }
 
+void test_lunges_and_throwing_pose() {
+    using namespace hvr;
+    const Vec3 gaze{0, 0, -1};
+    const Vec3 up = normalize(Vec3{0.3f, 0.2f, -1}), down = normalize(Vec3{1, -1, 0});
+    check(near(length(lunge_way(up, gaze) - up), 0), "a leap aimed up stays as aimed");
+    const Vec3 level = lunge_way(down, gaze);
+    check(near(length(level), 1) && level.x > 0.99f && near(level.y, -std::sin(kLungeLow)), "a leap aimed down goes level, the same way");
+    check(lunge_way({0, -1, 0.01f}, gaze).z < -0.9f, "aimed at your feet, it goes where you look");
+    const Mat4 back = translation({1, 2, 3}) * rotation_x(2.5f);  // pointing back over the shoulder
+    const Mat4 ready = throwing_pose(back, gaze, 1);
+    check(near(length(transform_direction(ready, {0, 1, 0}) - gaze), 0) && near(position_of(ready).x, 1),
+          "a spear about to be thrown points where you look");
+    bool turned = true;
+    for (int i = 0; i <= 20; ++i) {
+        const Mat4 at = throwing_pose(back, gaze, static_cast<float>(i) / 20);
+        const Vec3 x = transform_direction(at, {1, 0, 0}), y = transform_direction(at, {0, 1, 0}), z = transform_direction(at, {0, 0, 1});
+        turned = turned && near(length(x), 1) && near(length(y), 1) && near(dot(y, z), 0) && near(length(cross(x, y) - z), 0);
+    }
+    check(turned, "and only turns on the way there");
+    ThrowArm arm;
+    arm.step(true, {}, gaze, true, 1, 0.1f);
+    check(!arm.winding(), "a tap isn't a throw being readied");
+    arm.step(true, {}, gaze, true, 1, 0.1f);
+    check(arm.winding(), "a held trigger is");
+    held::ItemInfo daggers, sword;
+    check(daggers.parse(R"({"id":"D","dual":true})") && daggers.dual && sword.parse(R"({"id":"S"})") && !sword.dual,
+          "daggers are one in each hand");
+}
+
 int main() {
+    test_lunges_and_throwing_pose();
     test_throw_arm();
     test_interactions();
     test_backpack();
