@@ -44,6 +44,7 @@
 #include "../core/oar_mesh.h"
 #include "../core/radial.h"
 #include "../core/rowing.h"
+#include "../core/room_walk.h"
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
 #include "../core/teleport.h"
@@ -121,13 +122,15 @@ float g_yaw_offset = 0;         // Hytale yaw = headset yaw + this
 Vec3 g_neutral;                 // headset spot that maps to Hytale's camera
 MouseFollower g_follower;
 RoomWalker g_walker;
-MoveKeys g_room_keys;
+RoomWalker::Out g_room_steps;  // the keys that walk your character after your head
 bool g_stick_moving = false;
 // Room-scale: where the view sits relative to the character (horizontal,
 // world units), and the world spot it's locked to while you walk in your room.
 Vec3 g_body_offset;
 Vec3 g_room_anchor;
 bool g_room_locked = false;
+Vec3 g_shown_offset;           // what the view was last set to sit off Hytale's camera, unlocked
+float g_turned_yaw = 0;        // g_yaw_offset when the view was last set
 bool g_world_latched = false;  // a world is loaded and playing (mouse look seen)
 std::atomic<bool> g_force_world{false};
 Vec3 g_jump_check;
@@ -2850,7 +2853,8 @@ void controls(const FrameContext& context, float dt) {
     MoveKeys move = play ? stick_to_keys(mx, my, s.deadzone) : MoveKeys{};
     g_stick_moving = move.forward || move.back || move.left || move.right;
     if (g_stick_moving) g_motion = std::fmax(g_motion, std::fmin(1.0f, std::sqrt(mx * mx + my * my)));
-    if (play && !g_stick_moving && !g_mounted) move = g_room_keys;
+    const bool room_steps = play && !g_stick_moving && !g_mounted && !g_gliding && !g_row.rowing;
+    if (room_steps) move = g_room_steps.keys;
     // The oars have the boat while a hand is on them, and until it has glided out.
     if (play && !pointer_mode && g_row.rowing) move = g_row.keys;
     // An open glider goes the way you hold it. The stick still flies it, too.
@@ -2990,12 +2994,13 @@ void controls(const FrameContext& context, float dt) {
     }
     g_crouch_key = play && (crouch_grip || g_crouch.down) && !g_stand_to_eat;
     input::key(s.key_crouch, g_crouch_key);
-    // A light push walks slowly. Only the stick's own push: steps you take in
-    // your room need full speed to keep up with you.
+    // A light push walks slowly, and so does your character after your own steps
+    // in your room, where that keeps closest to you.
     if (s.key_walk > 0) {
         const bool allowed = s.walk_softly && play && !pointer_mode && g_stick_moving && !sprint && !g_crouch_key &&
                              !g_mounted && !g_gliding;
-        input::key_past_windows(s.key_walk, g_soft_walk.step(std::sqrt(mx * mx + my * my), s.deadzone, allowed));
+        const bool soft = g_soft_walk.step(std::sqrt(mx * mx + my * my), s.deadzone, allowed);
+        input::key_past_windows(s.key_walk, soft || (room_steps && s.walk_softly && g_room_steps.slow));
     }
     input::key(s.key_inventory, play && (g_pack_key || g_pack_key_frames > 0) && !chord.modifier && !on_map);
     input::key(41 /* Escape */, play && back_button.down && !g_back_taken && !chord.modifier);
@@ -4431,7 +4436,8 @@ void prepare_world(const Settings& s, bool showed_world) {
     if (!s.world_view || !g_hmd_valid || !g_world_latched) {
         stereo::disable();
         g_world_aligned = false;
-        g_room_keys = {};
+        g_room_steps = {};
+        g_walker.reset();
         g_room_locked = false;
         g_crouch = {};
         return;
@@ -4444,6 +4450,7 @@ void prepare_world(const Settings& s, bool showed_world) {
         g_neutral = position_of(g_hmd);
         g_body_offset = {};
         g_room_locked = false;
+        g_walker.reset();
         g_yaw_offset = have_engine ? MouseFollower::wrap(yaw_of(engine_forward) - yaw_of(forward)) : 0.0f;
         g_world_aligned = true;
         g_hud_placed = false;
@@ -4518,7 +4525,7 @@ void prepare_world(const Settings& s, bool showed_world) {
         static uint64_t last_tick = 0;
         const uint64_t tick = GetTickCount64();
         const Vec3 moved = engine_position - last_position;
-        const bool steps = g_room_keys.forward || g_room_keys.back || g_room_keys.left || g_room_keys.right;
+        const bool steps = g_walker.walking;
         g_carried = last_tick && tick - last_tick < 300
                         ? g_carried_motion.step(moved.x, moved.y, moved.z, g_frame_dt, g_stick_moving || steps)
                         : 0.0f;
@@ -4529,26 +4536,72 @@ void prepare_world(const Settings& s, bool showed_world) {
     }
 
     // Room-scale: the view stays fixed in the world while you stand or walk
-    // in your room, and the character steps after your head. Stick movement,
-    // falling and the like carry the view along with the character.
+    // in your room, and the character steps after your head. The stick, a push,
+    // falling and the like carry the view along with the character. So does what
+    // you ride.
     const bool walk = s.room_walk && !s.seated && s.controller_input && have_engine && showed_world && g_context.game_relative &&
-                      !g_context.menu_open && !carried_by_hands();
-    // So does a jump, however many frames Hytale takes over it.
-    const bool lock = walk && !g_stick_moving && !jump_settling();
-    if (lock && !g_room_locked) g_room_anchor = engine_position + g_body_offset;
-    if (!lock && g_room_locked) g_body_offset = g_room_anchor - engine_position;
+                      !g_context.menu_open && !carried_by_hands() && !g_mounted;
+    // From the spot the view hangs from to your head, in the world.
+    const auto head_off = [&](float yaw) {
+        Vec3 off = transform_direction(rotation_y(yaw), position_of(g_hmd) - g_neutral) * s.world_scale;
+        off.y = 0;
+        return off;
+    };
+    if (walk) {
+        // You turn on the spot, wherever in your room that is by now.
+        const Vec3 swung = turned_away((position_of(g_hmd) - g_neutral) * s.world_scale, g_turned_yaw, g_yaw_offset);
+        g_body_offset = g_body_offset - swung;
+        g_room_anchor = g_room_anchor - swung;
+        const Vec3 from = g_room_locked ? g_room_anchor : engine_position + g_body_offset;
+        g_room_steps = g_walker.step(from + head_off(g_yaw_offset), engine_position, yaw_of(engine_forward), g_frame_dt,
+                                     g_crouch_key || g_hytale_crouched, s.key_walk > 0 && s.walk_softly, g_stick_moving);
+    } else {
+        g_room_steps = {};
+        g_walker.reset();
+    }
+    g_turned_yaw = g_yaw_offset;
+    // A jump carries it too, however many frames Hytale takes over it.
+    const bool lock = walk && !g_room_steps.pushed && !jump_settling();
+    if (lock && !g_room_locked) {
+        // Right where the view is now, the steady view's share included.
+        Vec3 steady = stereo::view_offset() - g_shown_offset;
+        steady.y = 0;
+        if (length(steady) > 0.15f) steady = {};
+        g_room_anchor = engine_position + g_body_offset + steady;
+    }
+    // Let go, the view goes along from where it was a frame ago: what the character
+    // has moved since is what carries it.
     g_room_locked = lock;
     if (lock) {
         g_body_offset = g_room_anchor - engine_position;
         g_body_offset.y = 0;
+    }
+    if (walk) {
+        // On the way with the stick, the character comes back under your head.
+        static Vec3 last_position;
+        const Vec3 went = engine_position - last_position;
+        last_position = engine_position;
+        const Vec3 apart = head_off(g_yaw_offset) + g_body_offset;
+        if (g_stick_moving && std::hypot(went.x, went.z) > 2.0f * g_frame_dt)
+            g_body_offset = g_body_offset + drift_together(apart, g_frame_dt) - apart;
+        if (g_walker.walking) {
+            static float seconds = 0, sum = 0, most = 0;
+            seconds += g_frame_dt, sum += length(apart) * g_frame_dt, most = std::fmax(most, length(apart));
+            if (seconds > 5) {
+                logf("Room: 5 s of steps, your character %.2f blocks from under your head on average, %.2f at most",
+                     sum / seconds, most);
+                seconds = sum = most = 0;
+            }
+        }
         // Pushed or stuck far from where you stand: catch the view up.
-        if (length(g_body_offset) > 2.0f) {
+        if (length(apart) > 2.0f) {
             g_room_anchor = engine_position;
             g_body_offset = {};
             g_neutral.x = position_of(g_hmd).x;
             g_neutral.z = position_of(g_hmd).z;
+            g_walker.reset();
         }
-    } else if (!walk) {
+    } else {
         // Walking in your room left your head off the spot 3D started at, and the
         // character off the other way. Make that one offset from the character to
         // your head, which moves nothing in view. Easing only the character's part
@@ -4563,14 +4616,6 @@ void prepare_world(const Settings& s, bool showed_world) {
         g_neutral.x = head.x - room.x;
         g_neutral.z = head.z - room.z;
         g_body_offset = {};
-    }
-    if (walk) {
-        Vec3 offset = transform_direction(rotation_y(g_yaw_offset), position_of(g_hmd) - g_neutral) * s.world_scale;
-        offset = offset + g_body_offset;
-        g_room_keys = g_walker.step(offset, yaw_of(engine_forward));
-    } else {
-        g_room_keys = {};
-        g_walker.walking = false;
     }
 
     // Height follows your head 1:1 from where it was when 3D started or you
@@ -4621,6 +4666,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     setup.world_scale = s.world_scale;
     setup.anchor = g_room_locked ? g_room_anchor : g_body_offset;
     setup.world_locked = g_room_locked;
+    g_shown_offset = g_body_offset;
     setup.no_occlusion = s.no_occlusion;
     setup.batch_draws = s.batch_draws;
     static int smooth_logged = -1;

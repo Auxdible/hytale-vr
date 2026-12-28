@@ -38,6 +38,7 @@
 #include "../src/core/light_fix.h"
 #include "../src/core/interactions.h"
 #include "../src/core/settings.h"
+#include "../src/core/room_walk.h"
 #include "../src/core/stereo_math.h"
 #include "../src/core/ui_skin.h"
 #include "../src/core/text_entry.h"
@@ -501,6 +502,99 @@ void test_settings_round_trip() {
     check(!on_hotbar(0, -0.6f, 0) && !on_hotbar(0, 0, 0.05f) && !on_hotbar(0.6f, 0, 0), "one below it, in front of it or beside it doesn't");
 }
 
+// Hytale's side of room-scale walking: keys take a frame or more to arrive, and
+// the camera shows where the character is a frame late.
+struct RoomWalkRun {
+    hvr::RoomWalker walker;
+    hvr::WalkModel character;
+    std::vector<hvr::RoomWalker::Out> sent;
+    float dt = 1.0f / 72, owed = 0, yaw = 0.4f, wall = 1e9f;
+    int late = 2, presses = 0;
+    float apart = 0;
+
+    hvr::Vec3 body() const { return {character.x, 0, character.z}; }
+
+    hvr::RoomWalker::Out frame(hvr::Vec3 head, bool steered = false, hvr::MoveKeys stick = {}) {
+        const int n = static_cast<int>(sent.size());
+        hvr::RoomWalker::Out keys = n >= late ? sent[n - late] : hvr::RoomWalker::Out{};
+        if (steered) keys = {stick};
+        for (owed += dt; owed >= hvr::WalkModel::kTick; owed -= hvr::WalkModel::kTick) {
+            character.tick(keys.keys, keys.slow, false, yaw);
+            if (character.x > wall) character.x = wall, character.vx = 0;
+        }
+        const auto out = walker.step(head, body(), yaw, dt, false, true, steered);
+        const auto& k = out.keys;
+        presses += k.forward || k.back || k.left || k.right;
+        sent.push_back(out);
+        apart = std::hypot(head.x - character.x, head.z - character.z);
+        return out;
+    }
+};
+
+void test_room_walk() {
+    using namespace hvr;
+    {
+        RoomWalkRun run;
+        for (int i = 0; i < 300; ++i) run.frame({0.06f * std::sin(i * 0.03f), 0, 0.05f * std::sin(i * 0.02f)});
+        check(run.presses == 0, "swaying where you stand takes no steps");
+    }
+    for (int late = 1; late <= 3; ++late) {
+        RoomWalkRun run;
+        run.late = late;
+        float most = 0;
+        for (int i = 0; i < 288; ++i) {  // two meters in two seconds, slantwise, then standing
+            const float t = std::fmin(1.0f, i / 144.0f);
+            run.frame({1.6f * t, 0, -1.2f * t});
+            most = std::fmax(most, run.apart);
+        }
+        check(most < 0.3f, "your character keeps up with a walk in your room");
+        check(run.apart < 0.07f, "and stops right where you do");
+        run.presses = 0;
+        for (int i = 0; i < 200; ++i) run.frame({1.6f, 0, -1.2f});
+        check(run.presses == 0, "without fidgeting there");
+    }
+    {
+        RoomWalkRun run;
+        run.wall = 0.3f;
+        for (int i = 0; i < 150; ++i) run.frame({std::fmin(1.0f, i * 0.02f), 0, 0});
+        run.presses = 0;
+        for (int i = 0; i < 72; ++i) run.frame({1, 0, 0});
+        check(run.presses == 0, "it doesn't keep walking against a wall");
+        for (int i = 0; i < 200; ++i) run.frame({std::fmax(0.0f, 1 - i * 0.02f), 0, 0});
+        check(run.apart < 0.07f, "and comes along again when you step back");
+    }
+    {
+        // The stick lets go at full speed: the view goes along until it stops.
+        RoomWalkRun run;
+        MoveKeys ahead;
+        ahead.forward = true;
+        for (int i = 0; i < 60; ++i) run.frame(run.body(), true, ahead);
+        const Vec3 at = run.body();
+        bool pushed = true;
+        int frames = 0;
+        while ((pushed = run.frame(run.body()).pushed) && frames < 100) ++frames;
+        check(!pushed && length(run.body() - at) > 0.3f, "coasting after the stick carries you");
+        check(run.presses == 0, "and nothing walks you back");
+    }
+    {
+        // Knocked away while you stand still.
+        RoomWalkRun run;
+        for (int i = 0; i < 60; ++i) run.frame({});
+        run.character.vx = 6;
+        bool pushed = false;
+        for (int i = 0; i < 6; ++i) pushed = run.frame({}).pushed || pushed;
+        check(pushed, "a knockback is told from your own steps");
+    }
+    {
+        const Vec3 head{1, 1.7f, -0.5f};
+        const Vec3 swung = turned_away(head, 0.3f, 1.1f);
+        const Vec3 before = transform_direction(rotation_y(0.3f), head), now = transform_direction(rotation_y(1.1f), head) - swung;
+        check(near(before.x, now.x) && near(before.z, now.z) && swung.y == 0, "turning leaves your head where it is");
+        const Vec3 less = drift_together({0.2f, 0, 0}, 0.1f);
+        check(near(less.x, 0.165f) && length(drift_together({0.01f, 0, 0}, 0.1f)) == 0, "drifting back under your head");
+    }
+}
+
 void test_stereo_math() {
     using namespace hvr;
     // Hytale's projection from the renderer log (near 0.05, far ~1000).
@@ -651,17 +745,7 @@ void test_stereo_math() {
                   !aim_answer_plausible({look.x, look.y, -look.z}, hand, way, 3),
               "a mirrored one isn't");
     }
-    {
-        RoomWalker walker;
-        const MoveKeys idle = walker.step({0.1f, 0, 0}, 0);
-        const MoveKeys ahead = walker.step({0, 0, -0.5f}, 0);         // head went forward
-        const MoveKeys turned = walker.step({-0.5f, 0, 0}, 1.5708f);  // facing -X, head went -X
-        const MoveKeys right = walker.step({0.5f, 0, 0}, 0);
-        const MoveKeys settled = walker.step({0.05f, 0, 0}, 0);
-        check(!idle.forward && !idle.right && ahead.forward && !ahead.left && turned.forward && right.right &&
-                  !settled.right && !walker.walking,
-              "room walker heads toward the headset");
-    }
+    test_room_walk();
     check(near(yaw_of({0, 0, -1}), 0) && near(yaw_of({-1, 0, 0}), 1.5708f) && near(pitch_of({0, 1, 0}), 1.5708f),
           "yaw and pitch conventions");
 }
