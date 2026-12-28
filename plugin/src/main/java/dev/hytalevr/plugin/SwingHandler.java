@@ -337,7 +337,9 @@ final class SwingHandler {
         final String kind = heldKind(held);
         final StringBuilder state = new StringBuilder(kind);
         try {
-            if (store.getComponent(player, MountedComponent.getComponentType()) != null) state.append("+mounted");
+            final MountedComponent mounted = store.getComponent(player, MountedComponent.getComponentType());
+            if (mounted != null) state.append("+mounted");
+            if (BoatOars.boatOf(mounted, store) != null) state.append(mounted.isPassenger() ? "+passenger" : "+boat");
         } catch (RuntimeException | LinkageError e) {
             // Mounts are a built-in module that may not be loaded.
         }

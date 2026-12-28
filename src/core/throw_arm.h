@@ -57,6 +57,8 @@ struct ThrowArm {
 
     // The trigger is down and the item still in your hand.
     bool ready() const { return was_down_ && !gone_; }
+    // And has been long enough that you mean to throw it, not to tap.
+    bool winding() const { return ready() && held_ >= 0.15f; }
     void reset() { *this = ThrowArm{}; }
 
 private:

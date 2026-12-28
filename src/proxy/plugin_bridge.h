@@ -60,6 +60,11 @@ std::string format_catch_message(int hand, const float palm[3], const float look
 // back when a blow met it.
 std::string format_guard_message(int hand, const HandRay& ray, float reach, float width, const float motion[3],
                                  const float look[3]);
+// Who draws the oars of the boat you row, the mod or Hytale: "ROW own" or
+// "ROW hytale". Answered "ROW hidden" or "ROW shown": whether Hytale's are out
+// of sight. "ROW splash oar sweep strength" is a blade going into the water.
+std::string format_row_message(bool own);
+std::string format_splash_message(int oar, float sweep, float strength);
 // role names this client to the plugin.
 std::string format_hello_message(const std::string& role = "hytale-vr");
 

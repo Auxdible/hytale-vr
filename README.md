@@ -33,6 +33,9 @@ shader mods do, and adds an in-game VR menu.
   from its own model, a mod's items included: your fingers close around
   handles, a bow's string follows your pulling hand, and a glider is held by
   both bars. Without it, Hytale's own drawing is moved into your hand.
+- **Row boats with real oars.** Take them with your grips and row: each oar
+  pushes its own side, and rowing harder goes up to sprint speed. Your view turns
+  with the boat (needs the server plugin). The stick still steers, too.
 - **Other players see your arms move.** Wave, point or hold something up in a
   world your PC hosts, and everyone there sees your character do it, without any
   mod on their side (needs the server plugin). Your left wrist and a tilted head
@@ -166,6 +169,11 @@ servers without it. Your hand lights up a little at a block it can hold. Doors,
 chests and benches can't be held, so the right grip still opens them. "Climb
 with your hands" and "Swim with your arms" (Interactions tab) limit climbing to ladders
 and vines, or turn either off.
+
+Walking up to a bench or chest leaves you standing at it; jump to get up on it.
+Moving in your room doesn't lift you onto blocks either, but a push of the stick
+walks you up them as in Hytale. That needs the server plugin too. "Stay off
+benches and chests" (Interactions tab) turns it off.
 
 Each of these moves of your hands and body has its own switch in the VR menu's
 Interactions tab: climbing, swimming, using blocks by hand, making weapons at the

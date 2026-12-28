@@ -23,6 +23,9 @@ void on_texture_change(GLuint texture);  // resized or deleted
 void on_draw_id(int frame, GLint id);
 // The buffer texture this frame's draws read bodies from.
 void on_bodies(int frame, GLuint texture);
+// The boat under Hytale's camera among those drawn that frame: its matrix,
+// from model units to blocks from that camera.
+bool find_boat(int frame, Mat4& body);
 
 struct HudDraw {
     int frame = 0;

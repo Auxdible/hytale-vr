@@ -319,6 +319,7 @@ bool ItemInfo::parse(const std::string& line) {
     if (!file.is_object()) return false;
     id = text(file, "id"), kind = text(file, "kind"), model = text(file, "model"), texture = text(file, "texture");
     animation = text(file, "animation"), set = text(file, "set");
+    if (const json& both = member(file, "dual"); both.is_boolean()) dual = both.get<bool>();
     scale = number(file, "scale", 1);
     if (!(scale > 0.01f && scale < 100)) scale = 1;
     if (const json& faces = member(file, "cube"); faces.is_array() && faces.size() == 6) {

@@ -89,6 +89,14 @@ std::string format_craft_message(int id, const char* step, int choice, const flo
     return text;
 }
 
+std::string format_row_message(bool own) { return own ? "ROW own\n" : "ROW hytale\n"; }
+
+std::string format_splash_message(int oar, float sweep, float strength) {
+    char text[80]{};
+    std::snprintf(text, sizeof(text), "ROW splash %d %.4f %.2f\n", oar, sweep, strength);
+    return text;
+}
+
 std::string format_use_message(int id, int hands, const float look[3], const float palms[2][3]) {
     char text[240]{};
     std::snprintf(text, sizeof(text), "USE %d %d %.5f %.5f %.5f %.4f %.4f %.4f %.4f %.4f %.4f\n", id, hands, look[0],

@@ -36,11 +36,22 @@ inline constexpr Interaction kInteractions[] = {
     {"Moving", "Fly gliders with your body",
      "Lower one hand to turn that way, tip your hands down to dive and up to slow down. Off, the stick flies them.",
      &Settings::glider_lean},
+    {"Moving", "Row boats with the oars",
+     "Squeeze a grip with your hand on an oar. Hands up puts its blade in the water: push both ahead to go, one to turn, "
+     "or hold them still to stop. Rowing harder sprints. Off, or with your hands off the oars, the stick steers.",
+     &Settings::row_boats},
+    {"Moving", "Turn along with your boat",
+     "Your view turns as the boat does, so you stay facing its bow. Off, it turns underneath you.",
+     &Settings::turn_with_boat},
     {"Moving", "Crouch for real", "Crouching in your room crouches your character. Not while Seated is on (World tab).",
      &Settings::real_crouch, nullptr, 0, false},
     {"Moving", "Walk when you move in your room",
      "Your character steps to where your head is, so leaning and walking around work. Not while Seated is on.",
      &Settings::room_walk, nullptr, 0, false},
+    {"Moving", "Stay off benches and chests",
+     "Walking up to one leaves you standing at it, and moving in your room never lifts you onto a block. Jump to get up. "
+     "Off, Hytale walks you up onto anything a block high.",
+     &Settings::stay_off_benches},
 
     {"Blocks and crafting", "Use blocks by grabbing them",
      "Squeeze either grip with your hand at a door, chest, bench or lever to use it, or at a plant to pick it. Your hand "
@@ -48,7 +59,7 @@ inline constexpr Interaction kInteractions[] = {
      &Settings::grab_blocks},
     {"Blocks and crafting", "Make weapons by hand at the anvil",
      "Squeeze the right grip looking at the Blacksmith's Anvil, grip a metal and then a weapon of those that float up, "
-     "hold a grip for a hammer and strike the bar. Off, or with a second squeeze: the bench's own menu.",
+     "hold a grip for a hammer and strike the bar. Off: the bench's own menu, which stays shut while this is on.",
      &Settings::hand_craft},
     {"Blocks and crafting", "Use and place where your hand points",
      "Hytale's camera turns to your hand's target for the moment you click. Off, things go where you look.",

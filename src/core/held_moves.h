@@ -16,6 +16,8 @@ namespace hvr {
 struct HeldState {
     std::string kind = "none";
     bool mounted = false;  // riding a boat, mount or seat: the stick steers it
+    bool boat = false;       // what you ride is a boat, and you're at its oars
+    bool passenger = false;  // or in a boat someone else rows
     bool gliding = false;  // a glider is open
     bool shield = false;   // a shield is ready to raise (in your off hand)
     bool crouching = false;  // Hytale has your character crouched
@@ -49,6 +51,8 @@ inline HeldState parse_held(const std::string& text) {
         const size_t next = text.find('+', at + 1);
         const std::string flag = text.substr(at + 1, next == std::string::npos ? std::string::npos : next - at - 1);
         if (flag == "mounted") state.mounted = true;
+        else if (flag == "boat") state.boat = true;
+        else if (flag == "passenger") state.passenger = true;
         else if (flag == "gliding") state.gliding = true;
         else if (flag == "shield") state.shield = true;
         else if (flag == "crouching") state.crouching = true;

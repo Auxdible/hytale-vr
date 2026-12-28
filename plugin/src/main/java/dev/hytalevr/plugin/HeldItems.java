@@ -219,6 +219,7 @@ final class HeldItems {
             info.scale = base.scale;
             info.animation = base.animation;
             info.set = item.getPlayerAnimationsId();
+            info.dual = base.weapon != null && base.weapon.renderDualWielded;
             // An item's own model stands in for its block's.
             if (info.model == null && shape != null) fromBlock(info, shape);
             if (look != null) {

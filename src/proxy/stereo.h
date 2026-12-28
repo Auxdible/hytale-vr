@@ -130,6 +130,10 @@ void set_item_fixes(const std::string& fixes);
 // The HUD target for the menu to draw into this frame (0 when not stereo).
 GLuint hud_fbo_this_frame();
 
+// The boat you're in, as Hytale drew it last frame: its matrix, from the boat
+// model's units to blocks from Hytale's camera. Only looked for once wanted.
+void want_boat(bool wanted);
+bool own_boat(Mat4& body);
 // Hytale's own camera this frame, read from SceneData: rotation-only view
 // (camera-relative), forward direction. Valid once a stereo frame ran.
 bool engine_camera(Mat4& view, Vec3& forward, Vec3& position);
