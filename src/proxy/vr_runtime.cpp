@@ -4093,8 +4093,8 @@ void show_hand_hotbar(const Settings& s) {
         }
         // Nearly flat, so they don't stand out of it when you look from the side.
         const float room = (slot == active ? 64.0f : 56.0f) * unit;
-        view_item(*item, middle * translation(HotbarBoard::middle(slot) * unit + Vec3{0, 0, 0.3f * room}) *
-                             hvr::scale({1, 1, 0.4f}) * in_pocket(item->bounds, room), in.view);
+        view_item(*item, middle * translation(HotbarBoard::middle(slot) * unit + Vec3{0, 0, 0.2f * room}) *
+                             hvr::scale({1, 1, 0.25f}) * in_pocket(item->bounds, room), in.view);
         // Hytale puts the off hand's away while a weapon takes both.
         in.light = slot == kOffhandSlot && !g_offhand.shows ? 0.45f : 1.15f;
     }

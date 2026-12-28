@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The hotbar on your hand is drawn by the mod in Hytale's look, instead of being
+  cut out of the HUD: the items are their real models, with how many there are,
+  how worn they are, a gold frame around the one in your hand and its name for a
+  moment when you take it out. The HUD's place on your monitor no longer matters
+  for it. Needs the server plugin of this same build; without it, it's still the
+  piece of the HUD. Not tried in a headset yet.
 - The HUD in front of you is whole again: the hotbar and health bar show there
   too, while the hotbar is on your hand. "Bottom of the HUD in front of you" (VR
   menu, World tab) can show the health bar without the hotbar, or neither. This

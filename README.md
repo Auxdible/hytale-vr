@@ -51,7 +51,6 @@ shader mods do, and adds an in-game VR menu.
 
 ## What's next
 
-- Tuning where the hotbar is cut from the HUD.
 - Held items drawn from their own models on servers other people host; the
   plugin only talks to a game on the same PC, so there Hytale draws them.
 - Showing your arms to other players in worlds someone else hosts, for the same
@@ -151,8 +150,9 @@ your sides are too high or low for you, "Hips below your eyes" moves them.
 Without the server plugin nothing shows, and the places hold hotbar slots 1 to 4:
 right shoulder, left shoulder, right side, left side.
 
-The wrist display needs the server plugin on the world. The hotbar on your hand has
-Hytale's health bar with it. The HUD in front of you shows both as well; "Bottom of
+The wrist display needs the server plugin on the world. So does the
+hotbar on your hand; without the plugin it's a piece of Hytale's HUD, health bar
+included. The HUD in front of you shows the hotbar and health bar as well; "Bottom of
 the HUD in front of you" (World tab) can leave out the hotbar, or both.
 
 Bows, crossbows and guns show how many shots are left beside your hand: the
