@@ -19,6 +19,8 @@ class AnvilTest {
         assertEquals(-1, CraftMessage.parse("CRAFT 7 pick -1 0 0 -2").choice());
         assertEquals(CraftMessage.Step.BLOW, CraftMessage.parse("CRAFT 8 blow 0 1 0 0").step());
         assertEquals(CraftMessage.Step.OPEN, CraftMessage.parse("CRAFT 9 open 0 1 0 0").step());
+        assertEquals(CraftMessage.Step.BACK, CraftMessage.parse("CRAFT 9 back 0 1 0 0").step());
+        assertEquals(CraftMessage.Step.UPGRADE, CraftMessage.parse("CRAFT 9 upgrade 0 1 0 0").step());
     }
 
     @Test
