@@ -316,8 +316,8 @@ private:
 // off: from the seat to your head, level. Returns where your head may be.
 inline Vec3 lean_from_seat(Vec3 off) {
     constexpr float kLean = 0.5f;
-    const float far = std::hypot(off.x, off.z);
-    return far > kLean ? off * (kLean / far) : off;
+    const float away = std::hypot(off.x, off.z);
+    return away > kLean ? off * (kLean / away) : off;
 }
 
 // Finds the boat you're in among the bodies Hytale drew, whose places are from

@@ -3028,8 +3028,8 @@ void controls(const FrameContext& context, float dt) {
     // mounts and dismounts): on a tap, or held on its own.
     // So does either grip at the block itself (see HandsOn). In a boat this key
     // gets you out, so a grip that misses an oar mustn't press it (see GetOut).
-    const bool use = in_boat() ? get_out_frames > 0 : chord.interact || interact;
-    input::key(s.key_interact, play && !pointer_mode && use);
+    const bool interacts = in_boat() ? get_out_frames > 0 : chord.interact || interact;
+    input::key(s.key_interact, play && !pointer_mode && interacts);
     if (get_out_frames > 0) --get_out_frames;
     // A hotbar slot touched last frame: tap its number key.
     if (g_touch.key) {
