@@ -2,6 +2,7 @@ package dev.hytalevr.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -140,31 +141,70 @@ class ClimbMathTest {
         assertEquals(0, ClimbMath.afloat(0, 0.5, -1), 1e-9, "diving goes down");
     }
 
+    private static final double[] AHEAD = {0, 0, -1};
+
+    private static double[] over(double[] feet, double level, double[] hand, List<double[]> solid) {
+        return ClimbMath.over(feet, level, ClimbMath.OVER, AHEAD, hand, solid);
+    }
+
     @Test
     void goesOverALedge() {
         final List<double[]> wall = wall(3);
-        final double[] feet = {0.5, 2.2, 0.31}, eye = {0.5, 3.8, 0.31}, hand = {0.5, 3.0, -0.1};
-        final double[] spot = ClimbMath.over(feet, eye, hand, wall);
+        // Your eyes are just over the edge: high enough.
+        final double[] feet = {0.5, 1.6, 0.31}, hand = {0.5, 3.0, -0.1};
+        final double[] spot = over(feet, 3.2, hand, wall);
         assertNotNull(spot);
         assertEquals(3, spot[1], 1e-9);
         assertTrue(spot[2] < -0.3);
-        // Not while the hand is still up, nor held on the wall's face.
-        assertNull(ClimbMath.over(new double[] {0.5, 1.2, 0.31}, new double[] {0.5, 2.8, 0.31}, hand, wall));
-        assertNull(ClimbMath.over(new double[] {0.5, 0.5, 0.31}, new double[] {0.5, 2.1, 0.31},
-                new double[] {0.5, 1.5, 0}, wall));
+        // Not while they're still below it, unless you let go about there.
+        assertNull(over(feet, 3.0, hand, wall));
+        assertNotNull(ClimbMath.over(feet, 3.0, ClimbMath.OVER_LET_GO, AHEAD, hand, wall));
+        assertNull(ClimbMath.over(feet, 2.7, ClimbMath.OVER_LET_GO, AHEAD, hand, wall));
+        // Held on the wall's side near its top it works too, but not further down.
+        assertNotNull(over(feet, 3.2, new double[] {0.5, 2.5, 0}, wall));
+        assertNull(over(new double[] {0.5, 0.5, 0.31}, 2.1, new double[] {0.5, 1.5, 0}, wall));
         // Nor under a ceiling, or with a block on top.
         final List<double[]> low = new ArrayList<>(wall);
         low.add(block(0, 4, 0));
-        assertNull(ClimbMath.over(feet, eye, hand, low));
+        assertNull(over(feet, 3.4, hand, low));
         final List<double[]> full = new ArrayList<>(wall);
-        full.add(block(0, 3, -2));
-        full.add(block(0, 3, -1));
-        assertNull(ClimbMath.over(feet, eye, hand, full));
+        for (int x = -1; x <= 1; x++) {
+            full.add(block(x, 3, -2));
+            full.add(block(x, 3, -1));
+        }
+        assertNull(over(feet, 3.4, hand, full));
+    }
+
+    @Test
+    void theHandMayHoldOnBesideYou() {
+        // Past the hand there's no wall any more; ahead of you there is.
+        final List<double[]> narrow = List.of(block(0, 0, -1), block(0, 1, -1), block(0, 2, -1));
+        final double[] feet = {0.2, 1.6, 0.31}, hand = {0.9, 3.0, -0.02};
+        final double[] spot = over(feet, 3.3, hand, narrow);
+        assertNotNull(spot);
+        assertTrue(spot[0] < 1 && spot[2] < 0);
+    }
+
+    @Test
+    void yourViewIsAheadWhileYouPull() {
+        assertEquals(2.4, ClimbMath.eyeLevel(2, 2), 1e-9);
+        assertEquals(2.6, ClimbMath.eyeLevel(2, 9), 1e-9);
+        assertEquals(2, ClimbMath.eyeLevel(2, -3), 1e-9);
+    }
+
+    @Test
+    void pushingOffStillDropsYou() {
+        final double[] feet = {0.5, 1.6, 0.31}, hand = {0.5, 3.0, -0.1};
+        assertTrue(ClimbMath.pushesOff(feet, hand, new double[] {0, 0, 2}));
+        assertTrue(ClimbMath.pushesOff(feet, hand, new double[] {0, -1, 0}));
+        assertFalse(ClimbMath.pushesOff(feet, hand, new double[] {0, 0.2, 0.2}));
+        assertTrue(ClimbMath.pulls(feet, hand, new double[] {0, 0, -1}), "pulling yourself in over it");
+        assertFalse(ClimbMath.pulls(feet, hand, new double[] {1, 0, 0}), "along it");
     }
 
     @Test
     void theWayOverEndsOnTheLedge() {
-        final double[] feet = {0.5, 2.2, 0.31}, spot = {0.5, 3, -0.45};
+        final double[] feet = {0.5, 1.4, 0.31}, spot = {0.5, 3, -0.45};
         double[] speed = null;
         int steps = 0;
         for (; steps < 40; steps++) {

@@ -27,8 +27,8 @@ struct Interaction {
 
 inline constexpr Interaction kInteractions[] = {
     {"Moving", "Climb with your hands",
-     "Hold a grip with that hand on a block and pull yourself along. Let go while pulling to leap. Pull a ledge down to "
-     "your chest to get up on it. Doors, chests and benches still open.",
+     "Hold a grip with that hand on a block and pull yourself along. Let go while pulling to leap. Pull up until "
+     "you look over a ledge to get up on it. Doors, chests and benches still open.",
      nullptr, &Settings::climb_mode, 2},
     {"Moving", "Swim with your arms",
      "In water, pull your hands back to swim where you look, or down to go up. The stick swims too.",
