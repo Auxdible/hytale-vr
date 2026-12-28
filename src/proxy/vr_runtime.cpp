@@ -3194,6 +3194,16 @@ void submit_world(int eye, GLuint fbo, int width, int height) {
     submit(eye, target.texture());
 }
 
+// Leaves the hotbar, or the health bar with it, out of the HUD in front of you.
+void cut_hud(const Settings& s, bool may) {
+    g_view.hud_cut = may && s.hud_bottom != 0;
+    const float high = s.hotbar_bottom - s.hotbar_top;
+    g_view.hud_cut_uv[0] = s.hotbar_left;
+    g_view.hud_cut_uv[1] = 1.0f - s.hotbar_bottom;  // the HUD texture's origin is its bottom
+    g_view.hud_cut_uv[2] = s.hotbar_right - s.hotbar_left;
+    g_view.hud_cut_uv[3] = s.hud_bottom == 1 ? high * kHotbarPart : high;
+}
+
 // The hotbar, cut from the HUD, floats just above the hand that doesn't attack
 // and turns to face you.
 void place_hotbar(const Settings& s) {
@@ -3204,7 +3214,7 @@ void place_hotbar(const Settings& s) {
     g_show_hotbar = g_context.menu_open ? std::fmax(g_show_hotbar - g_frame_dt, 0.0f) : 0.0f;
     const bool playing = g_context.game_relative && !g_context.menu_open;
     g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
-    g_view.hud_cut = g_view.hotbar && s.hud_bottom != 0 && playing;
+    cut_hud(s, s.hotbar_on_hand && hand.valid && playing);
     if (g_pack_open) g_view.hotbar = false;  // the pack has its own
     if (!g_view.hotbar) {
         g_touch.finger = {};
@@ -3217,8 +3227,6 @@ void place_hotbar(const Settings& s) {
     g_view.hotbar_uv[1] = v0;
     g_view.hotbar_uv[2] = u1 - u0;
     g_view.hotbar_uv[3] = v1 - v0;
-    std::copy(g_view.hotbar_uv, g_view.hotbar_uv + 4, g_view.hud_cut_uv);
-    if (s.hud_bottom == 1) g_view.hud_cut_uv[3] *= kHotbarPart;
     const float window_aspect = g_context.render_aspect > 0
                                     ? g_context.render_aspect
                                     : 16.0f / 9.0f;
