@@ -111,9 +111,10 @@ puts it back.
 | Either grip, with that hand behind a shoulder | Take out what hangs there: a bow, gun or staff on the left, and what your sides had no room for on the right. The same grab again puts it back and takes out what you held before |
 | Right grip at your side, then pull your hand away | Take out what hangs there: your sword from the left, a pickaxe or other tool from the right. Again to put it back |
 | Either grip, with that hand at a door, chest, bench, lamp or plant | Use it, or pick the plant. Your hand lights up there |
-| Right grip looking at the Blacksmith's Anvil, or either grip with that hand at it | Show the metals it works. Reach for one and grip it, then the weapon you want; what it takes shows on the right. The signs on the left go back and make the anvil better. Hytale's menu for it stays shut |
-| A metal bar in your hand, touched to the anvil | Lay that one down right away |
-| Either grip at the anvil, once you've picked a weapon | Hold a hammer while you squeeze; strike the bar until it's done |
+| Right grip looking at a bench, or either grip with that hand at it | Craft by hand there. Reach for one of the things that float up and grip it; what it takes shows on the right. The signs on the left go back, make more at once and make the bench better, and those along its front turn pages. Hytale's menu for it stays shut |
+| Either grip at the bench, once you've picked something | Hold the tool while you squeeze, and do the work: hammer (anvil, armor, tools, furniture, blocks), chop (Chef's Stove), shake (alchemist) or stir in circles (arcanist, farmer) |
+| A metal bar in your hand, touched to the anvil or Armorer's Workbench | Lay that one down right away |
+| Either grip on something floating at a furnace, campfire, tanning rack or salvager | Carry it. Let go low over the bench to put it in, or away from it to take it out. The sign in front lights the fire or puts it out |
 | Right grip (tap) | Interact (F) with what you look at: benches, doors, chests, mount and dismount (Shift in menus) |
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |
@@ -177,8 +178,8 @@ walks you up them as in Hytale. That needs the server plugin too. "Stay off
 benches and chests" (Interactions tab) turns it off.
 
 Each of these moves of your hands and body has its own switch in the VR menu's
-Interactions tab: climbing, swimming, using blocks by hand, making weapons at the
-anvil, grabbing items off your body, eating at your mouth, throwing, catching,
+Interactions tab: climbing, swimming, using blocks by hand, crafting by hand at
+benches, grabbing items off your body, eating at your mouth, throwing, catching,
 parrying and the rest. "All off" leaves the buttons, "Back to normal" sets them as
 a new install has them.
 

@@ -79,7 +79,7 @@
   (Interactions tab) turns it off. Needs the server plugin. Not tried in the game yet.
 - A switch for everything you do with your hands and body, in one place: the VR
   menu's new Interactions tab. It gathers those that were spread over the World
-  tab (climbing, swimming, using blocks by hand, the anvil, body grabs, throwing,
+  tab (climbing, swimming, using blocks by hand, crafting, body grabs, throwing,
   catching, parrying, reloading and more) and adds ones for eating and drinking
   at your mouth, touching the hotbar, and raising a spyglass to your eye. "All
   off" and "Back to normal" set them together, and those that wait for the server
@@ -91,19 +91,24 @@
   trigger opens Hytale's menu there and B closes it. You can zoom while you hold
   the map with the trigger. The buttons are written along the top of the map;
   "Button hints on the map" (VR menu) hides them. Not tried in a headset yet.
-- Make weapons by hand at the Blacksmith's Anvil: squeeze the right grip while
-  looking at it, and the metals it works float over it with their names. Grip one
-  and it lies on the anvil, with the weapons it makes floating above; or touch the
-  anvil with a bar from your hand. Reach for a weapon and what it takes shows on a
-  panel on the right, with how much you have. Grip it, hold a grip for a hammer
-  (or bring your own builder's hammer), and strike the bar: one blow for each
-  second Hytale would take. A panel on the left tells the anvil's tier, the chests
-  nearby and what the next tier needs, and with enough for it, you make the anvil
-  better by hammering too. The materials, from your bag or chests nearby, are only
-  used on the last blow, so walking off loses nothing. Recipes, costs and levels
-  are Hytale's own. Its menu for the anvil stays shut meanwhile; "Make weapons by
-  hand at the anvil" (VR menu, Interactions) turns all this off and brings it
-  back. Needs the server plugin. The panels haven't been tried in a headset yet.
+- Craft by hand at every bench that has recipes. Squeeze the right grip while looking
+  at one, and what it works with floats over it with names: metals at the anvil and
+  the Armorer's Workbench, the blocks you have at the Builder's Workbench, the
+  bench's own tabs elsewhere. Grip one, then what you want to make; what it takes
+  shows on a panel on the right, with how much you have. Hold a grip for the tool and
+  do the work, one stroke for each second Hytale would take: hammer it, chop it at
+  the Chef's Stove, shake the bottle at the alchemist's, stir in circles at the
+  arcanist's and farmer's. A sign makes 5, 10 or as many as you can at once, and the
+  next one starts by itself. A panel on the left tells the bench's tier, the chests
+  nearby and what the next tier needs, and with enough for it, you make the bench
+  better by hammering too. Materials are only used on the last stroke, so walking
+  off loses nothing.
+- Furnaces, campfires, tanning racks and salvagers show what's in them and what you
+  have for them: carry stacks in and out by hand, see what they'd become, and light
+  the fire or put it out with a sign.
+- Recipes, costs, times and levels are Hytale's own. The menus of all these benches
+  stay shut meanwhile; "Craft by hand at benches" (VR menu, Interactions) turns it off
+  and brings them back. Needs the server plugin. Not tried in a headset yet.
 - Items that floated beside or above your hand are held now. Skewers, roasted
   corn, a candy cane and meat on the bone are held by their stick or bone, and
   trapdoors, shelves, signs, helmets, armor and the like touch the hand. All of

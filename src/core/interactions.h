@@ -57,9 +57,9 @@ inline constexpr Interaction kInteractions[] = {
      "Squeeze either grip with your hand at a door, chest, bench or lever to use it, or at a plant to pick it. Your hand "
      "lights up there.",
      &Settings::grab_blocks},
-    {"Blocks and crafting", "Make weapons by hand at the anvil",
-     "Squeeze the right grip looking at the Blacksmith's Anvil, grip a metal and then a weapon of those that float up, "
-     "hold a grip for a hammer and strike the bar. Off: the bench's own menu, which stays shut while this is on.",
+    {"Blocks and crafting", "Craft by hand at benches",
+     "Squeeze the right grip looking at a bench, grip what you want to make, then hold a grip for the tool and do the "
+     "work. Furnaces and campfires: carry things in and out. Off: the benches' own menus, which stay shut while this is on.",
      &Settings::hand_craft},
     {"Blocks and crafting", "Use and place where your hand points",
      "Hytale's camera turns to your hand's target for the moment you click. Off, things go where you look.",
