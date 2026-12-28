@@ -3,6 +3,7 @@ package dev.hytalevr.plugin;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.protocol.ItemSoundEvent;
+import com.hypixel.hytale.protocol.SmartMoveType;
 import com.hypixel.hytale.protocol.SoundCategory;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
 import com.hypixel.hytale.server.core.asset.type.itemsound.config.ItemSoundSet;
@@ -13,8 +14,10 @@ import com.hypixel.hytale.server.core.inventory.InventoryComponent;
 import com.hypixel.hytale.server.core.inventory.InventoryUtils;
 import com.hypixel.hytale.server.core.inventory.ItemStack;
 import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
+import com.hypixel.hytale.server.core.inventory.container.SortType;
 import com.hypixel.hytale.server.core.modules.entity.component.PreventInventoryAccess;
 import com.hypixel.hytale.server.core.modules.entity.gamemode.GameModeTypes;
+import com.hypixel.hytale.server.core.modules.entity.player.PlayerSettings;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.SoundUtil;
 import com.hypixel.hytale.server.core.universe.world.World;
@@ -41,6 +44,9 @@ final class Backpack {
         final Map<Long, String> slots = new HashMap<>();
         /** The numbers standing for the items' descriptions, which are long and often the same. */
         final Map<String, Integer> looks = new HashMap<>();
+        /** What stands where the bag was, on the pack's other pages. */
+        final PackShelf shelf = new PackShelf();
+        int pages = -1;
 
         Told(Object client) {
             this.client = client;
@@ -71,6 +77,10 @@ final class Backpack {
         final String result = switch (message.step()) {
             case MOVE -> move(playerRef, world, player, store, message);
             case DROP -> drop(player, store, message);
+            case QUICK -> quick(player, store, message);
+            case PAGE -> told.shelf.turn(message.section(), message.slot(), message.count());
+            case MAKE -> told.shelf.make(world, player, store, message, told.looks);
+            case DO -> button(message.slot(), player, store);
             default -> null;
         };
         tell(playerRef, player, store, send);
@@ -100,15 +110,23 @@ final class Backpack {
         shape.append(' ').append(hotbar != null ? hotbar.getActiveSlot() : -1);
         if (!shape.toString().equals(told.shape)) send.accept(shape.toString());
         told.shape = shape.toString();
+        final int pages = PackShelf.pages(player, store);
+        if (pages != told.pages) send.accept("PACK pages " + pages);
+        told.pages = pages;
+        boolean changed = false;
         for (int section : PackMessage.SECTIONS) {
             final ItemContainer container = section(section, player, store);
             if (container == null) continue;
             for (short slot = 0; slot < container.getCapacity(); slot++) {
                 final String line = describe(playerRef, container.getItemStack(slot), section, slot, send);
                 final String before = told.slots.put((long) section << 32 | slot, line);
-                if (!line.equals(before)) send.accept(line);
+                if (line.equals(before)) continue;
+                send.accept(line);
+                changed = true;
             }
         }
+        told.shelf.tell(playerRef, player, store, pages, changed, item -> keyOf(playerRef, item, send),
+                look -> keyOf(look, send), send);
     }
 
     private String describe(PlayerRef playerRef, ItemStack stack, int section, int slot, Consumer<String> send) {
@@ -116,13 +134,22 @@ final class Backpack {
         final Item item = stack.getItem();
         String name = PackMessage.plainName(OffHand.name(stack, playerRef));
         if (name.isEmpty()) name = PackMessage.plainName(OffHandLine.nameFromId(item.getId()));
-        return PackMessage.slotLine(section, slot, keyOf(item, send), stack.getQuantity(), item.getMaxStack(),
+        return PackMessage.slotLine(section, slot, keyOf(playerRef, item, send), stack.getQuantity(), item.getMaxStack(),
                 stack.isUnbreakable() ? -1 : PackMessage.wear(stack.getDurability(), stack.getMaxDurability()), name);
     }
 
     /** The number for what an item looks like; a new one is sent first. */
-    private int keyOf(Item item, Consumer<String> send) {
-        final String look = HeldItems.describeLoose(item);
+    private int keyOf(PlayerRef playerRef, Item item, Consumer<String> send) {
+        final int before = told.looks.size();
+        final int key = keyOf(HeldItems.describeLoose(item), send);
+        if (key > before) {
+            final String about = ItemWords.about(item, playerRef);
+            if (!about.isEmpty()) send.accept("PACK about " + key + " " + about);
+        }
+        return key;
+    }
+
+    private int keyOf(String look, Consumer<String> send) {
         final Integer known = told.looks.get(look);
         if (known != null) return known;
         final int key = told.looks.size() + 1;
@@ -158,6 +185,43 @@ final class Backpack {
         if (message.toSection() == PackMessage.UTILITY && message.section() != PackMessage.UTILITY)
             OffHand.select(playerRef, world, message.toSlot());
         play(stack.getItem(), player, store);
+        return "yes";
+    }
+
+    /** Sends a stack where Hytale's shift and click would: from the bag to the hotbar or back, armor onto the player. */
+    private String quick(Ref<EntityStore> player, Store<EntityStore> store, PackMessage message) {
+        final ItemContainer from = section(message.section(), player, store);
+        final ItemStack stack = expected(from, message);
+        if (stack == null) return "gone";
+        final boolean wear = message.section() != PackMessage.ARMOR && stack.getItem().getArmor() != null;
+        InventoryUtils.smartMoveItem(player, message.section(), message.slot(), stack.getQuantity(),
+                wear ? SmartMoveType.EquipOrMergeStack : SmartMoveType.PutInHotbarOrWindow, settings(player, store), store);
+        if (same(stack, from.getItemStack((short) message.slot()))) return "no";
+        play(stack.getItem(), player, store);
+        return "yes";
+    }
+
+    private static PlayerSettings settings(Ref<EntityStore> player, Store<EntityStore> store) {
+        final PlayerSettings settings = store.getComponent(player, PlayerSettings.getComponentType());
+        return settings != null ? settings : PlayerSettings.defaults();
+    }
+
+    /** The buttons of Hytale's own inventory screen, for the bag and the backpack upgrade. */
+    private static String button(int button, Ref<EntityStore> player, Store<EntityStore> store) {
+        switch (button) {
+            case 0 -> InventoryUtils.sortStorage(player, store);
+            case 1 -> {
+                final ItemContainer upgrade = section(PackMessage.BACKPACK, player, store);
+                if (upgrade == null) return "no";
+                upgrade.sortItems(SortType.TYPE);
+            }
+            case 2 -> InventoryUtils.quickStack(player, PackMessage.BACKPACK, store);
+            case 3 -> InventoryUtils.putAll(player, PackMessage.BACKPACK, store);
+            case 4 -> InventoryUtils.takeAll(player, PackMessage.BACKPACK, settings(player, store), store);
+            default -> {
+                return "no";
+            }
+        }
         return "yes";
     }
 

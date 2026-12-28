@@ -526,12 +526,12 @@ private:
         low_ = 0;
         across(kPackHotbar, 0, hotbar, std::max(std::min(hotbar, wide), 1));
         if (shelf.which != kBagPage) {
-            if (shelf.pages > 1) {
-                const std::string at = std::to_string(shelf.page + 1) + "/" + std::to_string(shelf.pages);
-                sign(kSignBack, "BACK", -5.3f * pitch, sign_width("BACK", sign_high), sign_high, false);
-                sign(kSignMore, "MORE " + at, 5.5f * pitch, sign_width("MORE " + at, sign_high), sign_high, false);
-            }
             up(1.3f);
+            if (shelf.pages > 1) {  // under the panel
+                const std::string at = std::to_string(shelf.page + 1) + "/" + std::to_string(shelf.pages);
+                sign(kSignBack, "BACK", 2.4f * pitch, sign_width("BACK", sign_high), sign_high, false);
+                sign(kSignMore, "MORE " + at, 4.2f * pitch, sign_width("MORE " + at, sign_high), sign_high, false);
+            }
             const int things = static_cast<int>(shelf.things.size());
             for (int r = kShelfRows - 1; r >= 0; --r) {
                 for (int i = 0; i < kShelfWide && r * kShelfWide + i < things; ++i)
@@ -543,7 +543,9 @@ private:
                 }
                 up(r > 0 ? 1.0f : 0.9f);
             }
-            sign_block(kSignTabs, shelf.tabs, shelf.tab);
+            std::vector<std::string> tabs;
+            for (const std::string& tab : shelf.tabs) tabs.push_back(upper_case(tab));
+            sign_block(kSignTabs, tabs, shelf.tab);
             return;
         }
         up(1.3f);
@@ -650,6 +652,13 @@ inline Mat4 in_pocket(const blocky::Bounds& mesh, float size) {
     }
     const float k = size * room / most;
     return turn * scale({k, k, k}) * translation(mesh.center() * -1.0f);
+}
+
+// A picture in a pocket: a block with it on every side, pressed flat toward you.
+inline Mat4 flat_in_pocket(const blocky::Bounds& mesh, float size) {
+    const Vec3 e = mesh.extent();
+    const float k = size / std::max({e.x, e.y, 1e-3f});
+    return scale({k, k, 0.02f * k}) * translation(mesh.center() * -1.0f);
 }
 
 // The bag under the pockets, from its mesh to the pack's frame. Hytale's

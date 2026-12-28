@@ -1576,6 +1576,11 @@ void use_backpack(const Settings& s, bool can, float dt) {
             plugin().send_line(line);
             logf("Backpack: %d of %d/%d to %d/%d", m.count, m.from.section, m.from.slot, m.to.section, m.to.slot);
         }
+        for (const Backpack::Ask& ask : out.asks) {
+            g_pack_id = std::max(g_pack_id, ask.id);
+            plugin().send_line("PACK " + std::to_string(ask.id) + " " + ask.text + "\n");
+            logf("Backpack: %s", ask.text.c_str());
+        }
         for (int hand = 0; hand < 2; ++hand) {
             if (out.took[hand]) {
                 const Pocket* from = g_pack.find(g_pack.carry[hand].from);
@@ -1584,7 +1589,7 @@ void use_backpack(const Settings& s, bool can, float dt) {
             }
             if (out.grabbed_bag[hand]) g_pack_grip[hand] = hands[hand].tip;
             if (out.refused[hand]) haptic(s, hand, 0.12f, 50.0f, 0.5f);
-            else if (out.took[hand] || out.grabbed_bag[hand]) haptic(s, hand, 0.03f, 140.0f, 0.6f);
+            else if (out.took[hand] || out.grabbed_bag[hand] || out.pressed[hand]) haptic(s, hand, 0.03f, 140.0f, 0.6f);
             else if (out.put[hand]) haptic(s, hand, 0.04f, 110.0f, 0.7f);
             else if (out.threw[hand]) haptic(s, hand, 0.06f, 90.0f, 0.7f);
             else if (out.back[hand] || out.over[hand]) haptic(s, hand, 0.01f, 180.0f, 0.25f);
@@ -4026,7 +4031,7 @@ void empty_hands_for_pack(stereo::EyeSetup& setup) {
         g_view.items[hand].shown = g_view.hands[hand].placed = false;
         if (setup.hytale_hand) setup.own_item[hand] = true;  // so Hytale doesn't draw it there either
         const bool busy = g_pack.holding_bag[hand] || g_pack.carry[hand].count > 0;
-        g_view.hands[hand].glow = busy ? 1.0f : g_pack.over[hand] >= 0 ? 0.5f : 0.0f;
+        g_view.hands[hand].glow = busy ? 1.0f : g_pack.over[hand] >= 0 || g_pack.over_sign[hand] >= 0 ? 0.5f : 0.0f;
     }
     g_view.grip_area = g_view.reload_area = 0;
 }
@@ -4113,18 +4118,55 @@ void show_pack(const Settings& s) {
     const DrawnItem* bag = drawn(g_pack.bag);
     put(bag, bag ? g_pack_frame * bag_under(bag->bounds, size) : Mat4{}, 1);
     const float room = 0.056f * size;
+    // Something drawn once for each text it says, lying in the pack rather than turned to you.
+    const auto lay = [&](const std::string& key, const auto& draw, const Mat4& middle, float high) {
+        const auto [it, made] = labels.try_emplace(key);
+        if (made) it->second = {draw(), label_serial++};
+        const AmmoPicture& picture = it->second.picture;
+        if (picture.width <= 0 || picture.height <= 0) return;
+        LooseLabel label;
+        label.model = middle * scale(Vec3{high * static_cast<float>(picture.width) / static_cast<float>(picture.height), high, 1});
+        label.picture = &picture;
+        label.serial = it->second.serial;
+        g_view.loose_labels.push_back(label);
+    };
+    // The signs and the panel come before the numbers in the pockets, which come and go, to keep their places.
+    for (size_t i = 0; i < g_pack.signs.size(); ++i) {
+        const ShelfSign& sign = g_pack.signs[i];
+        const SignLook how = g_pack.over_sign[0] == static_cast<int>(i) || g_pack.over_sign[1] == static_cast<int>(i) ? SignLook::Over
+                             : sign.on ? SignLook::On : SignLook::Plain;
+        lay("sign " + std::to_string(static_cast<int>(how)) + sign.text, [&] { return draw_sign(sign.text, how); },
+            g_pack_frame * translation(sign.at) * sign.turn, sign.high);
+    }
+    const std::vector<PanelLine> lines = g_pack.panel();
+    const PanelSize panel = panel_size(lines);
+    const float pixel = 0.00135f * size, panel_high = pixel * static_cast<float>(panel.rows);
+    const Mat4 panel_middle = g_pack_frame * translation(g_pack.panel_at) * g_pack.panel_turn *
+                              translation({0, g_pack.shelf.which == kBagPage ? 0.5f * panel_high : 0, 0});
+    if (!lines.empty()) lay("panel " + panel_key(lines), [&] { return draw_panel(lines); }, panel_middle, panel_high);
     for (size_t i = 0; i < g_pack.pockets.size(); ++i) {
         const Pocket& pocket = g_pack.pockets[i];
         const PackItem there = g_pack.shown(pocket);
         const bool at = g_pack.over[0] == static_cast<int>(i) || g_pack.over[1] == static_cast<int>(i);
         const DrawnItem* item = there.key ? look(there.key) : nullptr;
         const Mat4 frame = g_pack_frame * translation(pocket.at) * pocket.turn;
-        put(item, item ? frame * translation({0, 0, at ? 0.012f * size : 0}) * in_pocket(item->bounds, room * (at ? 1.25f : 1.0f))
-                       : Mat4{}, at ? 1.5f : 1.0f);
+        const ShelfThing* thing = pocket.place.section == kPackShelf ? g_pack.shelf.thing(pocket.place.slot) : nullptr;
+        const bool picture = thing && g_pack.shelf.which == kMemoriesPage;
+        put(item, item ? frame * translation({0, 0, at ? 0.012f * size : 0}) *
+                             (picture ? flat_in_pocket(item->bounds, room * (at ? 1.25f : 1.1f))
+                                      : in_pocket(item->bounds, room * (at ? 1.25f : 1.0f)))
+                       : Mat4{}, (at ? 1.5f : 1.0f) * (thing && !thing->can ? 0.3f : 1.0f));
         if (there.key && there.count > 1)
             write(std::to_string(there.count), transform_point(frame, Vec3{0.020f, -0.024f, 0.022f} * size), 0.017f * size);
         const bool carrying = g_pack.carry[0].count > 0 || g_pack.carry[1].count > 0;
-        if (at && there.key && !carrying) write(name_of(there), transform_point(frame, Vec3{0, 0.055f, 0.03f} * size), 0.022f * size);
+        if (at && there.key && !carrying && !thing) write(name_of(there), transform_point(frame, Vec3{0, 0.055f, 0.03f} * size), 0.022f * size);
+    }
+    // What the parts on the panel look like, nearly flat so they don't stand out of it.
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const DrawnItem* part = lines[i].item.empty() ? nullptr : drawn(lines[i].item);
+        if (!part) continue;
+        const Vec3 on = panel_icon(panel, static_cast<int>(i)) * pixel + Vec3{0, 0, 0.004f * size};
+        put(part, panel_middle * translation(on) * scale({1, 1, 0.3f}) * in_pocket(part->bounds, 0.014f * size), 1);
     }
     for (int hand = 0; hand < 2; ++hand) {
         const Backpack::Carry& c = g_pack.carry[hand];

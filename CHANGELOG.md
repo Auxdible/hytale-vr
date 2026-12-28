@@ -47,9 +47,19 @@
   Grip takes a stack out and letting go puts it down, swaps it or, away from the
   pack, throws it out. The trigger takes half, and the other button puts down one
   at a time. Hold the bag itself to move it. You can still walk and turn. Holding
-  X opens Hytale's own inventory, where crafting stays. "Open your inventory as a
-  backpack" (Interactions tab) turns it off, with a size under it. Needs the
-  server plugin of this same build. Not tried in the game yet.
+  X opens Hytale's own inventory. "Open your inventory as a backpack"
+  (Interactions tab) turns it off, with a size under it. Needs the server plugin
+  of this same build. Not tried in the game yet.
+- The backpack does what Hytale's inventory screen does. Signs along its front
+  turn it to crafting without a bench, your memories and, in Creative, every
+  item. Touching a recipe shows what it makes and takes, green for what you have
+  enough of and red for what you lack; the trigger makes one, and more while you
+  hold it. Memories shows the ones you carry and, by category, which are
+  restored. The bag has signs to sort it and, with the backpack upgrade, to quick
+  stack, put all in or take all out. A quick pull of the trigger sends a stack to
+  the hotbar or back, or puts armor on you. Touching anything shows its quality,
+  wear, armor values and description. Searching for an item by name is still only
+  in Hytale's own screen. Not tried in the game yet.
 - Reload a crossbow by hand: hold your other hand's trigger at the yellow spot,
   pull the string back until it clicks, and Hytale loads the arrows. That trigger
   does nothing else until you let go. Just touching the spot, squeezing the grip

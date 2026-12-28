@@ -341,7 +341,7 @@ final class AnvilCraft {
         return OffHand.name(new ItemStack(item.getId()), playerRef).replaceAll("\\p{Cntrl}", " ");
     }
 
-    private static String words(String key, String otherwise, PlayerRef playerRef) {
+    static String words(String key, String otherwise, PlayerRef playerRef) {
         final I18nModule module = I18nModule.get();
         final String said = module == null ? null : module.getMessage(playerRef.getLanguage(), key);
         return said == null || said.isBlank() || said.equals(key) ? otherwise : said.replaceAll("\\p{Cntrl}", " ");
@@ -409,7 +409,7 @@ final class AnvilCraft {
         return false;
     }
 
-    private static Item itemOf(MaterialQuantity material) {
+    static Item itemOf(MaterialQuantity material) {
         return material != null && material.getItemId() != null
                 ? Item.getAssetMap().getAsset(material.getItemId()) : null;
     }
@@ -471,7 +471,7 @@ final class AnvilCraft {
     }
 
     /** An item to stand for a material: itself, or for "any wood" one of its kind. */
-    private static Item example(MaterialQuantity material, ItemContainer from) {
+    static Item example(MaterialQuantity material, ItemContainer from) {
         if (material.getItemId() != null) return itemOf(material);
         final String kind = material.getResourceTypeId();
         if (kind == null) return null;

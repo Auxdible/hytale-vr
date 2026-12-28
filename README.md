@@ -91,9 +91,10 @@ puts it back.
 | A | Jump |
 | B | Back (Esc) |
 | X (tap), or either grip with that hand at the small of your back | Open your inventory as a backpack in front of you. X or B closes it |
-| X (hold) | Hytale's own inventory screen, with its crafting |
+| X (hold) | Hytale's own inventory screen |
 | In the backpack: grip | Take a whole stack out; let go at another pocket to put it there or swap, away from the pack to throw it out |
-| In the backpack: trigger | Take half of a stack. While you carry something, the other button puts one down |
+| In the backpack: trigger | Hold it to take half of a stack; a quick pull sends the stack to the hotbar or back, or puts armor on you. While you carry something, the other button puts one down |
+| In the backpack: a sign (BAG, CRAFTING, MEMORIES, ALL ITEMS, SORT BAG...) | Touch it and squeeze either button. In Crafting, touching a recipe shows what it takes and the trigger makes it, over and over while held. All Items is Creative's library: trigger for one, grip for a stack |
 | In the backpack: grip on the bag itself | Move the pack |
 | Y (tap) | VR menu |
 | Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, off hand, creative tools, or a command |

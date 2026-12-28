@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PackMessageTest {
@@ -50,5 +51,35 @@ class PackMessageTest {
         assertEquals(50, PackMessage.wear(40, 80));
         assertEquals(1, PackMessage.wear(0.1, 80));
         assertEquals(0, PackMessage.wear(0, 80));
+    }
+
+    @Test
+    void readsThePagesAndButtons() {
+        assertEquals(new PackMessage(6, PackMessage.Step.PAGE, 3, 12, 2, 0, 0, 0), PackMessage.parse("PACK 6 page 3 12 2"));
+        assertEquals(new PackMessage(7, PackMessage.Step.MAKE, 0, 29, 0, 0, 0, 4), PackMessage.parse("PACK 7 make 29 0 4"));
+        assertEquals(new PackMessage(8, PackMessage.Step.DO, 0, 4, 0, 0, 0, 0), PackMessage.parse("PACK 8 do 4"));
+        assertEquals(new PackMessage(9, PackMessage.Step.QUICK, -3, 1, 1, 0, 0, 5), PackMessage.parse("PACK 9 quick -3 1 5"));
+        assertNull(PackMessage.parse("PACK 9 quick 2 1 5"), "a chest's window");
+        assertNull(PackMessage.parse("PACK 7 make 29 1000 4"));
+        assertNull(PackMessage.parse("PACK 6 page 3 -1 0"));
+    }
+
+    @Test
+    void sendsOnlyWhatChanged() {
+        final List<String> before = List.of("PACK shelf 1 0 1 0 1 1", "PACK tab 0 Tools", "PACK thing 0 1 1 0 Torch");
+        final List<String> now = List.of("PACK shelf 1 0 1 0 1 1", "PACK tab 0 Tools", "PACK thing 0 1 1 1 Torch");
+        assertEquals(List.of(), PackMessage.changes(before, before));
+        assertEquals(List.of("PACK thing 0 1 1 1 Torch"), PackMessage.changes(before, now));
+        assertEquals(4, PackMessage.changes(List.of(), now).size());
+        final List<String> bag = List.of("PACK shelf 0 0 0 0 1 0");
+        assertEquals(List.of("PACK shelf 0 0 0 0 1 0", "PACK shown"), PackMessage.changes(now, bag));
+    }
+
+    @Test
+    void textsLoseTheirMarkup() {
+        assertEquals("Liked by Boars. Don't -", PackMessage.plainText("Liked by <color is=\"#fff\">Boars</color>.\\n Don\u2019t \u2022{count}"));
+        assertEquals("Health +9", PackMessage.amount("Health", 9, false));
+        assertEquals("Fall resistance -2.5%", PackMessage.amount("Fall resistance", -2.5f, true));
+        assertEquals("", PackMessage.amount("Mana", 0, false));
     }
 }

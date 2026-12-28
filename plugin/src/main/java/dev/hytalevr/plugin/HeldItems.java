@@ -130,6 +130,17 @@ final class HeldItems {
         return described.json(null);
     }
 
+    /** A picture of Hytale's, described like a block with it on every side; "" when the server doesn't have the file. */
+    static String describePicture(String path) {
+        final CommonAsset file = path != null && ItemRules.isServedPath(path) ? CommonAssetRegistry.getByName(path) : null;
+        if (file == null) return "";
+        final HeldItemInfo info = new HeldItemInfo();
+        info.id = "Picture";
+        info.kind = "block";
+        info.cube = new String[] {path, path, path, path, path, path};
+        return info.toJson(asked -> file.getHash());
+    }
+
     private static float statValue(ItemRules.Look look, EntityStatMap stats, MovementStatesComponent movement) {
         // GlidingActive follows the player's gliding by regenerating 1 up or
         // down every 0.1 s: the movement itself says so at once.
