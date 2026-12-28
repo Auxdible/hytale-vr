@@ -21,6 +21,7 @@
 #include "../src/core/anvil_panel.h"
 #include "../src/core/hands_on.h"
 #include "../src/core/hotbar.h"
+#include "../src/core/hotbar_view.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
 #include "../src/core/rowing.h"
@@ -262,6 +263,27 @@ void test_map_controls() {
     const AmmoPicture hints = draw_map_hints({"A: FIND ME", "ZOOM"});
     check(hints.width > 0 && hints.rgba.size() == static_cast<size_t>(hints.width * hints.height * 4), "hints are drawn");
     for (char c = 'A'; c <= 'Z'; ++c) check(glyph(c) != nullptr, "every letter can be written");
+}
+
+void test_hand_hotbar() {
+    using namespace hvr;
+    using B = HotbarBoard;
+    Stacks stacks;
+    check(parse_stacks("STACKS 12 -1||1 80|||||||3 -1", stacks) && stacks.count[0] == 12 && stacks.count[1] == 0 && stacks.wear[2] == 80 &&
+              stacks.count[kOffhandSlot] == 3,
+          "the plugin counts what's in the hotbar");
+    check(!parse_stacks("HOTBAR 0 a", stacks) && parse_stacks("STACKS x|5", stacks) && stacks == Stacks{}, "and nothing else does");
+    bool own = true;
+    for (int slot = 0; slot <= kOffhandSlot; ++slot) own = own && B::slot_at(B::middle(slot).x / B::kWide + 0.5f) == slot;
+    check(own, "a finger at a slot's middle is at that slot");
+    check(B::slot_at((B::kFirst - 16) / B::kWide) == -1 && B::slot_at(-0.01f) == -1 && B::slot_at(1.01f) == -1 && B::slot_at(1) == 8,
+          "not at the divider or past the ends");
+    HotbarFace face;
+    face.active = 8, face.name = "Thorium Longsword of the Outlander", face.stacks = {{12}, {-1, 10}}, face.unseen[3] = "Strange Thing From A Mod";
+    const AmmoPicture back = draw_hotbar_board(true), front = draw_hotbar_face(face);
+    check(back.width == front.width && back.height == front.height && !back.rgba.empty(), "what's behind the items and in front of them lines up");
+    face.name.clear();
+    check(draw_hotbar_face(face).rgba != front.rgba, "the name goes over it");
 }
 
 void test_ui_skin() {
@@ -3773,6 +3795,7 @@ int main() {
     test_screen_placement_and_hits();
     test_held_map();
     test_map_controls();
+    test_hand_hotbar();
     test_ui_skin();
     test_rigid_inverse();
     test_stick();

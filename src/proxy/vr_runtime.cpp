@@ -40,6 +40,7 @@
 #include "../core/body_grab.h"
 #include "../core/throw_arm.h"
 #include "../core/hotbar.h"
+#include "../core/hotbar_view.h"
 #include "../core/offhand.h"
 #include "../core/oar_mesh.h"
 #include "../core/radial.h"
@@ -245,7 +246,8 @@ StickRadial g_offhand_radial;
 bool g_offhand_closing = false;  // it just closed, and what closed it is still held
 OffhandSlots g_offhand;  // as the server plugin last said
 HotbarItems g_hotbar;    // likewise
-std::string g_carried_items[9];  // how each hotbar slot's item is drawn, as the plugin describes it; "{}" for none
+std::string g_carried_items[kOffhandSlot + 1];  // how each hotbar slot's item is drawn, then the off hand's, as the plugin describes it; "{}" for none
+Stacks g_stacks;       // likewise
 std::atomic<uint64_t> g_open_chat{0};  // asked for from the VR menu: open it if you're playing by then (0 = no)
 // A key pressed from the radial menu, held for at least this long.
 struct RadialKey {
@@ -639,14 +641,14 @@ void poll_plugin(const Settings& s) {
         }
         // "CARRY <slot> <json>": the same for a slot of the hotbar, to show it on your body.
         if (line.rfind("CARRY ", 0) == 0) {
-            if (line.size() > 8 && line[6] >= '0' && line[6] <= '8') g_carried_items[line[6] - '0'] = line.substr(8);
+            if (line.size() > 8 && line[6] >= '0' && line[6] <= '9') g_carried_items[line[6] - '0'] = line.substr(8);
             continue;
         }
         if (line.rfind("FILE ", 0) == 0) {
             items::take_file(line);
             continue;
         }
-        if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar) || g_pack.take(line)) continue;
+        if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar) || parse_stacks(line, g_stacks) || g_pack.take(line)) continue;
         if (AnvilSpot spot; parse_anvil(line, spot)) {
             take_anvil(spot);
             continue;
@@ -760,6 +762,7 @@ void poll_plugin(const Settings& s) {
         if (was) g_anvil.forget(), g_anvil_place = {}, g_craft_asks.clear();
         g_offhand = {};
         g_hotbar = {};
+        g_stacks = {};
         for (std::string& item : g_carried_items) item.clear();
     }
 }
@@ -1319,6 +1322,7 @@ void press_slot(int slot) {
     g_touch.key = 30 + slot;                          // SDL scancodes for 1-9
     g_touch.press_frames = 3;
 }
+bool g_hand_hotbar = false;  // a hotbar shows over that hand, the mod's own or a piece of the HUD
 bool g_wrist_first = false;  // the wrist display is where the hotbar would be
 float g_show_hotbar = 0;  // seconds left to show the hotbar with the VR menu open
 
@@ -3204,19 +3208,22 @@ void cut_hud(const Settings& s, bool may) {
     g_view.hud_cut_uv[3] = s.hud_bottom == 1 ? high * kHotbarPart : high;
 }
 
-// The hotbar, cut from the HUD, floats just above the hand that doesn't attack
-// and turns to face you.
+// The hotbar floats just above the hand that doesn't attack and turns to face you.
+// The mod draws it itself (see show_hand_hotbar) once the plugin has said what's in
+// it; without the plugin it's a piece of the HUD.
+bool own_hotbar() { return g_plugin_connected && g_hotbar.known(); }
 void place_hotbar(const Settings& s) {
     const HandView& hand = g_view.hands[s.left_handed ? 1 : 0];
-    // With the inventory, a chest or another of Hytale's screens open, that
-    // part of the HUD is a piece of the screen. In front of our own menu it's
-    // only in the way, except while you change how it looks.
+    // With the inventory, a chest or another of Hytale's screens open it's in the
+    // way, and that part of the HUD is a piece of the screen. In front of our own
+    // menu it only shows while you change how it looks.
     g_show_hotbar = g_context.menu_open ? std::fmax(g_show_hotbar - g_frame_dt, 0.0f) : 0.0f;
     const bool playing = g_context.game_relative && !g_context.menu_open;
-    g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
+    g_hand_hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
     cut_hud(s, s.hotbar_on_hand && hand.valid && playing);
-    if (g_pack_open) g_view.hotbar = false;  // the pack has its own
-    if (!g_view.hotbar) {
+    if (g_pack_open) g_hand_hotbar = false;  // the pack has its own
+    g_view.hotbar = g_hand_hotbar && !own_hotbar();
+    if (!g_hand_hotbar) {
         g_touch.finger = {};
         g_touch.hidden = true;
         return;
@@ -3243,9 +3250,11 @@ void place_hotbar(const Settings& s) {
     m.at(0, 1) = true_up.x, m.at(1, 1) = true_up.y, m.at(2, 1) = true_up.z;
     m.at(0, 2) = back.x, m.at(1, 2) = back.y, m.at(2, 2) = back.z;
     m.at(0, 3) = at.x, m.at(1, 3) = at.y, m.at(2, 3) = at.z;
-    g_view.hotbar_model = m * hvr::scale({s.hotbar_width, s.hotbar_width / aspect, 1});
+    const float unit = s.hotbar_width / HotbarBoard::kUnits;
+    g_view.hotbar_model = m * hvr::scale(own_hotbar() ? Vec3{HotbarBoard::kWide * unit, HotbarBoard::kHigh * unit, 1}
+                                                      : Vec3{s.hotbar_width, s.hotbar_width / aspect, 1});
     if (g_wrist_first) {
-        g_view.hotbar = false;
+        g_view.hotbar = g_hand_hotbar = false;
         g_touch.finger = {};
         g_touch.hidden = true;
         return;
@@ -3257,7 +3266,7 @@ void place_hotbar(const Settings& s) {
     int slot = -1;
     if (s.touch_hotbar && finger.valid && playing) {
         const Vec3 local = transform_point(inverse(g_view.hotbar_model), position_of(finger.pose));
-        if (on_hotbar(local.x, local.y, local.z)) slot = hotbar_slot(local.x + 0.5f);
+        if (on_hotbar(local.x, local.y, local.z)) slot = own_hotbar() ? HotbarBoard::slot_at(local.x + 0.5f) : hotbar_slot(local.x + 0.5f);
         // The off hand's only shows what's in it. Hands brush past it all the
         // time, and its menu takes over the stick; the radial menu opens that.
         if (slot == kOffhandSlot) slot = -1;
@@ -3317,7 +3326,7 @@ void place_wrist(const Settings& s) {
                      !g_offhand_radial.open && !g_radial.open;
     // Reaching for the hotbar brings that back.
     const HandView& other = g_view.hands[1 - side];
-    const bool reaching = (g_view.hotbar || g_wrist_first) && other.valid &&
+    const bool reaching = (g_hand_hotbar || g_wrist_first) && other.valid &&
                           length(position_of(other.pose) - position_of(g_view.hotbar_model)) < 0.18f;
     const Mat4 palm = hand.placed ? hand.palm : hand.pose * translation(kPalm);
     const WristSpot wrist = wrist_spot(palm, side == 0, g_view.arm_scale);
@@ -3338,8 +3347,8 @@ void place_wrist(const Settings& s) {
     g_view.wrist_serial = serial;
     g_view.wrist_model = wrist_place(wrist, g_hmd, s.wrist_width * (0.6f + 0.4f * shown), picture);
     // The hotbar makes way until you look elsewhere, so the two don't take turns.
-    g_wrist_first = g_wrist_first || (g_view.hotbar && in_the_way(g_view.hotbar_model, g_view.wrist_model, g_view.eye));
-    if (g_wrist_first) g_view.hotbar = false;
+    g_wrist_first = g_wrist_first || (g_hand_hotbar && in_the_way(g_view.hotbar_model, g_view.wrist_model, g_view.eye));
+    if (g_wrist_first) g_view.hotbar = g_hand_hotbar = false;
 }
 
 // The HUD floats ahead of you and catches up when you look well away.
@@ -4034,6 +4043,67 @@ void show_gear(const Settings& s) {
         hung.light = close ? 1.5f : 1.0f;
         g_view.loose.push_back(hung);
     }
+}
+
+// The mod's own hotbar over your hand, where place_hotbar put it. Call after
+// show_gear, which lets go of items you no longer carry.
+void show_hand_hotbar(const Settings& s) {
+    static AmmoPicture back, front;
+    static uint64_t back_serial = 0, front_serial = 0;
+    static int back_kind = -1;
+    static HotbarFace face;
+    static std::string named;       // what was out last
+    static float name_left = 0;     // seconds its name still shows
+    static float missing[kOffhandSlot + 1] = {};  // seconds an item had no model
+    SceneView::Hotbar& bar = g_view.own_hotbar;
+    bar.shown = g_hand_hotbar && own_hotbar();
+    const int active = g_hotbar.active;
+    const std::string out = active >= 0 && active < static_cast<int>(g_hotbar.items.size())
+                                ? std::to_string(active) + g_hotbar.items[static_cast<size_t>(active)].name : "";
+    if (out != named) named = out, name_left = 2.5f;
+    name_left = std::fmax(0.0f, name_left - g_frame_dt);
+    if (!bar.shown) return;
+
+    const float unit = s.hotbar_width / HotbarBoard::kUnits;
+    const Mat4 middle = g_view.hotbar_model *
+                        hvr::scale({1 / (HotbarBoard::kWide * unit), 1 / (HotbarBoard::kHigh * unit), 1});  // in meters
+    HotbarFace now;
+    now.active = active;
+    now.stacks = g_stacks;
+    if (name_left > 0 && !out.empty()) now.name = out.substr(1);
+    bar.items.resize(kOffhandSlot + 1);
+    int new_ones = 0;
+    for (int slot = 0; slot <= kOffhandSlot; ++slot) {
+        LooseItem& in = bar.items[static_cast<size_t>(slot)];
+        in = {};
+        const std::string& json = g_carried_items[slot];
+        const bool empty = json.empty() || json == "{}";
+        const auto have = g_gear_items.find(json);
+        const bool loaded = have != g_gear_items.end() && have->second.loaded;
+        // They take a few frames to appear, not one long one.
+        const DrawnItem* item = empty || (!loaded && ++new_ones > 2) ? nullptr : drawn_item(g_gear_items, s, json);
+        missing[slot] = empty || item ? 0 : missing[slot] + g_frame_dt;
+        if (!item) {
+            if (missing[slot] < 1.5f) continue;
+            const std::vector<std::string>& hand = g_offhand.names;
+            if (slot < static_cast<int>(g_hotbar.items.size())) now.unseen[slot] = g_hotbar.items[static_cast<size_t>(slot)].name;
+            else if (slot == kOffhandSlot && g_offhand.active >= 0 && g_offhand.active < static_cast<int>(hand.size()))
+                now.unseen[slot] = hand[static_cast<size_t>(g_offhand.active)];
+            continue;
+        }
+        // Nearly flat, so they don't stand out of it when you look from the side.
+        const float room = (slot == active ? 64.0f : 56.0f) * unit;
+        view_item(*item, middle * translation(HotbarBoard::middle(slot) * unit + Vec3{0, 0, 0.3f * room}) *
+                             hvr::scale({1, 1, 0.4f}) * in_pocket(item->bounds, room), in.view);
+        // Hytale puts the off hand's away while a weapon takes both.
+        in.light = slot == kOffhandSlot && !g_offhand.shows ? 0.45f : 1.15f;
+    }
+    const int kind = g_carried_items[kOffhandSlot].empty() || g_carried_items[kOffhandSlot] == "{}";
+    if (kind != back_kind) back_kind = kind, back = draw_hotbar_board(kind != 0), ++back_serial;
+    if (!front_serial || !(now == face)) face = now, front = draw_hotbar_face(face), ++front_serial;
+    bar.model = g_view.hotbar_model;
+    bar.back = &back, bar.back_serial = back_serial;
+    bar.front = &front, bar.front_serial = front_serial;
 }
 
 // The oars, where your hands or the boat have them. Call after show_anvil,
@@ -5025,6 +5095,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         show_anvil(settings);
         show_pack(settings);
         show_gear(settings);
+        show_hand_hotbar(settings);
         show_oars(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.

@@ -72,6 +72,16 @@ struct SceneView {
     float hotbar_uv[4] = {0, 0, 1, 1};  // u, v of the bottom-left corner, then width, height
     bool hud_cut = false;               // a piece is left out of the HUD's own panel
     float hud_cut_uv[4] = {0, 0, 1, 1};
+    // The hotbar drawn by the mod itself: what's behind the items, the items and what's in front.
+    // It's seen through walls, as the HUD is, and your hands go over it.
+    struct Hotbar {
+        bool shown = false;
+        Mat4 model;  // for both pictures
+        const AmmoPicture* back = nullptr;
+        const AmmoPicture* front = nullptr;
+        uint64_t back_serial = 0, front_serial = 0;  // change with the pictures
+        std::vector<LooseItem> items;                // as bright as their light says, by day and night
+    } own_hotbar;
     float blackout = 0;  // 0..1: how black the world is (your head is in a block); the HUD and hands stay
     float vignette = 0;  // 0..1: how dark the edges of the view are (comfort while moving)
     // 0..1: looking through a spyglass: all but a round lens in the middle goes dark, and the hands are hidden.
@@ -183,6 +193,8 @@ private:
         uint64_t image = 0;  // the serial of what's on the GPU
     } ammo_label_, reload_label_, wrist_label_;
     std::vector<Label> loose_labels_;
+    std::vector<ItemBuffers> hotbar_items_;
+    Label hotbar_back_, hotbar_front_;
     Label sheet_label_;
     void draw_label(Label& label, const Mat4& vp, const Mat4& model, const AmmoPicture* picture, uint64_t serial);
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;

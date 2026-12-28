@@ -371,7 +371,8 @@ void tab_world(Settings& s) {
         bool moved = slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
         moved |= slider("Hotbar height above your hand", &s.hotbar_height, 0.03f, 0.35f, "%.2f m");
         hint("It's hidden while this menu is open, and shows for a moment when you change it.");
-        hint("Where the hotbar is on your monitor, from the off hand's slot to the last one, to cut it out of the HUD:");
+        hint("Where the hotbar is on your monitor, from the off hand's slot to the last one. Used to leave it off the HUD, and to show it "
+             "on your hand in worlds without the server plugin:");
         moved |= slider("Hotbar left edge", &s.hotbar_left, 0.0f, 0.95f, "%.2f");
         moved |= slider("Hotbar right edge", &s.hotbar_right, 0.05f, 1.0f, "%.2f");
         moved |= slider("Hotbar top edge", &s.hotbar_top, 0.0f, 0.95f, "%.2f");

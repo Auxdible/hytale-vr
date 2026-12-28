@@ -47,6 +47,8 @@ constexpr const char* kPictures[] = {
     "InGame/Hud/Stamina/StaminaBackground",
     "InGame/Hud/Stamina/StaminaBar",
     "InGame/Pages/Inventory/CharacterPanelStatIconStamina",
+    "InGame/Hud/ActiveSlot",
+    "InGame/Hud/HotbarDivider",
     "InGame/Pages/Inventory/Slot",
     "InGame/Pages/Inventory/SlotDefault",
     "InGame/Pages/Inventory/ArmorSlotIconHead",

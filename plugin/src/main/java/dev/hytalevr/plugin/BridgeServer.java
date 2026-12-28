@@ -38,14 +38,16 @@ final class BridgeServer implements AutoCloseable {
         volatile String sentOffHand = "";
         /** The HOTBAR line last sent, likewise. */
         volatile String sentHotbar = "";
+        /** The STACKS line last sent, likewise. */
+        volatile String sentStacks = "";
         /** Set from the BOW line: this mod wants bows drawn as fast as the player pulls. */
         volatile boolean quickBow;
         /** The ITEM JSON last sent for each hand, so it's only sent when it changes. */
         final java.util.concurrent.atomic.AtomicReferenceArray<String> sentItems =
                 new java.util.concurrent.atomic.AtomicReferenceArray<>(2);
-        /** The CARRY JSON last sent for each hotbar slot, likewise. */
+        /** The CARRY JSON last sent for each hotbar slot and then the off hand, likewise. */
         final java.util.concurrent.atomic.AtomicReferenceArray<String> sentCarried =
-                new java.util.concurrent.atomic.AtomicReferenceArray<>(9);
+                new java.util.concurrent.atomic.AtomicReferenceArray<>(OffHand.HOTBAR_SLOTS + 1);
 
         Client(Socket socket) throws IOException {
             this.socket = socket;
