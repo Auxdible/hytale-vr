@@ -213,9 +213,8 @@ final class BodyPoser {
         final NetworkId id = store.getComponent(player, NetworkId.getComponentType());
         final ModelComponent model = store.getComponent(player, ModelComponent.getComponentType());
         if (id == null || model == null) return;
-        final EntityScaleComponent scaled = store.getComponent(player, EntityScaleComponent.getComponentType());
         final PlayerSkinComponent skin = store.getComponent(player, PlayerSkinComponent.getComponentType());
-        final float scale = scaled != null ? scaled.getScale() : 1;
+        final float scale = ModelPackets.scale(store.getComponent(player, EntityScaleComponent.getComponentType()));
         final String[] wanted = new String[SLOTS.length];
         for (int part = 0; part < wanted.length; part++) wanted[part] = name(part, now[part]);
 

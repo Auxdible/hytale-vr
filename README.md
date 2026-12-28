@@ -99,7 +99,7 @@ puts it back.
 | Y (tap) | VR menu |
 | Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, off hand, creative tools, or a command |
 | Left grip | Crouch (or crouch for real) |
-| Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull a ledge down to your chest to get up on it |
+| Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull up until you look over a ledge, and you get up on it, also when you let go there |
 | In water, pull your hands back or down | Swim where you look, or up |
 | Gliding, lower one hand | Turn that way |
 | Gliding, tip both hands down or up | Dive, or slow down |

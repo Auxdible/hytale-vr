@@ -131,9 +131,8 @@ final class BoatOars {
     private static boolean send(PlayerRef to, Ref<EntityStore> boat, Model model, Store<EntityStore> store) {
         final NetworkId id = store.getComponent(boat, NetworkId.getComponentType());
         if (id == null) return false;
-        final EntityScaleComponent scaled = store.getComponent(boat, EntityScaleComponent.getComponentType());
-        to.getPacketHandler().writeNoCache(
-                ModelPackets.of(id.getId(), model, scaled != null ? scaled.getScale() : 1, null));
+        final float scale = ModelPackets.scale(store.getComponent(boat, EntityScaleComponent.getComponentType()));
+        to.getPacketHandler().writeNoCache(ModelPackets.of(id.getId(), model, scale, null));
         return true;
     }
 
