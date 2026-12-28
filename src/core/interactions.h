@@ -71,6 +71,10 @@ inline constexpr Interaction kInteractions[] = {
      &Settings::wrist_display},
 
     {"Fighting", "Swing to hit", "Off, only the trigger attacks.", &Settings::swing_to_hit, nullptr, 0, false},
+    {"Fighting", "Hit with either fist",
+     "Your other hand hits and breaks things too while it's empty, whatever the main one holds. With both empty, each "
+     "trigger punches with its own hand. Off, only the main hand hits.",
+     &Settings::both_fists},
     {"Fighting", "The trigger strikes at once",
      "With a weapon. Keep the trigger down to charge its held move after that. Off, Hytale strikes as you let go.",
      &Settings::trigger_strikes},

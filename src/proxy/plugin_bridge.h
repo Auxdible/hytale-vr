@@ -20,9 +20,10 @@ struct HandRay {
 // look is Hytale's own camera direction in the same axes as the ray. from,
 // when given, is where the blade was as the swing began, and reach how far
 // past the hand it goes (world units, 0 for unknown), so the plugin can trace
-// what the blade passed through.
+// what the blade passed through. fist: the hand is empty, whatever the other
+// one holds (an older plugin ignores the message then).
 std::string format_swing_message(int hand, const HandRay& ray, float speed, const float look[3],
-                                 const HandRay* from = nullptr, float reach = 0);
+                                 const HandRay* from = nullptr, float reach = 0, bool fist = false);
 // Asks what the ray reaches: "AIM ox oy oz dx dy dz lx ly lz".
 std::string format_aim_message(const HandRay& ray, const float look[3]);
 // Asks whether your head is in a block: "HEAD ox oy oz lx ly lz", offset being

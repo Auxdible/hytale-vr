@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Both fists hit and break things. Your other hand punches whenever it's empty,
+  with nothing in the main one or beside a bow, a sword or anything else, and it
+  counts as a bare hand then: it doesn't wear out what you hold. With both hands
+  empty, each trigger punches with its own hand. Drawing a bow, reaching over your
+  shoulder, riding and gliding don't punch. "Hit with either fist"
+  (Interactions tab) turns it off. Needs the server plugin. Not tried in the game yet.
 - A switch for everything you do with your hands and body, in one place: the VR
   menu's new Interactions tab. It gathers those that were spread over the World
   tab (climbing, swimming, using blocks by hand, the anvil, body grabs, throwing,
