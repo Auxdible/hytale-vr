@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Walking in your room keeps your character much closer under your head. It
+  starts after you've moved 12 cm instead of 22, holds Hytale's Walk key for the
+  pace of real steps, and lets go early enough to stop where you do instead of
+  running past and back. In a simulation of Hytale's walking it stays 4 to 8 cm
+  off on a walk, where it was 12 to 25 before. It also stops
+  walking in place against a wall you've stepped through. Not tried in a headset yet.
+- After walking in your room, turning with the stick turns you on the spot.
+  Before, it swung you around the place where you had started or last recentered,
+  and your view hopped every 2 blocks you walked.
+- Letting go of the stick, being knocked back and riding carry your view along
+  until your character stops. Before, the view stopped at once and your character
+  ran on and came back. Not tried in a headset yet.
 - Your other hand can hold a pickaxe or axe right under your main hand, also
   when its handle ends there: crude and copper ones, copper clubs and more. The
   handle slides up a little until both hands fit, and back when you let go. If
