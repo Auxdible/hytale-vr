@@ -42,6 +42,7 @@
 #include "../core/text_entry.h"
 #include "../core/teleport.h"
 #include "../core/trigger_attack.h"
+#include "../core/fists.h"
 #include "../core/hand_moves.h"
 #include "../core/glider.h"
 #include "../core/two_hands.h"
@@ -1046,8 +1047,9 @@ bool swing_ray(int hand, bool along_blade, Vec3& origin, Vec3& direction) {
 // Hytale's world axes, plus Hytale's own look direction so the plugin can
 // check the axes match. With from, also where the blade was when the swing
 // began and how far it reaches (world units), so the plugin can trace its
-// path. False when there's no plugin.
-bool send_swing(int hand, float speed, float world_scale, const HandRay* from = nullptr, float reach = 0) {
+// path. fist: that hand is empty. False when there's no plugin.
+bool send_swing(int hand, float speed, float world_scale, const HandRay* from = nullptr, float reach = 0,
+                bool fist = false) {
     Vec3 origin, pointing;
     Mat4 engine_view;
     Vec3 look, engine_position;
@@ -1061,7 +1063,7 @@ bool send_swing(int hand, float speed, float world_scale, const HandRay* from = 
     ray.origin[0] = offset.x, ray.origin[1] = offset.y, ray.origin[2] = offset.z;
     ray.direction[0] = direction.x, ray.direction[1] = direction.y, ray.direction[2] = direction.z;
     const float look_axes[3] = {look.x, look.y, look.z};
-    return plugin().send_line(format_swing_message(hand, ray, speed, look_axes, from, reach));
+    return plugin().send_line(format_swing_message(hand, ray, speed, look_axes, from, reach, fist));
 }
 
 // The blade's ray now, in the same axes send_swing sends: for where a weapon
@@ -1136,9 +1138,27 @@ bool strikes_by_trigger() {
     return swings_to_hit() || g_held_kind == "block" || g_held_kind == "item" || g_held_kind == "food";
 }
 
+FistTrigger g_fist_trigger;
+float g_string_let_go = 9;  // seconds since your hand had a bow's string or an arrow
+
+// Whether that hand is your other one, empty and with nothing else to do, so
+// it can punch. The plugin does the hitting: Hytale's own click would use what
+// the main hand holds.
+bool free_fist(const Settings& s, int hand) {
+    if (!s.both_fists || !g_plugin_connected || hand == item_hand(s) || !g_view.hands[hand].valid) return false;
+    if (g_shield_ready || (g_held_kind == "weapon" && stereo::offhand_item())) return false;
+    if (g_offhand.shows && g_offhand.active >= 0 && !g_offhand.names[g_offhand.active].empty()) return false;
+    if (g_held_kind == "bow" && g_string_let_go < 0.5f) return false;
+    // Holding on to something, or about to.
+    return !g_two_hands && !g_two_hand_near && !g_reload_near && !g_gliding && !g_mounted && !g_climb.grip[hand] &&
+           !g_hands_on.holding[hand] && !g_body.holding[hand] && !g_catch[hand].caught && !g_anvil.gripped[hand];
+}
+
 // Shows an attack made with the trigger: a streak where it goes, and a thump.
 // Swinging your arm as you pull the trigger leaves its own streak.
+int g_strike_hand = 0;
 void show_strike(const Settings& s, int hand, bool stab) {
+    g_strike_hand = hand;
     if (g_hand_speed[hand] < s.swing_speed) g_strike_streak.start(stab);
     haptic(s, hand, 0.035f, 130.0f, 0.55f);
 }
@@ -1866,15 +1886,31 @@ void controls(const FrameContext& context, float dt) {
             logf("Plugin: no answer to a swing; the server plugin may be older than this build, so swings click");
         }
     }
-    if (s.swing_to_hit && g_world_frame && context.game_relative && !context.menu_open && swings_to_hit()) {
+    g_string_let_go = g_bow.nocked || g_bow.drawn || g_bow.carrying ? 0 : g_string_let_go + dt;
+    const bool fists[2] = {free_fist(s, 0), free_fist(s, 1)};
+    if (s.swing_to_hit && g_world_frame && context.game_relative && !context.menu_open &&
+        (swings_to_hit() || fists[0] || fists[1])) {
+        if (!swings_to_hit()) {
+            g_swing.click_frames = 0;
+            g_swing.pending[0] = g_swing.pending[1] = false;
+        }
         const bool weapon =
             (g_held_kind == "weapon" || g_held_kind == "spear" || g_held_kind == "staff") && g_plugin_connected;
         // While the trigger charges a held move, a flick lets it go (below) instead.
         const bool charging = (s.swing_releases_charge || throws_by_hand(s)) && charges(g_held_kind) &&
                               (s.left_handed ? left_trigger.down : right_trigger.down);
         for (int hand = 0; hand < 2; ++hand) {
-            if (hand != attack_hand && !stereo::offhand_item()) continue;
+            const bool fist = fists[hand];
+            if (!fist && (!swings_to_hit() || (hand != attack_hand && !stereo::offhand_item()))) continue;
             float speed = g_hand_speed[hand];
+            // Its trigger does something else, or punches by itself.
+            if (fist && (hand == 0 ? left_trigger : right_trigger).down) speed = 0;
+            // Beside something you hold, only a punch counts, and not your
+            // whole body going along with the other hand's swing.
+            if (fist && g_held_kind != "none" &&
+                (g_swing.cooldown[1 - hand] > 0 ||
+                 !throws_punch(g_hand_velocity[hand], normalize(transform_direction(g_hmd, {0, 0, -1})))))
+                speed = 0;
             // Reaching for the next hold, or a swim stroke, isn't a swing.
             if (g_climb.moving() ||
                 (g_climb.swim && s.swim_strokes &&
@@ -1897,7 +1933,9 @@ void controls(const FrameContext& context, float dt) {
             if (g_swing.armed[hand] && speed > s.swing_speed && g_swing.cooldown[hand] <= 0) {
                 g_swing.armed[hand] = false;
                 g_swing.cooldown[hand] = 0.3f;
-                if (clicks_on_swing()) {
+                if (fist) {
+                    send_swing(hand, speed, s.world_scale, nullptr, 0, true);
+                } else if (clicks_on_swing()) {
                     g_swing.click_frames = 3;  // Hytale's own click, toward where the hand points
                 } else if (weapon && swing_start(hand, s.world_scale, g_swing.from[hand])) {
                     g_swing.pending[hand] = true;
@@ -1929,6 +1967,14 @@ void controls(const FrameContext& context, float dt) {
     }
     bool primary = (s.left_handed ? left_trigger.down : right_trigger.down) || g_swing.click_frames > 0;
     bool use = s.left_handed ? right_trigger.down : left_trigger.down;
+    // With both hands empty, the other trigger punches with its own hand.
+    // Hytale has no use for it then.
+    const int other_hand = 1 - attack_hand;
+    const bool punches = g_held_kind == "none" && fists[other_hand] && g_world_frame && !pointer_mode &&
+                         !context.menu_open && context.game_relative && !g_climb.moving() && !g_anvil.claims(other_hand);
+    if (g_fist_trigger.step(punches, use, dt) && send_swing(other_hand, 0, s.world_scale, nullptr, 0, true))
+        show_strike(s, other_hand, false);
+    if (punches) use = false;
     // A pull of the trigger strikes with a weapon at once, and holding it on
     // charges the weapon's held move (see TriggerStrike).
     const Pressed& attack_trigger = s.left_handed ? left_trigger : right_trigger;
@@ -2051,7 +2097,7 @@ void controls(const FrameContext& context, float dt) {
     }
     if (in_world && g_held_kind != "bow") {
         if (arm_throws ? stab : attack_trigger.pressed && !quick) g_taps.primary = 4;
-        if ((s.left_handed ? right_trigger : left_trigger).pressed) g_taps.use = 4;
+        if (!punches && (s.left_handed ? right_trigger : left_trigger).pressed) g_taps.use = 4;
         primary = primary || g_taps.primary > 0;
         use = use || g_taps.use > 0;
     } else {
@@ -3079,8 +3125,10 @@ void step_trails(const Settings& s, int main) {
     // An attack with the trigger, from the hand it was pulled with toward what
     // the hand points at. A blade's own length, or an arm's for a fist.
     Vec3 from, way;
-    if (s.swing_trail && !g_context.menu_open && g_context.game_relative && action_ray(s, false, from, way)) {
-        const float blade = g_places.known && !g_places.aimed ? g_places.tip : 0;
+    const bool other_fist = g_strike_hand != main && g_held_kind == "none";
+    if (s.swing_trail && !g_context.menu_open && g_context.game_relative &&
+        (other_fist ? swing_ray(g_strike_hand, false, from, way) : action_ray(s, false, from, way))) {
+        const float blade = !other_fist && g_places.known && !g_places.aimed ? g_places.tip : 0;
         g_strike_streak.step(from, way, std::clamp(blade, 0.5f, 1.2f), g_frame_dt, g_view.strike);
     } else {
         g_strike_streak.clear();

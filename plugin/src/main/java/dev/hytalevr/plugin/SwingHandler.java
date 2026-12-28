@@ -78,7 +78,8 @@ final class SwingHandler {
         final double oy = eye.y + offset[1];
         final double oz = eye.z + offset[2];
 
-        final ItemStack held = heldItem(player, store);
+        // An empty hand punches, whatever the other one holds.
+        final ItemStack held = swing.fist() ? null : heldItem(player, store);
         final Item heldItem = held != null ? held.getItem() : null;
         // Where the blade went: the mob it passed through, when the client
         // sent the swing's path.

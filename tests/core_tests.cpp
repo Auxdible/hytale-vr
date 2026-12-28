@@ -33,6 +33,7 @@
 #include "../src/core/stereo_math.h"
 #include "../src/core/text_entry.h"
 #include "../src/core/teleport.h"
+#include "../src/core/fists.h"
 #include "../src/core/hand_moves.h"
 #include "../src/core/glider.h"
 #include "../src/core/view_cover.h"
@@ -2182,6 +2183,22 @@ void test_world_ui() {
     }
 }
 
+void test_fists() {
+    using namespace hvr;
+    const Vec3 ahead{0, 0, -1};
+    check(throws_punch({0, 0.3f, -3}, ahead) && throws_punch({0.5f, -3, -0.5f}, ahead), "a jab and a blow at the ground");
+    check(!throws_punch({0, 0, 3}, ahead) && !throws_punch({0, 2.5f, 1}, ahead) && !throws_punch({0, 3, 0}, ahead),
+          "not pulling a string or reaching over your shoulder");
+    check(!throws_punch({}, ahead), "nor a still hand");
+    FistTrigger trigger;
+    int punches = 0;
+    for (int i = 0; i < 90; ++i) punches += trigger.step(true, true, 1 / 90.0f);
+    check(punches == 3, "a trigger held for a second punches three times");
+    trigger = {};
+    check(!trigger.step(false, true, 0.1f) && !trigger.step(true, false, 0.1f) && trigger.step(true, true, 0.1f),
+          "only with both hands empty, and as it's pulled");
+}
+
 void test_swing_trail() {
     using namespace hvr;
     const auto swing = [](SwingTrail& trail, float radians_per_second, int frames, float dt) {
@@ -2634,6 +2651,7 @@ int main() {
     test_guard();
     test_strings();
     test_world_ui();
+    test_fists();
     test_swing_trail();
     test_trigger_attack();
     test_two_hands();

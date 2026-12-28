@@ -17,7 +17,7 @@ SOCKET as_socket(uintptr_t value) { return static_cast<SOCKET>(value); }
 } // namespace
 
 std::string format_swing_message(int hand, const HandRay& ray, float speed, const float look[3], const HandRay* from,
-                                 float reach) {
+                                 float reach, bool fist) {
     char text[480]{};
     int n = std::snprintf(text, sizeof(text),
                           "SWING %d %.4f %.4f %.4f %.5f %.5f %.5f %.3f %.5f %.5f %.5f",
@@ -29,6 +29,8 @@ std::string format_swing_message(int hand, const HandRay& ray, float speed, cons
         n += std::snprintf(text + n, sizeof(text) - static_cast<size_t>(n), " %.4f %.4f %.4f %.5f %.5f %.5f %.3f",
                            from->origin[0], from->origin[1], from->origin[2], from->direction[0], from->direction[1],
                            from->direction[2], reach);
+    else if (fist)
+        return std::string(text) + " fist\n";
     return std::string(text) + "\n";
 }
 

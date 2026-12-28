@@ -112,6 +112,8 @@ puts it back.
 | Right grip + right stick up or down | Next item in your other hand (shield, torch), from the utility slots in your inventory |
 | Right grip + left stick click | Open chat and the keyboard; Enter sends |
 | Hold right trigger, throw, let go | Throw a spear, bomb, kunai or stone the way and as fast as your hand moved. A tap throws where you point, or stabs with a spear |
+| Punch with either empty hand | Hit and break things, also beside a bow or anything else the other hand holds |
+| Left trigger with both hands empty | Punch with the left hand; hold it to keep going |
 | Hold right trigger, then swing | Let go of a charged move: a sword's thrust (after its first strike), a staff's cast |
 | Move your weapon or shield into a blow | Parry it, without spending stamina |
 | Grip of an empty hand, as something thrown flies past it | Catch it |

@@ -63,6 +63,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("held_map_width", s.held_map_width);
     visit("swing_to_hit", s.swing_to_hit);
     visit("swing_speed", s.swing_speed);
+    visit("both_fists", s.both_fists);
     visit("swing_trail", s.swing_trail);
     visit("vignette", s.vignette);
     visit("vignette_carried", s.vignette_carried);

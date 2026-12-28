@@ -6,21 +6,24 @@ package dev.hytalevr.plugin;
  * direction in the same axes so the axes can be checked against the server's.
  * Newer clients also send where the hand was and pointed a moment before the
  * swing and how far the held item reaches past the hand, so the blade's path
- * can be traced; older ones leave those null and 0.
+ * can be traced; older ones leave those null and 0. fist: that hand is empty,
+ * whatever the other one holds.
  */
 public record SwingMessage(int hand, double[] origin, double[] direction, double speed, double[] look,
-                           double[] fromOrigin, double[] fromDirection, double reach) {
+                           double[] fromOrigin, double[] fromDirection, double reach, boolean fist) {
 
     /**
-     * Parses "SWING hand ox oy oz dx dy dz speed lx ly lz [fx fy fz fdx fdy fdz reach]";
+     * Parses "SWING hand ox oy oz dx dy dz speed lx ly lz [fx fy fz fdx fdy fdz reach]",
+     * or "SWING hand ox oy oz dx dy dz speed lx ly lz fist" for an empty hand;
      * returns null for anything else.
      */
     public static SwingMessage parse(String line) {
         final String[] parts = line.trim().split("\\s+");
-        if ((parts.length != 12 && parts.length != 19) || !parts[0].equals("SWING")) return null;
+        final boolean fist = parts.length == 13 && parts[12].equals("fist");
+        if ((parts.length != 12 && parts.length != 19 && !fist) || !parts[0].equals("SWING")) return null;
         try {
             final int hand = Integer.parseInt(parts[1]);
-            final double[] values = new double[parts.length - 2];
+            final double[] values = new double[fist ? 10 : parts.length - 2];
             for (int i = 0; i < values.length; i++) {
                 values[i] = Double.parseDouble(parts[2 + i]);
                 if (!Double.isFinite(values[i])) return null;
@@ -46,7 +49,7 @@ public record SwingMessage(int hand, double[] origin, double[] direction, double
             }
             return new SwingMessage(hand == 0 ? 0 : 1,
                     new double[] {values[0], values[1], values[2]}, direction, values[6], look,
-                    fromOrigin, fromDirection, reach);
+                    fromOrigin, fromDirection, reach, fist);
         } catch (NumberFormatException e) {
             return null;
         }
