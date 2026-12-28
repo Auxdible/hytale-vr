@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Your other hand can hold a pickaxe or axe right under your main hand, also
+  when its handle ends there: crude and copper ones, copper clubs and more. The
+  handle slides up a little until both hands fit, and back when you let go. If
+  you moved where your main hand holds an item, the other hand's place goes by
+  that now. Not tried in a headset yet.
+- Rowing a boat, and someone being near you in multiplayer, no longer ends in
+  "Internal server error". The server plugin left out a list in the animations it
+  sends, and Hytale drops whoever such a message is for. Not tried in the game yet.
 - Row boats with the oars. Squeeze a grip with your hand on an oar and it's in
   your hand; hands up puts its blade in the water. You sit facing ahead, so push
   both handles away from you to go and pull them back over the water ("Pull to

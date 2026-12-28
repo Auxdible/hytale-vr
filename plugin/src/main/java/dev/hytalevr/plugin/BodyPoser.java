@@ -3,15 +3,10 @@ package dev.hytalevr.plugin;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.math.vector.Transform;
-import com.hypixel.hytale.protocol.Animation;
 import com.hypixel.hytale.protocol.AnimationSet;
 import com.hypixel.hytale.protocol.AnimationSlot;
-import com.hypixel.hytale.protocol.ComponentUpdate;
-import com.hypixel.hytale.protocol.EntityUpdate;
 import com.hypixel.hytale.protocol.Model;
-import com.hypixel.hytale.protocol.ModelUpdate;
 import com.hypixel.hytale.protocol.PlayerSkinUpdate;
-import com.hypixel.hytale.protocol.Rangef;
 import com.hypixel.hytale.protocol.packets.entities.EntityUpdates;
 import com.hypixel.hytale.protocol.packets.entities.PlayAnimation;
 import com.hypixel.hytale.server.core.asset.common.CommonAsset;
@@ -30,8 +25,10 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -81,20 +78,36 @@ final class BodyPoser {
 
     /** Adds the poses to the files every game gets when it joins, so this has to run while the server starts. */
     synchronized void register() {
-        final Map<String, AnimationSet> made = new HashMap<>();
-        for (int i = 0; i < ArmPoses.ARMS.size(); i++) {
-            add(made, ArmPoses.armName(true, i), ArmPoses.armFile(true, i));
-            add(made, ArmPoses.armName(false, i), ArmPoses.armFile(false, i));
-        }
-        for (int i = 0; i < ArmPoses.WRISTS.size(); i++) add(made, ArmPoses.wristName(i), ArmPoses.wristFile(i));
-        poses = made;
+        for (Made file : makeFiles()) CommonAssetRegistry.addCommonAsset("HytaleVR", file);
+        poses = makePoses();
     }
 
-    private static void add(Map<String, AnimationSet> poses, String name, String file) {
-        final String path = ArmPoses.path(name);
-        CommonAssetRegistry.addCommonAsset("HytaleVR", new Made(path, file.getBytes(StandardCharsets.UTF_8)));
-        final Animation still = new Animation(path, 1, BLEND_SECONDS, true, 1, null, 0, 0);
-        poses.put(name, new AnimationSet(name, new Animation[] {still}, new Rangef(2, 10)));
+    static List<Made> makeFiles() {
+        final List<Made> files = new ArrayList<>();
+        for (int i = 0; i < ArmPoses.ARMS.size(); i++) {
+            files.add(file(ArmPoses.armName(true, i), ArmPoses.armFile(true, i)));
+            files.add(file(ArmPoses.armName(false, i), ArmPoses.armFile(false, i)));
+        }
+        for (int i = 0; i < ArmPoses.WRISTS.size(); i++) files.add(file(ArmPoses.wristName(i), ArmPoses.wristFile(i)));
+        return files;
+    }
+
+    static Map<String, AnimationSet> makePoses() {
+        final Map<String, AnimationSet> made = new HashMap<>();
+        for (int i = 0; i < ArmPoses.ARMS.size(); i++) {
+            add(made, ArmPoses.armName(true, i));
+            add(made, ArmPoses.armName(false, i));
+        }
+        for (int i = 0; i < ArmPoses.WRISTS.size(); i++) add(made, ArmPoses.wristName(i));
+        return made;
+    }
+
+    private static Made file(String name, String text) {
+        return new Made(ArmPoses.path(name), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void add(Map<String, AnimationSet> poses, String name) {
+        poses.put(name, ModelPackets.loop(name, ArmPoses.path(name), BLEND_SECONDS));
     }
 
     /** A file that only exists in memory. */
@@ -241,17 +254,18 @@ final class BodyPoser {
     }
 
     /** The player's own look, with our poses among the model's animations. */
-    private EntityUpdates withPoses(int entity, ModelComponent own, float scale, PlayerSkinComponent skin) {
+    static Model withPoses(Model own, Map<String, AnimationSet> poses) {
         // The packet is shared with Hytale, so change a copy.
-        final Model model = new Model(own.getModel().toPacket());
+        final Model model = new Model(own);
         final Map<String, AnimationSet> all = new HashMap<>(poses);
         if (model.animationSets != null) all.putAll(model.animationSets);
         model.animationSets = all;
-        final ModelUpdate update = new ModelUpdate(model, scale);
+        return model;
+    }
+
+    private EntityUpdates withPoses(int entity, ModelComponent own, float scale, PlayerSkinComponent skin) {
+        final Model model = withPoses(own.getModel().toPacket(), poses);
         // A new model comes without the player's skin and clothes.
-        final ComponentUpdate[] updates = skin != null
-                ? new ComponentUpdate[] {update, new PlayerSkinUpdate(skin.getPlayerSkin())}
-                : new ComponentUpdate[] {update};
-        return new EntityUpdates(null, new EntityUpdate[] {new EntityUpdate(entity, null, updates)});
+        return ModelPackets.of(entity, model, scale, skin != null ? new PlayerSkinUpdate(skin.getPlayerSkin()) : null);
     }
 }
