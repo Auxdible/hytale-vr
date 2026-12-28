@@ -22,6 +22,8 @@ repositories {
 dependencies {
     // Provided by the Hytale server at runtime; never bundled.
     compileOnly("com.hypixel.hytale:Server:+")
+    // Tests write packets out with Hytale's own code.
+    testImplementation("com.hypixel.hytale:Server:+")
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rowing a boat, and someone being near you in multiplayer, no longer ends in
+  "Internal server error". The server plugin left out a list in the animations it
+  sends, and Hytale drops whoever such a message is for. Not tried in the game yet.
 - Row boats with the oars. Squeeze a grip with your hand on an oar and it's in
   your hand; hands up puts its blade in the water. You sit facing ahead, so push
   both handles away from you to go and pull them back over the water ("Pull to
