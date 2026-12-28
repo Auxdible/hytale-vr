@@ -179,7 +179,7 @@ final class PackShelf {
             int count = 0;
             for (ItemStack stack : CraftingManager.getOutputItemStacks(recipe))
                 if (made.getId().equals(stack.getItemId())) count += stack.getQuantity();
-            thing(lines, place, keyOf.applyAsInt(made), Math.max(count, 1), enough && lock.isEmpty(), nameOf(made, playerRef));
+            thing(lines, place, keyOf.applyAsInt(made), Math.max(count, recipe.getPrimaryOutput().getQuantity()), enough && lock.isEmpty(), nameOf(made, playerRef));
             lines.addAll(parts);
             lines.add("PACK why " + place + " " + lock);
         }
