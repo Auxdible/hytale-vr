@@ -1138,22 +1138,6 @@ bool strikes_by_trigger() {
     return swings_to_hit() || g_held_kind == "block" || g_held_kind == "item" || g_held_kind == "food";
 }
 
-FistTrigger g_fist_trigger;
-float g_string_let_go = 9;  // seconds since your hand had a bow's string or an arrow
-
-// Whether that hand is your other one, empty and with nothing else to do, so
-// it can punch. The plugin does the hitting: Hytale's own click would use what
-// the main hand holds.
-bool free_fist(const Settings& s, int hand) {
-    if (!s.both_fists || !g_plugin_connected || hand == item_hand(s) || !g_view.hands[hand].valid) return false;
-    if (g_shield_ready || (g_held_kind == "weapon" && stereo::offhand_item())) return false;
-    if (g_offhand.shows && g_offhand.active >= 0 && !g_offhand.names[g_offhand.active].empty()) return false;
-    if (g_held_kind == "bow" && g_string_let_go < 0.5f) return false;
-    // Holding on to something, or about to.
-    return !g_two_hands && !g_two_hand_near && !g_reload_near && !g_gliding && !g_mounted && !g_climb.grip[hand] &&
-           !g_hands_on.holding[hand] && !g_body.holding[hand] && !g_catch[hand].caught && !g_anvil.gripped[hand];
-}
-
 // Shows an attack made with the trigger: a streak where it goes, and a thump.
 // Swinging your arm as you pull the trigger leaves its own streak.
 int g_strike_hand = 0;
@@ -1528,6 +1512,22 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
                                                              in.side)) < 0.3f)
                 haptic(s, hand, 0.012f, 160.0f, 0.2f);
     if (out.step) tell(out.step, out.choice);
+}
+
+FistTrigger g_fist_trigger;
+float g_string_let_go = 9;  // seconds since your hand had a bow's string or an arrow
+
+// Whether that hand is your other one, empty and with nothing else to do, so
+// it can punch. The plugin does the hitting: Hytale's own click would use what
+// the main hand holds.
+bool free_fist(const Settings& s, int hand) {
+    if (!s.both_fists || !g_plugin_connected || hand == item_hand(s) || !g_view.hands[hand].valid) return false;
+    if (g_shield_ready || (g_held_kind == "weapon" && stereo::offhand_item())) return false;
+    if (g_offhand.shows && g_offhand.active >= 0 && !g_offhand.names[g_offhand.active].empty()) return false;
+    if (g_held_kind == "bow" && g_string_let_go < 0.5f) return false;
+    // Holding on to something, or about to.
+    return !g_two_hands && !g_two_hand_near && !g_reload_near && !g_gliding && !g_mounted && !g_climb.grip[hand] &&
+           !g_hands_on.holding[hand] && !g_body.holding[hand] && !g_catch[hand].caught && !g_anvil.gripped[hand];
 }
 
 // Throwing what's in your hand yourself (see ThrowArm). The plugin starts the
