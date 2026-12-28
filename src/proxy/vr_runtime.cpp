@@ -501,12 +501,14 @@ bool g_throw_refused = false;  // the plugin couldn't throw this one: leave it t
 CatchHand g_catch[2];
 int g_guard_hand = 1;          // whose weapon or shield last moved
 
-// Weapons made by hand at the anvil (see Anvil).
+// Things made by hand at the anvil and other benches (see Anvil).
 Anvil g_anvil;
 struct AnvilPlace {
     bool there = false, metal = false;
     uint64_t heard = 0;
     Vec3 at, front, along;  // in Hytale's world, where its camera is too
+    BenchRoom room;
+    bool loads = false;
 } g_anvil_place;
 struct CraftAsk {
     int id;
@@ -524,6 +526,8 @@ void take_anvil(const AnvilSpot& spot) {
     const bool new_one = spot.there && !g_anvil_place.there;
     g_anvil_place.there = spot.there;
     if (!spot.there) return;
+    g_anvil_place.room = spot.room, g_anvil_place.loads = spot.loads;
+    g_anvil.verb = spot.verb;
     Mat4 view;
     Vec3 look, camera;
     const Vec3 at = asked + spot.at;
@@ -1693,7 +1697,7 @@ bool anvil_in_room(const Settings& s, Mat4& frame, int& side) {
 Vec3 hammer_head(const Settings& s, int hand);
 bool holds_hammer(int hand);
 
-// Making weapons at the anvil. free: whether that grip has nothing else to
+// Making things at a bench. free: whether that grip has nothing else to
 // take hold of. playing: in the world, not in a menu.
 void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bool playing, float dt) {
     static uint64_t asked = 0;
@@ -1727,6 +1731,7 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
     in.dt = dt;
     const bool there = g_plugin_connected && g_hmd_valid && anvil_in_room(s, frame, in.side);
     in.can = there && playing;
+    in.room = g_anvil_place.room, in.loads = g_anvil_place.loads;
     const Mat4 back = there ? inverse(frame) : Mat4{};
     // Without an answer for a while it isn't there; a moment's silence isn't leaving it.
     in.eye = there ? transform_point(back, position_of(g_hmd)) : Vec3{};
@@ -1752,18 +1757,18 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
         if (out.tapped[hand]) haptic(s, hand, 0.02f, 160.0f, 0.3f);
         if (out.touched[hand] || out.took[hand]) haptic(s, hand, 0.05f, 110.0f, 0.7f);
         if (out.refused[hand]) haptic(s, hand, 0.12f, 50.0f, 0.4f);
-        if (out.took[hand]) logf("Anvil: took the hammer with the %s grip", hand == 0 ? "left" : "right");
-        if (out.tapped[hand]) logf("Anvil: the hammer came down too slowly to count");
+        if (out.took[hand]) logf("Bench: took the tool with the %s grip", hand == 0 ? "left" : "right");
+        if (out.tapped[hand]) logf("Bench: the tool came down too slowly to count");
     }
     if (out.laid) haptic(s, item_hand(s), 0.05f, 110.0f, 0.7f);
     if (g_anvil.near_choice >= 0 && g_anvil.near_choice != near_before)
-        for (int hand = 0; hand < 2; ++hand)
-            if (in.hands[hand].valid &&
-                length(in.hands[hand].tip - Anvil::choice_at(g_anvil.near_choice, static_cast<int>(g_anvil.choices.size()),
-                                                             in.side)) < Anvil::kNear)
-                haptic(s, hand, 0.012f, 160.0f, 0.2f);
+        for (const Anvil::Place& place : g_anvil.places())
+            for (int hand = 0; hand < 2; ++hand)
+                if (place.which == g_anvil.near_choice && in.hands[hand].valid &&
+                    length(in.hands[hand].tip - place.at) < Anvil::kNear)
+                    haptic(s, hand, 0.012f, 160.0f, 0.2f);
     if (out.step) {
-        logf("Anvil: asked to %s %d, %.1f blocks away", out.step, out.choice, length(in.eye));
+        logf("Bench: asked to %s %d, %.1f blocks away", out.step, out.choice, length(in.eye));
         tell(out.step, out.choice);
     }
 }
@@ -2403,7 +2408,7 @@ void controls(const FrameContext& context, float dt) {
                 g_swing.armed[hand] = g_swing.pending[hand] = false;
                 speed = std::fmax(speed, s.swing_speed * 0.5f);
             }
-            // A hammer at the anvil works the bar; it doesn't hit the bench. A stroke of an oar hits nothing.
+            // A tool at a bench works on what lies there; it doesn't hit the bench. A stroke of an oar hits nothing.
             if (g_anvil.claims(hand) || g_rowing.grip[hand]) {
                 g_swing.armed[hand] = g_swing.pending[hand] = false;
                 speed = std::fmax(speed, s.swing_speed * 0.5f);
@@ -3920,7 +3925,7 @@ void view_item(const DrawnItem& item, const Mat4& model, ItemView& view) {
     view.texture_serial = item.loaded->serial;
 }
 
-// The bar you laid down is out of your hand, and the anvil's hammer is in it.
+// The bar you laid down is out of your hand, and the bench's tool is in it.
 void hold_at_anvil(const Settings& s, stereo::EyeSetup& setup, int main) {
     if (g_anvil.bar_down() && g_anvil_place.metal && setup.hytale_hand) {
         g_view.items[main].shown = g_view.hands[main].placed = false;
@@ -4131,7 +4136,7 @@ void show_pack(const Settings& s) {
     }
 }
 
-// The bar on the anvil, and the weapons over it. Call once the frame's camera is known.
+// What lies on the bench, and what floats over it. Call once the frame's camera is known.
 void show_anvil(const Settings& s) {
     struct Written {
         AmmoPicture picture;
@@ -4169,17 +4174,16 @@ void show_anvil(const Settings& s) {
         label.serial = it->second.serial;
         g_view.loose_labels.push_back(label);
     };
-    const float middle = 0.4f * static_cast<float>(side);
-    // What to do next stands at the anvil's front edge, or over it before you begin.
+    const float shift = g_anvil_place.room.shift, middle = shift * static_cast<float>(side);
+    // What to do next stands at the bench's front edge, or over it before you begin.
     if (g_anvil.stage == Anvil::Stage::Idle) {
         if (length(transform_point(inverse(frame), position_of(g_hmd))) < 3) write(g_anvil.hint(), false, {middle, 0.45f, 0.1f}, 0.05f);
         return;
     }
     write(g_anvil.hint(), false, {middle, 0.12f, 0.4f}, 0.036f);
-    if (g_anvil.offers_back()) write(g_anvil.back_sign(), false, Anvil::back_at(side), g_anvil.near_back ? 0.046f : 0.036f);
-    if (g_anvil.offers_upgrade())
-        write("GRIP HERE: UPGRADE", false, Anvil::upgrade_at(side), g_anvil.near_upgrade ? 0.046f : 0.036f);
-    // The anvil on the left, what the weapon takes on the right.
+    for (const Anvil::SignPost& sign : g_anvil.signs())
+        write(sign.text, false, sign.at, g_anvil.near_sign == sign.what ? 0.046f : 0.036f);
+    // The bench on the left, what the thing you're making takes on the right.
     const auto panel = [&](const std::vector<PanelLine>& lines, bool right) {
         if (lines.empty()) return;
         const auto [it, made] = labels.try_emplace("panel " + panel_key(lines));
@@ -4188,7 +4192,7 @@ void show_anvil(const Settings& s) {
         const float pixel = 0.0045f;  // blocks a letter's pixel
         const float meters = 1 / std::max(s.world_scale, 0.1f);
         LooseLabel label;
-        const Vec3 at = transform_point(frame, Anvil::panel_at(right, side));
+        const Vec3 at = transform_point(frame, Anvil::panel_at(right, side, shift));
         const Mat4 turned = label_place(at, transform_direction(frame, {0, 0, -1}), {1, 1, 1}, g_view.eye);
         label.model = turned * scale(Vec3{static_cast<float>(size.columns), static_cast<float>(size.rows), 0} * (pixel * meters) + Vec3{0, 0, 1});
         label.picture = &it->second.picture;
@@ -4204,7 +4208,7 @@ void show_anvil(const Settings& s) {
             g_view.loose.push_back(loose);
         }
     };
-    panel(bench_lines(g_anvil.bench), false);
+    panel(bench_lines(g_anvil.bench, g_anvil.stage == Anvil::Stage::Loading ? g_anvil.done_percent : -1), false);
     panel(parts_lines(g_anvil), true);
     using Bounds = blocky::Bounds;
     const float unit = item_unit(s) * std::max(s.world_scale, 0.1f);
@@ -4221,23 +4225,43 @@ void show_anvil(const Settings& s) {
     if (g_anvil.upgrading && done < 0)
         write(std::to_string(g_anvil.blows) + "/" + std::to_string(g_anvil.needed), false, Anvil::picked_at(side));
     const int count = static_cast<int>(g_anvil.choices.size());
+    const auto name_under = [&](const std::string& text, bool bad, Vec3 at, float below, bool close) {
+        const std::vector<std::string> name = wrap_name(text, 10);
+        for (size_t row = 0; row < name.size(); ++row)
+            write(name[row], bad, at + Vec3{0, -below - 0.03f * static_cast<float>(row), 0.04f}, close ? 0.034f : 0.028f);
+    };
     if (g_anvil.offering()) {
         const float size = g_anvil.stage == Anvil::Stage::Metals ? 0.18f : 0.3f;
-        for (int i = 0; i < count; ++i) {
-            const AnvilChoice& choice = g_anvil.choices[static_cast<size_t>(i)];
-            const Vec3 at = Anvil::choice_at(i, count, side);
-            const bool close = g_anvil.near_choice == i;
+        for (const auto& [which, at] : g_anvil.places()) {
+            const AnvilChoice& choice = g_anvil.choices[static_cast<size_t>(which)];
+            const bool close = g_anvil.near_choice == which;
             const bool plain = choice.can || g_anvil.stage == Anvil::Stage::Metals;
-            show(choice.item, [&](const Bounds& b) { return stand_at(b, at, size, close ? 1.2f : 1.0f); },
+            show(choice.item, [&, at = at](const Bounds& b) { return stand_at(b, at, size, close ? 1.2f : 1.0f); },
                  (choice.can ? 1.0f : 0.3f) * (close ? 1.35f : 1.0f));
-            const std::vector<std::string> name = wrap_name(choice.name, 10);
-            for (size_t row = 0; row < name.size(); ++row)
-                write(name[row], !plain, at + Vec3{0, -0.18f - 0.03f * static_cast<float>(row), 0.04f}, close ? 0.034f : 0.028f);
+            name_under(choice.name, !plain, at, 0.18f, close);
+        }
+    } else if (g_anvil.stage == Anvil::Stage::Loading) {
+        const Mat4 back = inverse(frame);
+        const auto carried = [&](int key) {
+            return (g_anvil.carrying[0] && g_anvil.carried[0].key == key) || (g_anvil.carrying[1] && g_anvil.carried[1].key == key);
+        };
+        for (const auto& [which, at] : g_anvil.places()) {
+            const BenchGood& good = g_anvil.goods[static_cast<size_t>(which)];
+            if (carried(good.key)) continue;
+            const bool close = g_anvil.near_choice == which;
+            show(good.item, [&, at = at](const Bounds& b) { return stand_at(b, at, 0.16f, close ? 1.2f : 1.0f); },
+                 (good.too_good ? 0.3f : good.where() == BenchGood::Out ? 1.4f : 1.0f) * (close ? 1.35f : 1.0f));
+            name_under(good.name + " (" + std::to_string(good.count) + ")", good.too_good, at, 0.12f, close);
+        }
+        for (int hand = 0; hand < 2; ++hand) {
+            if (!g_anvil.carrying[hand] || !g_view.hands[hand].valid) continue;
+            const Vec3 at = transform_point(back, position_of(g_view.hands[hand].pose));
+            show(g_anvil.carried[hand].item, [&](const Bounds& b) { return stand_at(b, at, 0.16f); }, 1.3f);
         }
     } else if (g_anvil.picked >= 0 && g_anvil.picked < count) {
         const std::string& made = g_anvil.choices[static_cast<size_t>(g_anvil.picked)].item;
         if (done < 0) {
-            const Vec3 at = Anvil::picked_at(side);
+            const Vec3 at = Anvil::picked_at(side) + Vec3{shift == 0 ? 0.25f * static_cast<float>(side) : 0, 0, 0};
             show(made, [&](const Bounds& b) { return stand_at(b, at, 0.3f); }, 0.8f);
             write(std::to_string(g_anvil.blows) + "/" + std::to_string(g_anvil.needed), false, at + Vec3{0, -0.2f, 0.02f});
         } else {

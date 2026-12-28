@@ -1,5 +1,5 @@
-// The panels beside the Blacksmith's Anvil: the anvil and what would make it
-// better on your left, what a weapon takes on your right, as on Hytale's own
+// The panels beside a bench you craft at by hand: the bench and what would make it
+// better on your left, what something takes on your right, as on Hytale's own
 // screen for it. Platform-free.
 #pragma once
 
@@ -45,17 +45,29 @@ inline std::vector<std::string> wrap_name(const std::string& name, size_t most) 
     return lines;
 }
 
-inline void add_parts(const std::vector<AnvilPart>& parts, std::vector<PanelLine>& lines) {
+// times: how many of the thing they make.
+inline void add_parts(const std::vector<AnvilPart>& parts, std::vector<PanelLine>& lines, int times = 1) {
     for (const AnvilPart& part : parts)
         lines.push_back({upper_case(part.name),
-                         std::to_string(std::clamp(part.have, 0, 9999)) + "/" + std::to_string(std::clamp(part.need, 0, 9999)),
-                         part.have >= part.need ? PanelLine::Good : PanelLine::Bad, part.item});
+                         std::to_string(std::clamp(part.have, 0, 9999)) + "/" + std::to_string(std::clamp(part.need * times, 0, 9999)),
+                         part.have >= part.need * times ? PanelLine::Good : PanelLine::Bad, part.item});
 }
 
-inline std::vector<PanelLine> bench_lines(const AnvilBench& bench) {
+inline const char* strokes(Anvil::Motion motion) {
+    switch (motion) {
+        case Anvil::Motion::Chop: return "CHOPS";
+        case Anvil::Motion::Shake: return "SHAKES";
+        case Anvil::Motion::Stir: return "HALF CIRCLES";
+        default: return "HAMMER BLOWS";
+    }
+}
+
+// percent: how far along what's in it is, at one that works by itself; -1 for nothing.
+inline std::vector<PanelLine> bench_lines(const AnvilBench& bench, int percent = -1) {
     std::vector<PanelLine> lines{{upper_case(bench.name), "", PanelLine::Title, ""},
                                  {"TIER " + std::to_string(bench.tier), "", PanelLine::Plain, ""},
                                  {"CHESTS NEARBY", std::to_string(std::max(bench.chests, 0)), PanelLine::Dim, ""}};
+    if (percent >= 0) lines.push_back({"WORKING", std::to_string(std::min(percent, 100)) + "%", PanelLine::Good, ""});
     if (bench.tier >= bench.most) {
         lines.push_back({"HIGHEST TIER", "", PanelLine::Dim, ""});
         return lines;
@@ -65,8 +77,33 @@ inline std::vector<PanelLine> bench_lines(const AnvilBench& bench) {
     return lines;
 }
 
-// What's on the right: the weapon you reach for, or the one you're making.
+// What's on the right at a furnace and the like: the stack you reach for or carry.
+inline std::vector<PanelLine> good_lines(const Anvil& anvil) {
+    const BenchGood* good = nullptr;
+    if (anvil.looked_at >= 0 && anvil.looked_at < static_cast<int>(anvil.goods.size())) good = &anvil.goods[static_cast<size_t>(anvil.looked_at)];
+    for (int h = 0; h < 2; ++h)
+        if (anvil.carrying[h]) good = &anvil.carried[h];
+    if (!good) return {};
+    std::vector<PanelLine> lines{{upper_case(good->name), std::to_string(good->count), PanelLine::Title, ""}};
+    switch (good->where()) {
+        case BenchGood::In: lines.push_back({"BEING WORKED ON", "", PanelLine::Dim, ""}); break;
+        case BenchGood::Fuel: lines.push_back({"FUEL IN THE FIRE", "", PanelLine::Dim, ""}); break;
+        case BenchGood::Out: lines.push_back({"DONE: LIFT IT OUT", "", PanelLine::Good, ""}); break;
+        case BenchGood::YourFuel: lines.push_back({"BURNS AS FUEL", "", PanelLine::Dim, ""}); break;
+        case BenchGood::Yours:
+            if (good->too_good) lines.push_back({"NEEDS A HIGHER TIER", "", PanelLine::Bad, ""});
+            if (good->makes.empty()) break;
+            lines.push_back({std::to_string(good->each) + " MAKE", "", PanelLine::Plain, ""});
+            for (const AnvilPart& made : good->makes) lines.push_back({upper_case(made.name), std::to_string(made.need), PanelLine::Plain, made.item});
+            lines.push_back({"SECONDS", std::to_string(good->seconds), PanelLine::Dim, ""});
+            break;
+    }
+    return lines;
+}
+
+// What's on the right: the thing you reach for, or the one you're making.
 inline std::vector<PanelLine> parts_lines(const Anvil& anvil) {
+    if (anvil.stage == Anvil::Stage::Loading) return good_lines(anvil);
     std::vector<PanelLine> lines;
     if (anvil.upgrading) {
         lines.push_back({"TIER " + std::to_string(anvil.bench.tier + 1), "", PanelLine::Title, ""});
@@ -77,15 +114,17 @@ inline std::vector<PanelLine> parts_lines(const Anvil& anvil) {
     const int shown = anvil.picked >= 0 ? anvil.picked : anvil.looked_at;
     if (shown < 0 || shown >= static_cast<int>(anvil.choices.size())) {
         lines.push_back({"INGREDIENTS", "", PanelLine::Title, ""});
-        lines.push_back({"REACH FOR A WEAPON", "", PanelLine::Dim, ""});
+        lines.push_back({"REACH FOR ONE", "", PanelLine::Dim, ""});
         return lines;
     }
     const AnvilChoice& choice = anvil.choices[static_cast<size_t>(shown)];
     lines.push_back({upper_case(choice.name), "", PanelLine::Title, ""});
-    add_parts(choice.parts, lines);
+    const bool making = anvil.picked >= 0;
+    add_parts(choice.parts, lines, making ? anvil.amount : 1);
     if (choice.lock < 0) lines.push_back({"RECIPE NOT DISCOVERED", "", PanelLine::Bad, ""});
-    else if (choice.lock > 0) lines.push_back({"NEEDS ANVIL TIER " + std::to_string(choice.lock), "", PanelLine::Bad, ""});
-    else lines.push_back({"HAMMER BLOWS", std::to_string(choice.blows), PanelLine::Dim, ""});
+    else if (choice.lock > 0) lines.push_back({"NEEDS TIER " + std::to_string(choice.lock), "", PanelLine::Bad, ""});
+    else lines.push_back({strokes(anvil.motion), std::to_string(choice.blows), PanelLine::Dim, ""});
+    if (making && anvil.amount > 1) lines.push_back({"MAKING", std::to_string(anvil.amount), PanelLine::Plain, ""});
     return lines;
 }
 

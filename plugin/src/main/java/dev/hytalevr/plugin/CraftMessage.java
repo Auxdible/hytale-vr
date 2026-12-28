@@ -1,13 +1,17 @@
 package dev.hytalevr.plugin;
 
 /**
- * A step of crafting by hand at the anvil: "look" asks where the anvil is,
- * "open" begins with the held bar or shows the metals the anvil works, "lay" puts the held bar on it, "pick" chooses the metal or weapon numbered
- * {@code choice} (-1 for none), "back" goes a step back, "upgrade" makes
- * the anvil itself better, "blow" strikes it, and "stop" gives up.
+ * A step of crafting by hand at a bench. "look" asks where the bench is, "open"
+ * begins with the held metal, or shows what the bench works with, "lay" puts what
+ * you hold on it, "pick" chooses what's numbered {@code choice} (-1 for none),
+ * "back" goes a step back, "amount" changes how many are made at once, "upgrade"
+ * makes the bench itself better, "blow" is one stroke of the work and "again"
+ * goes on after something's done. At a furnace and the like, "put" and "take"
+ * move the stack keyed {@code choice} in and out, and "light" lights it or puts it
+ * out. "stop" gives up.
  */
 public record CraftMessage(int id, Step step, int choice, double[] look) {
-    public enum Step { LOOK, OPEN, LAY, PICK, BACK, UPGRADE, BLOW, STOP }
+    public enum Step { LOOK, OPEN, LAY, PICK, BACK, AMOUNT, UPGRADE, BLOW, AGAIN, PUT, TAKE, LIGHT, STOP }
 
     /** Parses "CRAFT id step choice lx ly lz", with the client's look; returns null for anything else. */
     public static CraftMessage parse(String line) {
@@ -19,8 +23,13 @@ public record CraftMessage(int id, Step step, int choice, double[] look) {
             case "lay" -> Step.LAY;
             case "pick" -> Step.PICK;
             case "back" -> Step.BACK;
+            case "amount" -> Step.AMOUNT;
             case "upgrade" -> Step.UPGRADE;
             case "blow" -> Step.BLOW;
+            case "again" -> Step.AGAIN;
+            case "put" -> Step.PUT;
+            case "take" -> Step.TAKE;
+            case "light" -> Step.LIGHT;
             case "stop" -> Step.STOP;
             default -> null;
         };

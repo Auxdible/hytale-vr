@@ -932,7 +932,7 @@ void test_anvil() {
         check(left.size() == 5 && left[0].text == "BLACKSMITH'S ANVIL" && left[2].count == "2" && left[4].count == "5/20" &&
                   left[4].ink == PanelLine::Bad,
               "the panel on the left tells its tier, chests and what the next tier needs");
-        check(parts_lines(anvil)[1].text == "REACH FOR A WEAPON", "the one on the right waits for a weapon");
+        check(parts_lines(anvil)[1].text == "REACH FOR ONE", "the one on the right waits for a weapon");
         const AmmoPicture picture = draw_panel(left);
         const PanelSize size = panel_size(left);
         check(picture.width == size.columns * 4 && picture.height == size.rows * 4 &&
@@ -954,7 +954,7 @@ void test_anvil() {
     right.tip = Anvil::choice_at(1, 2, 1);
     Anvil::Out out = anvil.step(in);
     check(!out.step && anvil.near_choice == 1 && parts_lines(anvil)[1].count == "0/3", "reaching for one shows what it takes");
-    check(parts_lines(anvil).back().text == "NEEDS ANVIL TIER 2", "and why you can't make it");
+    check(parts_lines(anvil).back().text == "NEEDS TIER 2", "and why you can't make it");
     out = grip();
     check(out.refused[1] && !out.step && anvil.gripped[1], "gripping one you can't make only buzzes");
     right.tip = {0.4f, 0.2f, 0.4f}, right.palm = {0.4f, 0.1f, 0.4f};
@@ -1012,7 +1012,9 @@ void test_anvil() {
     anvil.take("WORK done 0");
     check(anvil.stage == Anvil::Stage::Done && anvil.claims(0), "the last blow finishes it");
     right.metal = true, right.palm = {0, 0.1f, 0};
-    for (int i = 0; i < 200; ++i) anvil.step(in);
+    bool again = false;
+    for (int i = 0; i < 300; ++i) again = is(anvil.step(in), "again") || again;
+    check(again, "after that, the plugin is asked for the next one");
     check(anvil.stage == Anvil::Stage::Idle && anvil.gripped[0], "a bar still lying there isn't laid down again");
     right.palm = {0, 0.9f, 0};
     anvil.step(in);
@@ -1065,23 +1067,29 @@ void test_anvil() {
     bare.take("WORK item 0 3 1 0 {crude}");
     bare.take("WORK part 0 9 4 Stick\t{stick}");
     check(bare.stage == Anvil::Stage::Choosing && bare.bar_down() && bare.bar.empty(), "some are made without metal");
-    hand.palm = hand.tip = Anvil::back_at(1);
+    const auto at_sign = [&](Anvil::Sign what) {
+        for (const Anvil::SignPost& sign : bare.signs())
+            if (sign.what == what) return sign.at;
+        check(false, "the sign is there");
+        return Vec3{};
+    };
+    hand.palm = hand.tip = at_sign(Anvil::Sign::Back);
     out = squeeze();
-    check(is(out, "back") && bare.near_back, "the sign on the left goes back");
+    check(is(out, "back") && bare.near_sign == Anvil::Sign::Back, "the sign on the left goes back");
     bare.take("WORK picked 0");
     check(bare.bar == "{stick}", "what it's made of lies there instead of a bar");
     hand.palm = hand.tip = hand.head = {0.7f, -0.3f, 1.4f};
     check(squeeze().took[1] && bare.holding[1], "the right grip takes the hammer wherever you look at the anvil from");
     bare.take("WORK metals 1");
-    hand.palm = hand.tip = Anvil::upgrade_at(1);
-    check(is(squeeze(), "upgrade") && bare.near_upgrade, "with enough for it, the anvil can be made better");
+    hand.palm = hand.tip = at_sign(Anvil::Sign::Upgrade);
+    check(is(squeeze(), "upgrade") && bare.near_sign == Anvil::Sign::Upgrade, "with enough for it, the anvil can be made better");
     bare.take("WORK upgrade 3");
     check(bare.stage == Anvil::Stage::Hammering && bare.upgrading && bare.needed == 3 && bare.bar == "{iron}" &&
               parts_lines(bare)[0].text == "TIER 2",
           "by hammering too");
     bare.take("WORK done -1");
     check(bare.stage == Anvil::Stage::Done, "till it's done");
-    for (const char* text : {"GRIP TO FORGE", "REACH FOR A METAL AND GRIP IT", "HIT THE BAR", "HOLD GRIP FOR THE HAMMER",
+    for (const char* text : {"GRIP TO FORGE", "REACH FOR ONE AND GRIP IT", "HIT IT", "NEXT 1/4", "WORKING 43%", "HOLD GRIP FOR THE HAMMER",
                              "GRIP HERE: UPGRADE", "GRIP HERE: WEAPONS", "IRON INGOT (12)", "BLACKSMITH'S 0/3"})
         for (const char* c = text; *c; ++c) check(glyph(*c) != nullptr, "every letter of the anvil's signs can be written");
 
@@ -1093,6 +1101,126 @@ void test_anvil() {
     const Mat4 lying = lie_on_anvil(bounds, 0.01f, 1);
     check(near(transform_point(lying, {0, 0, 0}).y, 0) && transform_point(lying, {0, 40, 0}).y < 0.3f,
           "a hammered bar lies on the anvil, flatter than it was");
+}
+
+void test_benches() {
+    using namespace hvr;
+    AnvilSpot spot;
+    check(parse_anvil("ANVIL 4 5 0 -0.6 -1 0 0 1 1 0 0 -0.5 0.5 -1 -0.05 1.0 0.00 SHAPE BLOCKS", spot) && spot.loads && !spot.metal &&
+              near(spot.room.x1, 0.5f) && near(spot.room.shift, 0) && spot.verb == "SHAPE BLOCKS",
+          "a bench tells its size, whether it works by itself, and what a grip there does");
+
+    // Any bench: pages of things, several at once, and other motions than a hammer's.
+    Anvil bench;
+    Anvil::In in;
+    in.can = true, in.dt = 0.011f, in.eye = {0, 0.6f, 1.2f}, in.look = {0, 0, 1};
+    in.room = {-1, 1, -0.7f, 0.3f, 1, 0};
+    Anvil::Hand& hand = in.hands[1];
+    hand.valid = hand.free = true;
+    hand.palm = hand.tip = hand.head = {0, 1.6f, 1.2f};
+    const auto is = [](const Anvil::Out& out, const char* step) { return out.step && std::string(out.step) == step; };
+    const auto squeeze = [&](Vec3 at) {
+        hand.palm = hand.tip = hand.head = at;
+        hand.grip = false;
+        for (float t = 0; t < 1.1f; t += in.dt) bench.step(in);
+        hand.grip = true;
+        return bench.step(in);
+    };
+    const auto sign_at = [&](Anvil::Sign what) {
+        for (const Anvil::SignPost& sign : bench.signs())
+            if (sign.what == what) return sign.at;
+        return Vec3{9, 9, 9};
+    };
+    bench.step(in);
+    for (const char* line : {"WORK look 0 {log}", "WORK look 1 {chair}", "WORK way shake KINDS BREWS", "WORK hammer @0", "WORK lay 23 {}"}) bench.take(line);
+    for (int i = 0; i < 23; ++i) {
+        bench.take("WORK item " + std::to_string(i) + " 2 1 0 @1");
+        bench.take("WORK name " + std::to_string(i) + " Thing");
+        bench.take("WORK part " + std::to_string(i) + " 40 3 Any Wood\t@0");
+    }
+    check(bench.hammer == "{log}" && bench.choices[20].item == "{chair}" && bench.choices[3].parts[0].item == "{log}",
+          "what an item looks like is only said once");
+    check(bench.pages() == 3 && bench.places().size() == 10 && bench.places()[9].which == 9, "ten float there at once");
+    check(!squeeze(sign_at(Anvil::Sign::Next)).step && bench.page == 1 && bench.places()[0].which == 10, "the next page is a grip away");
+    squeeze(sign_at(Anvil::Sign::Previous)), squeeze(sign_at(Anvil::Sign::Previous));
+    check(bench.page == 2 && bench.places().size() == 3, "and round to the last");
+    Anvil::Out out = squeeze(bench.places()[1].at);
+    check(is(out, "pick") && out.choice == 21, "what you grip there is the one from that page");
+    bench.take("WORK picked 21");
+    bench.take("WORK amount 1 13");
+    check(is(squeeze(sign_at(Anvil::Sign::Amount)), "amount"), "you can make more at once");
+    bench.take("WORK amount 5 13");
+    check(parts_lines(bench)[1].count == "40/15" && parts_lines(bench).back().count == "5", "which takes that much more");
+    check(squeeze({0, 0.2f, 0.1f}).took[1], "a grip takes the bottle");
+    int blows = 0;
+    const auto move = [&](const auto& path, float seconds) {
+        blows = 0;
+        for (float t = 0; t < seconds; t += in.dt) {
+            hand.head = path(t);
+            if (is(bench.step(in), "blow")) ++blows;
+        }
+    };
+    move([](float t) { return Vec3{0, 0.5f + 0.12f * std::sin(t * 6.2831853f * 2), 0.2f}; }, 2);
+    check(blows >= 3 && blows <= 5, "shaking it up and down counts once each time");
+    move([](float t) { return Vec3{0, 0.5f + 0.2f * t, 0.2f}; }, 1);
+    check(blows == 0, "lifting it doesn't");
+    bench.take("WORK way stir KINDS BREWS");
+    move([](float t) { return Vec3{0.12f * std::cos(t * 6.2831853f), 0.3f, 0.12f * std::sin(t * 6.2831853f)}; }, 3);
+    check(blows >= 5 && blows <= 6, "stirring counts every half circle");
+    move([](float t) { return Vec3{0.12f * std::sin(t * 6.2831853f), 0.3f, 0}; }, 3);
+    check(blows <= 1, "back and forth isn't stirring");
+    bench.take("WORK done 21");
+    for (int i = 0; i < 135; ++i) out = bench.step(in), blows += is(out, "again") ? 100 : 0;
+    check(blows >= 100 && blows < 200, "then it goes on to the next one, asked for once");
+    bench.take("WORK lay 1 {}"), bench.take("WORK item 0 2 1 0 @1"), bench.take("WORK picked 0");
+    bench.step(in);
+    check(bench.stage == Anvil::Stage::Hammering && bench.holding[1], "with the bottle still in your hand");
+
+    // A furnace.
+    Anvil furnace;
+    in.loads = true;
+    in.room = {-0.5f, 0.5f, -1.05f, -0.05f, 1, 0};
+    hand.metal = true;
+    hand.grip = false;
+    hand.palm = hand.tip = {0, 0, 0};
+    check(!furnace.step(in).step, "walking by with ore in your hand puts nothing in");
+    for (const char* line : {"WORK bench 1 2 0 0 Furnace", "WORK load 1 -1", "WORK good 2 3 Copper Ore\t{ore}", "WORK good 2000 1 Copper Ingot\t{bar}",
+                             "WORK good 3007 12 Iron Ore\t{iron}", "WORK makes 3007 1 1 14 Iron Ingot\t{ingot}", "WORK good 4002 9 Oak Log\t{log}"})
+        furnace.take(line);
+    check(furnace.stage == Anvil::Stage::Idle && furnace.goods.empty(), "nothing shows till all of it is known");
+    furnace.take("WORK loaded");
+    check(furnace.stage == Anvil::Stage::Loading && furnace.places().size() == 4 && furnace.places()[0].at.y < Anvil::kInside &&
+              furnace.places()[2].at.y > Anvil::kInside,
+          "what's in it floats low over it, and what you have above that");
+    hand.metal = false;
+    const auto carry = [&](int which, Vec3 to) {
+        hand.grip = false;
+        for (const Anvil::Place& place : furnace.places())
+            if (place.which == which) hand.palm = hand.tip = place.at;
+        furnace.step(in);
+        hand.grip = true;
+        furnace.step(in);
+        check(furnace.carrying[1] && furnace.gripped[1] && furnace.claims(1), "gripped, it's in your hand");
+        hand.palm = hand.tip = to;
+        check(!furnace.step(in).step, "and stays there while you hold it");
+        hand.grip = false;
+        return furnace.step(in);
+    };
+    out = carry(2, {0, 0.1f, 0});
+    check(is(out, "put") && out.choice == 3007, "let go in the furnace, the ore is in");
+    check(good_lines(furnace)[2].text == "IRON INGOT" && good_lines(furnace)[1].text == "1 MAKE", "and you're told what it makes");
+    check(!carry(2, {0, 0.9f, 0.3f}).step, "let go anywhere else, it goes back");
+    out = carry(1, {0.2f, 0.8f, 0.5f});
+    check(is(out, "take") && out.choice == 2000, "lifted out, the bar is yours");
+    check(!carry(1, {0, 0.2f, 0.1f}).step, "put back down, it stays in");
+    for (const Anvil::SignPost& sign : furnace.signs())
+        if (sign.what == Anvil::Sign::Light) hand.palm = hand.tip = sign.at;
+    furnace.step(in);
+    hand.grip = true;
+    check(is(furnace.step(in), "light"), "and its fire is lit by hand");
+    furnace.take("WORK load 2 40"), furnace.take("WORK good 3 2 Copper Ore\t{ore}"), furnace.take("WORK loaded");
+    check(furnace.fire == 2 && furnace.goods.size() == 1 && bench_lines(furnace.bench, furnace.done_percent)[3].count == "40%",
+          "what changes by itself shows");
 }
 
 void test_hands_on() {
@@ -3408,6 +3536,7 @@ int main() {
     test_food_use();
     test_morsel();
     test_anvil();
+    test_benches();
     test_hands_on();
     test_held_moves();
     test_ability4_binding();

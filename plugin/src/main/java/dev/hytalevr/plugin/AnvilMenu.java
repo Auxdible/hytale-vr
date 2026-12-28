@@ -10,7 +10,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import java.util.function.Consumer;
 
-/** Keeps the anvil's own menu shut for a player who crafts at it by hand, whichever button would open it. */
+/** Keeps a bench's own menu shut for a player who crafts at it by hand, whichever button would open it. */
 final class AnvilMenu extends EntityEventSystem<EntityStore, UseBlockEvent.Pre> {
     private final Consumer<Throwable> onFailure;
     private boolean failed;

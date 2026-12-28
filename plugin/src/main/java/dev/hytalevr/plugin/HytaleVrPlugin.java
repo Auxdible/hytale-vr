@@ -96,9 +96,9 @@ public final class HytaleVrPlugin extends JavaPlugin {
         }
         try {
             getEntityStoreRegistry().registerSystem(new AnvilMenu(
-                    e -> getLogger().at(Level.WARNING).withCause(e).log("The anvil's own menu opens again")));
+                    e -> getLogger().at(Level.WARNING).withCause(e).log("The benches' own menus open again")));
         } catch (RuntimeException | LinkageError e) {
-            getLogger().at(Level.WARNING).withCause(e).log("The anvil's own menu still opens");
+            getLogger().at(Level.WARNING).withCause(e).log("The benches' own menus still open");
         }
         try {
             oars.register();

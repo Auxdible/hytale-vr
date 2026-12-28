@@ -226,11 +226,14 @@ std::vector<std::string> PluginBridge::poll(uint64_t now_ms) {
         }
     }
 
+    std::vector<std::string> lines;
     char buffer[16384];
     for (;;) {
         const int received = recv(as_socket(socket_), buffer, sizeof(buffer), 0);
         if (received > 0) {
             inbox_.append(buffer, static_cast<size_t>(received));
+            // A lot can come at once; only one line that never ends is too much.
+            for (std::string& line : take_lines(inbox_)) lines.push_back(std::move(line));
             if (inbox_.size() > max_inbox_) {
                 close();
                 return {};
@@ -243,7 +246,7 @@ std::vector<std::string> PluginBridge::poll(uint64_t now_ms) {
         }
         break;
     }
-    return take_lines(inbox_);
+    return lines;
 }
 
 } // namespace hvr
