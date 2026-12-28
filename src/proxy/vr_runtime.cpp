@@ -719,6 +719,8 @@ void poll_plugin(const Settings& s) {
             const bool was_over = g_climb.over;
             if (g_climb.take(move, GetTickCount64())) g_leapt_at = GetTickCount64();
             if (g_climb.over && !was_over) logf("Climbing over a ledge");
+            // Up there, the view comes back over your character as after a leap.
+            if (!g_climb.over && was_over) g_leapt_at = GetTickCount64();
             continue;
         }
         if (line.rfind("JUMP ", 0) == 0) {
