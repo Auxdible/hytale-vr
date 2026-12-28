@@ -2,15 +2,17 @@
 
 ## Unreleased
 
-- Make weapons by hand at the Blacksmith's Anvil: touch it with a metal bar and
-  the bar lies on it, with the weapons that metal makes floating above. Touch one,
-  squeeze a grip at the anvil for a hammer (or bring your own builder's hammer),
-  and strike the bar: one blow for each second Hytale would take. The materials,
-  from your bag or chests nearby, are only used on the last blow, so walking off
-  loses nothing. Dark weapons show what you're short of, or the level the anvil
-  needs. Recipes, costs and levels are Hytale's own, and a tap of the right grip
-  still opens its menu for everything else. "Make weapons by hand at the anvil"
-  (VR menu) turns it off. Needs the server plugin. Not tried in the game yet.
+- Make weapons by hand at the Blacksmith's Anvil: squeeze the right grip while
+  looking at it, and the metals you have float over it. Touch one and it lies on
+  the anvil, with the weapons it makes floating above; or touch the anvil with a
+  bar from your hand. Touch a weapon, hold a grip for a hammer (or bring your own
+  builder's hammer), and strike the bar: one blow for each second Hytale would
+  take. A sign at the anvil says what to do next. The materials, from your bag or
+  chests nearby, are only used on the last blow, so walking off loses nothing.
+  Dark weapons show what you're short of, or the level the anvil needs. Recipes,
+  costs and levels are Hytale's own. Its menu opens when you have no bars, or
+  with a second squeeze away from the floating things. "Make weapons by hand at
+  the anvil" (VR menu) turns it off. Needs the server plugin.
 - Items that floated beside or above your hand are held now. Skewers, roasted
   corn, a candy cane and meat on the bone are held by their stick or bone, and
   trapdoors, shelves, signs, helmets, armor and the like touch the hand. All of

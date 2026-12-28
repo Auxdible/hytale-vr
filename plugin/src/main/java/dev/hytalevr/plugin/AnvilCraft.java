@@ -35,6 +35,8 @@ import com.hypixel.hytale.server.core.util.TargetUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -73,11 +75,18 @@ final class AnvilCraft {
         Site site;
         String bar;
         List<Choice> choices;
+        /** The bars to choose from, until one of them is down. */
+        List<String> metals;
         int picked = -1, struck;
         long struckAt;
     }
 
     private Work work;
+
+    /** Whether a player has metal for the anvil they're at, looked up once a second. */
+    private record Stock(UUID player, Site site, long at, boolean any) {}
+
+    private Stock stock;
 
     /** Must run on the player's world thread. Answers through {@code send}, a line at a time. */
     void handle(PlayerRef playerRef, World world, CraftMessage message, Consumer<String> send) {
@@ -98,8 +107,10 @@ final class AnvilCraft {
             case LOOK -> {
                 final double[] serverLook = RayMath.normalize(way.x, way.y, way.z);
                 final AxisMapping axes = serverLook != null ? HeadCheck.AXES.note(message.look(), serverLook) : null;
-                if (axes != null) send.accept("ANVIL " + message.id() + where(site, eye, axes, player, store));
+                if (axes != null) send.accept("ANVIL " + message.id() + where(site, eye, axes,
+                        stocked(playerRef, world, site, player, store), player, store));
             }
+            case OPEN -> open(playerRef, world, site, player, store, send);
             case LAY -> {
                 final String bar = barIn(player, store, site);
                 if (bar == null) {
@@ -109,22 +120,26 @@ final class AnvilCraft {
                     lay(playerRef, world, site, bar, player, store, send);
                 }
             }
-            case PICK -> pick(message.choice(), send);
+            case PICK -> {
+                if (work == null || work.metals == null) pick(message.choice(), send);
+                else if (message.choice() >= 0 && message.choice() < work.metals.size())
+                    lay(playerRef, world, site, work.metals.get(message.choice()), player, store, send);
+            }
             case BLOW -> blow(playerRef, world, player, store, send);
             case STOP -> work = null;
         }
     }
 
-    /** " flags" (1 an anvil, 2 the held item is metal for it), the bar's place from the eye, and the anvil's front and length. */
-    private static String where(Site site, double[] eye, AxisMapping axes, Ref<EntityStore> player,
-                                Store<EntityStore> store) {
+    /** " flags" (1 an anvil, 2 the held item is metal for it, 4 there's metal at hand), the bar's place from the eye, and the anvil's front and length. */
+    private static String where(Site site, double[] eye, AxisMapping axes, boolean stocked,
+                                Ref<EntityStore> player, Store<EntityStore> store) {
         if (site == null) return " 0 0 0 0 0 0 0 0 0 0";
         final int quarters = quarters(site.turn);
         final double[] from = axes.apply(new double[] {site.bar[0] - eye[0], site.bar[1] - eye[1], site.bar[2] - eye[2]});
         final double[] front = axes.apply(AnvilMath.turn(AnvilMath.FRONT, quarters));
         final double[] along = axes.apply(AnvilMath.turn(AnvilMath.ALONG, quarters));
         return String.format(Locale.ROOT, " %d %.4f %.4f %.4f %.3f %.3f %.3f %.3f %.3f %.3f",
-                barIn(player, store, site) != null ? 3 : 1, from[0], from[1], from[2], front[0], front[1], front[2],
+                1 + (barIn(player, store, site) != null ? 2 : 0) + (stocked ? 4 : 0), from[0], from[1], from[2], front[0], front[1], front[2],
                 along[0], along[1], along[2]);
     }
 
@@ -157,6 +172,60 @@ final class AnvilCraft {
             if (takes(recipe, item.getId())) return item.getId();
         }
         return null;
+    }
+
+    private boolean stocked(PlayerRef playerRef, World world, Site site, Ref<EntityStore> player,
+                            Store<EntityStore> store) {
+        if (site == null) return false;
+        final long now = System.nanoTime();
+        if (stock == null || !stock.player.equals(playerRef.getUuid()) || !stock.site.same(site)
+                || now - stock.at > 1_000_000_000L)
+            stock = new Stock(playerRef.getUuid(), site, now, !metals(world, site, player, store).isEmpty());
+        return stock.any;
+    }
+
+    /** The bars this anvil makes things of that the player has, on them or in the chests around it; in Creative, all. */
+    private static List<String> metals(World world, Site site, Ref<EntityStore> player, Store<EntityStore> store) {
+        final Player self = store.getComponent(player, Player.getComponentType());
+        if (self == null) return List.of();
+        final Map<String, MaterialQuantity> bars = new TreeMap<>();
+        for (CraftingRecipe recipe : CraftingPlugin.getBenchRecipes(site.type.getBench())) {
+            if (recipe.getInput() == null || itemOf(recipe.getPrimaryOutput()) == null) continue;
+            for (MaterialQuantity input : recipe.getInput())
+                if (input.getItemId() != null && isOf(itemOf(input), METAL)) bars.putIfAbsent(input.getItemId(), input);
+        }
+        if (self.getGameMode() != GameMode.Creative) {
+            final ItemContainer from = materials(world, site, tier(world, site), player, store);
+            bars.values().removeIf(bar -> from.countRemovableMaterial(bar) <= 0);
+        }
+        return new ArrayList<>(bars.keySet());
+    }
+
+    /** Begins without a bar being touched to it: the held one goes down, or the only one there is, or they're shown. */
+    private void open(PlayerRef playerRef, World world, Site site, Ref<EntityStore> player, Store<EntityStore> store,
+                      Consumer<String> send) {
+        final String held = barIn(player, store, site);
+        final List<String> metals = site == null ? List.of()
+                : held != null ? List.of(held) : metals(world, site, player, store);
+        if (metals.isEmpty()) {
+            work = null;
+            send.accept("WORK none");
+            return;
+        }
+        if (metals.size() == 1) {
+            lay(playerRef, world, site, metals.get(0), player, store, send);
+            return;
+        }
+        final Work begun = new Work();
+        begun.player = playerRef.getUuid();
+        begun.world = world;
+        begun.site = site;
+        begun.metals = metals;
+        work = begun;
+        send.accept("WORK metals " + metals.size());
+        for (int i = 0; i < metals.size(); i++)
+            send.accept("WORK item " + i + " 1 1 0 0 0 "
+                    + HeldItems.describeLoose(Item.getAssetMap().getAsset(metals.get(i))));
     }
 
     private static boolean isOf(Item item, String resource) {

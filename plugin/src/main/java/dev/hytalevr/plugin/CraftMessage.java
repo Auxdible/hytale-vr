@@ -2,11 +2,11 @@ package dev.hytalevr.plugin;
 
 /**
  * A step of crafting by hand at the anvil: "look" asks where the anvil is,
- * "lay" puts the held bar on it, "pick" chooses the weapon numbered
+ * "open" begins with the held bar or shows the metals there are, "lay" puts the held bar on it, "pick" chooses the metal or weapon numbered
  * {@code choice} (-1 for none), "blow" strikes it, and "stop" gives up.
  */
 public record CraftMessage(int id, Step step, int choice, double[] look) {
-    public enum Step { LOOK, LAY, PICK, BLOW, STOP }
+    public enum Step { LOOK, OPEN, LAY, PICK, BLOW, STOP }
 
     /** Parses "CRAFT id step choice lx ly lz", with the client's look; returns null for anything else. */
     public static CraftMessage parse(String line) {
@@ -14,6 +14,7 @@ public record CraftMessage(int id, Step step, int choice, double[] look) {
         if (parts.length != 7 || !parts[0].equals("CRAFT")) return null;
         final Step step = switch (parts[2]) {
             case "look" -> Step.LOOK;
+            case "open" -> Step.OPEN;
             case "lay" -> Step.LAY;
             case "pick" -> Step.PICK;
             case "blow" -> Step.BLOW;
