@@ -6,6 +6,7 @@
 #include <imgui.h>
 #include <backends/imgui_impl_opengl3.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <utility>
@@ -18,6 +19,7 @@
 #include "census.h"
 #include "eye_shot.h"
 #include "gl_api.h"
+#include "hytale_style.h"
 #include "interactions_view.h"
 #include "log.h"
 #include "radial_view.h"
@@ -35,62 +37,7 @@ float g_scale = 1.0f;
 LARGE_INTEGER g_last{};
 bool g_capture_waiting = false;
 
-const ImVec4 kAccent{0.98f, 0.74f, 0.28f, 1.0f};
-const ImVec4 kAccentHover{1.0f, 0.82f, 0.42f, 1.0f};
-const ImVec4 kAccentActive{0.90f, 0.64f, 0.20f, 1.0f};
-const ImVec4 kText{0.93f, 0.94f, 0.96f, 1.0f};
-const ImVec4 kDim{0.58f, 0.61f, 0.67f, 1.0f};
-const ImVec4 kPanel{0.075f, 0.085f, 0.105f, 0.97f};
-const ImVec4 kField{0.14f, 0.15f, 0.18f, 1.0f};
-const ImVec4 kFieldHover{0.18f, 0.19f, 0.23f, 1.0f};
-
-void apply_style() {
-    ImGuiStyle& style = ImGui::GetStyle();
-    style = ImGuiStyle();
-    style.WindowRounding = 14;
-    style.ChildRounding = 10;
-    style.FrameRounding = 8;
-    style.GrabRounding = 8;
-    style.PopupRounding = 8;
-    style.TabRounding = 8;
-    style.WindowBorderSize = 1;
-    style.FrameBorderSize = 0;
-    style.WindowPadding = {22, 20};
-    style.FramePadding = {12, 8};
-    style.ItemSpacing = {10, 10};
-    style.ItemInnerSpacing = {8, 6};
-    style.GrabMinSize = 14;
-    style.ScrollbarSize = 12;
-    style.TabBarBorderSize = 0;
-    style.CellPadding = {8, 5};
-    ImVec4* c = style.Colors;
-    c[ImGuiCol_Text] = kText;
-    c[ImGuiCol_TextDisabled] = kDim;
-    c[ImGuiCol_WindowBg] = kPanel;
-    c[ImGuiCol_PopupBg] = kPanel;
-    c[ImGuiCol_Border] = {1, 1, 1, 0.07f};
-    c[ImGuiCol_FrameBg] = kField;
-    c[ImGuiCol_FrameBgHovered] = kFieldHover;
-    c[ImGuiCol_FrameBgActive] = kFieldHover;
-    c[ImGuiCol_SliderGrab] = kAccent;
-    c[ImGuiCol_SliderGrabActive] = kAccentHover;
-    c[ImGuiCol_CheckMark] = kAccent;
-    c[ImGuiCol_Button] = kField;
-    c[ImGuiCol_ButtonHovered] = kFieldHover;
-    c[ImGuiCol_ButtonActive] = {0.22f, 0.23f, 0.28f, 1.0f};
-    c[ImGuiCol_Header] = kField;
-    c[ImGuiCol_HeaderHovered] = kFieldHover;
-    c[ImGuiCol_HeaderActive] = kFieldHover;
-    c[ImGuiCol_Tab] = {0, 0, 0, 0};
-    c[ImGuiCol_TabHovered] = kFieldHover;
-    c[ImGuiCol_TabSelected] = kField;
-    c[ImGuiCol_TabSelectedOverline] = kAccent;
-    c[ImGuiCol_Separator] = {1, 1, 1, 0.08f};
-    c[ImGuiCol_TableBorderLight] = {1, 1, 1, 0.06f};
-    c[ImGuiCol_TableRowBgAlt] = {1, 1, 1, 0.025f};
-    c[ImGuiCol_NavCursor] = kAccent;
-    style.ScaleAllSizes(g_scale);
-}
+const ImVec4 kText = style::color(ui::kText), kDim = style::color(ui::kDimText), kAccent = style::color(ui::kGold);
 
 bool file_exists(const char* path) { return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES; }
 
@@ -104,17 +51,12 @@ void init(int pixels_h) {
     float scale = static_cast<float>(pixels_h) / 1080.0f;
     scale = scale < 0.8f ? 0.8f : (scale > 2.2f ? 2.2f : scale);
     g_scale = scale * app::settings().menu_scale;
-    const char* regular = "C:\\Windows\\Fonts\\segoeui.ttf";
-    const char* semibold = "C:\\Windows\\Fonts\\seguisb.ttf";
-    if (file_exists(regular)) g_body = io.Fonts->AddFontFromFileTTF(regular, 18.0f * g_scale);
-    if (!g_body) {
-        ImFontConfig config;
-        config.SizePixels = 15.0f * g_scale;
-        g_body = io.Fonts->AddFontDefault(&config);
-    }
-    if (file_exists(semibold)) g_title = io.Fonts->AddFontFromFileTTF(semibold, 28.0f * g_scale);
-    if (!g_title) g_title = g_body;
-    apply_style();
+    const char* plain = "C:\\Windows\\Fonts\\segoeui.ttf";
+    style::load(g_scale, file_exists(plain) ? plain : nullptr);
+    g_body = style::look().body;
+    g_title = style::look().title;
+    io.FontDefault = g_body;
+    style::apply();
     ImGui_ImplOpenGL3_Init("#version 330 core");
     QueryPerformanceCounter(&g_last);
     g_ready = true;
@@ -188,21 +130,11 @@ void status_pill(const char* label, ImVec4 dot) {
     const float pad_x = 12 * g_scale, pad_y = 5 * g_scale, dot_size = 8 * g_scale;
     const ImVec2 size{text.x + pad_x * 2 + dot_size + 8 * g_scale, text.y + pad_y * 2};
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    const ImVec2 min{right - size.x, ImGui::GetCursorScreenPos().y + 6 * g_scale};
+    const ImVec2 min{right - size.x, ImGui::GetCursorScreenPos().y};
     const ImVec2 max{min.x + size.x, min.y + size.y};
     draw->AddRectFilled(min, max, ImGui::GetColorU32(ImVec4{1, 1, 1, 0.06f}), size.y * 0.5f);
     draw->AddCircleFilled({min.x + pad_x + dot_size * 0.5f, (min.y + max.y) * 0.5f}, dot_size * 0.5f, ImGui::GetColorU32(dot));
     draw->AddText({min.x + pad_x + dot_size + 8 * g_scale, min.y + pad_y}, ImGui::GetColorU32(kText), label);
-}
-
-bool accent_button(const char* label, ImVec2 size) {
-    ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kAccentHover);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kAccentActive);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.08f, 0.07f, 0.05f, 1.0f});
-    const bool pressed = ImGui::Button(label, size);
-    ImGui::PopStyleColor(4);
-    return pressed;
 }
 
 void hint(const char* text) {
@@ -211,12 +143,16 @@ void hint(const char* text) {
     ImGui::PopStyleColor();
 }
 
-bool slider(const char* label, float* value, float min, float max, const char* format) {
+// The names go down one side, and a long one pushes what's beside it along.
+void beside_label(const char* label) {
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label);
-    ImGui::SameLine(150 * g_scale);
-    ImGui::SetNextItemWidth(-1);
-    const std::string id = std::string("##") + label;
-    return ImGui::SliderFloat(id.c_str(), value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SameLine(std::max(170 * g_scale, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 14 * g_scale));
+}
+
+bool slider(const char* label, float* value, float min, float max, const char* format) {
+    beside_label(std::string(label).substr(0, std::string(label).find("##")).c_str());
+    return style::slider((std::string("##") + label).c_str(), value, min, max, format);
 }
 
 // What hangs at a place on your body: what fits, nothing, or a hotbar slot.
@@ -228,8 +164,7 @@ bool grab_place(const std::string& label, int* choice, const Settings& s, int pl
         const std::string slot = "Slot " + std::to_string(value);
         return *choice == value && now != "slot " + std::to_string(value) ? slot + " (" + now + ")" : slot;
     };
-    ImGui::TextUnformatted(label.c_str());
-    ImGui::SameLine(150 * g_scale);
+    beside_label(label.c_str());
     ImGui::SetNextItemWidth(-1);
     bool changed = false;
     if (ImGui::BeginCombo(("##" + label).c_str(), name(*choice).c_str())) {
@@ -325,8 +260,7 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Shadows where blocks meet", &s.corner_shading);
     hint("Hytale darkens corners and the edges between blocks. Turn off if you see dark outlines around blocks.");
     ImGui::Spacing();
-    ImGui::TextUnformatted("Comfort");
-    ImGui::SameLine(150 * g_scale);
+    beside_label("Comfort");
     {
         const Comfort now = comfort_preset(s);
         const std::pair<const char*, Comfort> presets[] = {
@@ -340,8 +274,7 @@ void tab_world(Settings& s) {
         }
     }
     hint("Sets turning, the vignette, the fade inside blocks and steady view in one go. Change any of them below to make it your own.");
-    ImGui::TextUnformatted("Turning");
-    ImGui::SameLine(150 * g_scale);
+    beside_label("Turning");
     changed |= ImGui::RadioButton("Snap", &s.turn_mode, 0);
     ImGui::SameLine();
     changed |= ImGui::RadioButton("Smooth", &s.turn_mode, 1);
@@ -589,8 +522,7 @@ void tab_general(Settings& s) {
     if (changed) app::settings_changed();
 
     ImGui::Spacing();
-    ImGui::TextUnformatted("Menu key");
-    ImGui::SameLine(150 * g_scale);
+    beside_label("Menu key");
     if (sdl::rebinding()) {
         ImGui::Button("Press a key...  (Esc cancels)");
     } else if (ImGui::Button(sdl::scancode_name(s.menu_key).c_str())) {
@@ -636,12 +568,18 @@ void tab_general(Settings& s) {
 void draw_window() {
     Settings& s = app::settings();
     const ImGuiIO& io = ImGui::GetIO();
-    const float width = 600 * g_scale;
-    ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
+    // The title goes above the window and the way out below it, so both stay when the window scrolls.
+    const float width = 660 * g_scale, above = (style::kHeader + 16) * g_scale, below = 64 * g_scale;
+    ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, (io.DisplaySize.y + above - below) * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::SetNextWindowSizeConstraints({width, 0}, {width, std::max(100.0f, io.DisplaySize.y - above - below)});
     ImGui::SetNextWindowSize({width, 0});
     ImGui::Begin("Hytale VR", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+    const ImVec2 corner = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    // The frame goes around it, so the scroll bar stays inside.
+    const float rim = 7 * g_scale;
+    style::container(ImGui::GetBackgroundDrawList(), {corner.x - rim, corner.y}, {corner.x + size.x + rim, corner.y + size.y + rim}, "HYTALE VR");
 
     const session::State state = session::state();
     const char* pill = "VR off";
@@ -657,59 +595,73 @@ void draw_window() {
         dot = {0.95f, 0.38f, 0.35f, 1};
     }
     status_pill(pill, dot);
-    ImGui::PushFont(g_title);
-    ImGui::TextUnformatted("Hytale VR");
-    ImGui::PopFont();
-    hint(session::status_text().c_str());
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 130 * g_scale);
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextUnformatted(session::status_text().c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
     ImGui::Spacing();
 
     const ImVec2 big{-1, 48 * g_scale};
     if (state == session::State::Running || state == session::State::Starting) {
-        if (ImGui::Button(state == session::State::Starting ? "Cancel" : "Exit VR", big)) {
+        ImGui::PushFont(style::look().bold);
+        const bool stop = ImGui::Button(state == session::State::Starting ? "CANCEL" : "EXIT VR", big);
+        ImGui::PopFont();
+        if (stop) {
             session::request_stop();
             s.vr_enabled = false;
             app::settings_changed();
         }
-    } else if (accent_button(state == session::State::Failed ? "Try again" : "Enter VR", big)) {
+    } else if (style::primary_button(state == session::State::Failed ? "TRY AGAIN" : "ENTER VR", big)) {
         session::request_start();
         s.vr_enabled = true;
         app::settings_changed();
     }
     ImGui::Spacing();
 
+    static int chosen = 0;
     if (ImGui::BeginTabBar("tabs")) {
-        if (ImGui::BeginTabItem("World")) {
-            tab_world(s);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Interactions")) {
-            tab_interactions(s);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Screen")) {
-            tab_screen(s);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Controls")) {
-            tab_controls(s);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("General")) {
-            tab_general(s);
+        const std::pair<const char*, void (*)(Settings&)> tabs[] = {
+            {"WORLD", tab_world}, {"INTERACTIONS", tab_interactions}, {"SCREEN", tab_screen}, {"CONTROLS", tab_controls}, {"GENERAL", tab_general}};
+        for (int i = 0; i < 5; ++i) {
+            ImGui::PushFont(style::look().bold);
+            ImGui::PushStyleColor(ImGuiCol_Text, style::color(chosen == i ? ui::kGoldText : ui::kDimText));
+            const bool open = ImGui::BeginTabItem(tabs[i].first);
+            ImGui::PopStyleColor();
+            ImGui::PopFont();
+            if (!open) continue;
+            chosen = i;
+            ImGui::Spacing();
+            tabs[i].second(s);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
     }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    const std::string footer = sdl::scancode_name(s.menu_key) + " or Y on the left controller closes this menu";
-    const float text_width = ImGui::CalcTextSize(footer.c_str()).x;
-    ImGui::SetCursorPosX((ImGui::GetWindowSize().x - text_width) * 0.5f);
-    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextUnformatted(footer.c_str());
-    ImGui::PopStyleColor();
     ImGui::End();
+
+    // Windows of their own, without a frame.
+    const auto bare = [&](const char* name, ImVec2 at, const auto& inside) {
+        ImGui::SetNextWindowPos(at);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0, 0});
+        ImGui::Begin(name, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
+                                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing);
+        ImGui::PopStyleVar();
+        inside();
+        ImGui::End();
+    };
+    bool close = false;
+    bare("close", {corner.x + size.x + rim - 32 * g_scale, corner.y - (style::kHeader + 10) * g_scale}, [&] { close |= style::close_button(42 * g_scale); });
+    bare("back", {corner.x, corner.y + size.y + 20 * g_scale}, [&] {
+        // Something dark behind it, to be read over a bright sky.
+        const ImVec2 at = ImGui::GetWindowPos(), wide = ImGui::GetWindowSize();
+        ImGui::GetBackgroundDrawList()->AddRectFilled({at.x - 8 * g_scale, at.y - 6 * g_scale}, {at.x + wide.x + 12 * g_scale, at.y + wide.y + 6 * g_scale},
+                                                      style::ink({22, 33, 47, 225}), 5 * g_scale);
+        close |= style::back_button("Y", "BACK");
+        ImGui::SameLine(0, 18 * g_scale);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted((sdl::scancode_name(s.menu_key) + " closes this menu, too").c_str());
+    });
+    if (close) app::set_menu_open(false);
 }
 
 void begin(int pixels_w, int pixels_h, float framebuffer_scale) {
@@ -756,7 +708,7 @@ void render_radial(int pixels_w, int pixels_h, const session::Radial& shown, uns
     ImGui_ImplOpenGL3_NewFrame();
     ImGui::NewFrame();
     const float w = static_cast<float>(pixels_w), h = static_cast<float>(pixels_h), radius = 0.3f * h;
-    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, shown.hover,
+    draw_radial(ImGui::GetForegroundDrawList(), style::look().bold, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, shown.hover,
                 shown.labels, shown.middle.c_str(), shown.marked);
     finish(target_fbo, extra_fbo);
 }

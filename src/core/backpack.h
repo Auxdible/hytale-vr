@@ -33,7 +33,7 @@ enum PackPage { kBagPage, kCraftPage, kMemoriesPage, kItemsPage, kPackPages };
 constexpr int kShelfWide = 6, kShelfRows = 5;  // the plugin sends pages of this many
 
 // The numbers of the signs: the pages from 0, then these.
-constexpr int kSignBack = 10, kSignMore = 11, kSignTabs = 100, kSignActions = 200;
+constexpr int kSignBack = 10, kSignMore = 11, kSignClose = 12, kSignTabs = 100, kSignActions = 200;
 
 struct PackPlace {
     int section = 0, slot = -1;
@@ -93,6 +93,7 @@ public:
         std::vector<Ask> asks;
         bool over[2] = {}, took[2] = {}, put[2] = {}, back[2] = {}, refused[2] = {}, threw[2] = {};
         bool grabbed_bag[2] = {}, pressed[2] = {};
+        bool close = false;
     };
 
     std::vector<Pocket> pockets;
@@ -240,12 +241,12 @@ public:
             const PackItem item = shown(p);
             if (!item.key) continue;
             add_text(item.name, PanelLine::Title, lines, 24);
-            if (item.wear >= 0) lines.push_back({"DURABILITY", std::to_string(item.wear) + "%", item.wear < 20 ? PanelLine::Bad : PanelLine::Plain, ""});
+            if (item.wear >= 0) lines.push_back({"Durability", std::to_string(item.wear) + "%", item.wear < 20 ? PanelLine::Bad : PanelLine::Plain, ""});
             if (const auto it = about.find(item.key); it != about.end()) add_text(it->second, PanelLine::Dim, lines);
             return lines;
         }
         if (shelf.which != kBagPage) add_text(shelf.note, PanelLine::Plain, lines);
-        if (!lines.empty()) lines[0].ink = PanelLine::Title;
+        if (!lines.empty()) lines[0].ink = PanelLine::Title, lines[0].text = upper_case(lines[0].text);
         return lines;
     }
     std::string look_of(int key) const {
@@ -415,6 +416,7 @@ private:
         else if (id >= kSignTabs) turn_to(shelf.which, id - kSignTabs, 0);
         else if (id == kSignBack) turn_to(shelf.which, shelf.tab, (shelf.page + shelf.pages - 1) % shelf.pages);
         else if (id == kSignMore) turn_to(shelf.which, shelf.tab, (shelf.page + 1) % shelf.pages);
+        else if (id == kSignClose) out.close = true;
         else if (id != shelf.which) turn_to(id, 0, 0);
     }
 
@@ -508,18 +510,20 @@ private:
                 row = row + Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.44f * pitch);
             }
         };
-        // What the pack is turned to: along its front edge, under the hotbar.
-        if (pages_ > 1) {
+        // What the pack is turned to, and the way out of it: along its front edge, under the hotbar.
+        {
             static constexpr const char* kNames[kPackPages] = {"BAG", "CRAFTING", "MEMORIES", "ALL ITEMS"};
             std::vector<std::string> texts;
             std::vector<int> ids;
             for (int i = 0; i < kPackPages; ++i)
-                if (pages_ >> i & 1) texts.push_back(kNames[i]), ids.push_back(i);
-            const std::vector<SignSpot> spots = sign_rows(texts, 1.1f * sign_high, 9 * pitch);
+                if (pages_ > 1 && (pages_ >> i & 1)) texts.push_back(kNames[i]), ids.push_back(i);
+            texts.push_back("CLOSE"), ids.push_back(kSignClose);
+            const std::vector<SignSpot> spots = sign_rows(texts, 1.1f * sign_high, 9 * pitch, "B");
             const Vec3 hotbar_row = row;
             row = row - Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.95f * pitch);
             for (size_t i = 0; i < texts.size(); ++i)
                 sign(ids[i], texts[i], spots[i].x, spots[i].wide, spots[i].high, ids[i] == shelf.which);
+            signs.back().key = "B";
             row = hotbar_row;
         }
         const int wide = 9;
@@ -529,8 +533,8 @@ private:
             up(1.3f);
             if (shelf.pages > 1) {  // under the panel
                 const std::string at = std::to_string(shelf.page + 1) + "/" + std::to_string(shelf.pages);
-                sign(kSignBack, "BACK", 2.4f * pitch, sign_width("BACK", sign_high), sign_high, false);
-                sign(kSignMore, "MORE " + at, 4.2f * pitch, sign_width("MORE " + at, sign_high), sign_high, false);
+                sign(kSignBack, "PREVIOUS", 2.4f * pitch, sign_width("PREVIOUS", sign_high), sign_high, false);
+                sign(kSignMore, "NEXT " + at, 4.2f * pitch, sign_width("NEXT " + at, sign_high), sign_high, false);
             }
             const int things = static_cast<int>(shelf.things.size());
             for (int r = kShelfRows - 1; r >= 0; --r) {
@@ -674,7 +678,7 @@ inline Mat4 bag_under(const blocky::Bounds& mesh, float size) {
 
 enum PocketLook { kPlainPocket, kBeltPocket, kHeldPocket, kHeadPocket, kChestPocket, kHandsPocket, kLegsPocket, kOffhandPocket,
                   kPocketLooks };
-constexpr int kPocketTexels = 16;
+constexpr int kPocketTexels = 64;
 
 inline int pocket_look(PackPlace place, int active) {
     if (place.section == kPackHotbar) return place.slot == active ? kHeldPocket : kBeltPocket;
@@ -682,42 +686,26 @@ inline int pocket_look(PackPlace place, int active) {
     return place.section == kPackOffhand ? kOffhandPocket : kPlainPocket;
 }
 
-// One tile for each look, side by side: stitched leather with a dark middle,
-// and a faint shape of what belongs there. Top row first.
+// One tile for each look, side by side: Hytale's slots, with its picture of what
+// belongs there (lighter than in Hytale, to be seen from an arm's length) and gold around the one in your hand. Top row first.
 inline std::vector<uint8_t> draw_pockets() {
-    static constexpr const char* kShapes[kPocketLooks] = {
-        "", "", "",
-        "..######.." ".########." ".########." ".##....##." ".##....##." ".##....##." "..#....#.." "..........",
-        "##......##" "####..####" "##########" ".########." ".########." ".########." ".########." "..######..",
-        ".##....##." ".##....##." ".##....##." "###....###" "###....###" "###....###" "##......##" "..........",
-        ".########." ".########." ".###..###." ".##....##." ".##....##." ".##....##." ".##....##." ".##....##.",
-        ".########." ".########." ".########." ".########." ".########." "..######.." "...####..." "....##....",
-    };
-    const int n = kPocketTexels, width = n * kPocketLooks;
-    std::vector<uint8_t> rgba(static_cast<size_t>(width * n * 4));
-    for (int look = 0; look < kPocketLooks; ++look)
-        for (int y = 0; y < n; ++y)
-            for (int x = 0; x < n; ++x) {
-                const int in = std::min({x, y, n - 1 - x, n - 1 - y});  // from the edge
-                const bool grain = ((x * 7 + y * 13 + look * 5) % 11) < 3;
-                int r = 116, g = 76, b = 46;  // leather
-                if (look == kBeltPocket) r = 142, g = 96, b = 54;
-                if (look == kHeldPocket) r = 226, g = 178, b = 74;
-                if (grain) r = r * 9 / 10, g = g * 9 / 10, b = b * 9 / 10;
-                if (in == 0) r = r * 6 / 10, g = g * 6 / 10, b = b * 6 / 10;
-                if (in == 1 && (x + y) % 3 == 0) r = 214, g = 188, b = 140;  // stitches
-                if (in >= 2) {
-                    r = 50, g = 35, b = 26;
-                    if (grain) r = 45, g = 31, b = 23;
-                    if (y == 2) r = 30, g = 21, b = 16;  // the shadow of its edge
-                    const int sx = x - 3, sy = y - 4;
-                    if (look >= kHeadPocket && sx >= 0 && sx < 10 && sy >= 0 && sy < 8 && kShapes[look][sy * 10 + sx] == '#')
-                        r = 92, g = 70, b = 54;
-                }
-                uint8_t* to = &rgba[static_cast<size_t>((y * width + look * n + x) * 4)];
-                to[0] = static_cast<uint8_t>(r), to[1] = static_cast<uint8_t>(g), to[2] = static_cast<uint8_t>(b), to[3] = 255;
-            }
-    return rgba;
+    static constexpr const char* kIcons[kPocketLooks] = {"", "", "", "ArmorSlotIconHead", "ArmorSlotIconChest", "ArmorSlotIconHands",
+                                                         "ArmorSlotIconLegs", "UtilitySlotIcon"};
+    const std::string folder = "InGame/Pages/Inventory/";
+    const float n = kPocketTexels;
+    ui::Canvas canvas(n * static_cast<float>(kPocketLooks), n, 1);
+    for (int look = 0; look < kPocketLooks; ++look) {
+        const float x = n * static_cast<float>(look);
+        canvas.fill(x, 0, n, n, ui::kDark);
+        if (!canvas.patch(folder + (look == kBeltPocket || look == kHeldPocket ? "Slot" : "SlotDefault"), x, 0, n, n))
+            canvas.frame(x, 0, n, n, ui::kPanel, ui::kPanelEdge, 3, 0);
+        if (look == kHeldPocket) {
+            canvas.fill(x, 0, n, 4, ui::kGold), canvas.fill(x, n - 4, n, 4, ui::kGold);
+            canvas.fill(x, 0, 4, n, ui::kGold), canvas.fill(x + n - 4, 0, 4, n, ui::kGold);
+        }
+        if (*kIcons[look]) canvas.shape(folder + kIcons[look], x + 9, 9, n - 18, n - 18, look == kPocketLooks - 1 ? ui::kText : ui::Color{92, 110, 134});
+    }
+    return canvas.tile();
 }
 
 // Every pocket's square in the pack's frame, for a texture from draw_pockets.

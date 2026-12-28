@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "ammo_label.h"
-#include "glyphs.h"
 #include "held_moves.h"
 #include "vrmath.h"
 
@@ -48,86 +47,55 @@ inline std::string clock_text(int minutes) {
            (hour < 12 ? " AM" : " PM");
 }
 
+// On Hytale's own bars: its heart, its stamina's bolt, and a sun or moon beside the time.
 inline AmmoPicture draw_wrist(const WristFace& face) {
-    constexpr int kPixel = 6, kIcon = 9, kEdge = 4, kRow = 11;
-    struct Color {
-        uint8_t r, g, b, a;
-    };
-    constexpr Color kPanel{16, 19, 26, 235}, kRim{74, 84, 104, 255}, kAlarm{255, 84, 60, 255}, kEmpty{46, 52, 66, 255},
-        kText{255, 255, 255, 255}, kRed{232, 62, 62, 255}, kGold{246, 190, 60, 255}, kMoon{178, 200, 240, 255};
-    static constexpr uint16_t kHeart[7] = {0x0C6, 0x1EF, 0x1FF, 0x0FE, 0x07C, 0x038, 0x010};
-    static constexpr uint16_t kBolt[7] = {0x03C, 0x078, 0x0F0, 0x0FC, 0x038, 0x070, 0x040};
-    static constexpr uint16_t kSun[7] = {0x092, 0x07C, 0x0FE, 0x1FF, 0x0FE, 0x07C, 0x092};
-    static constexpr uint16_t kNight[7] = {0x078, 0x0E0, 0x1C0, 0x1C0, 0x1C2, 0x0FE, 0x07C};
-
-    AmmoPicture picture;
-    if (face.empty()) return picture;
+    using ui::Color;
+    if (face.empty()) return {};
+    constexpr float kPad = 13, kIcon = 28, kBar = 96, kGap = 7, kRow = 32, kSize = 24, kScale = 2;
     const std::string health = std::to_string(face.health), stamina = std::to_string(face.stamina);
-    const std::string time = face.minutes >= 0 ? clock_text(face.minutes) : "";
+    const auto width_of = [](const std::string& text) { return ui::text_width(text, ui::Font::Bold, kSize); };
     // As wide as three digits whatever they are, so it doesn't twitch.
-    const int digits = std::max({17, face.health >= 0 ? text_width(health) : 0, face.stamina >= 0 ? text_width(stamina) : 0});
+    const float digits = std::max({width_of("000"), face.health >= 0 ? width_of(health) : 0, face.stamina >= 0 ? width_of(stamina) : 0});
     const int rows = (face.health >= 0) + (face.stamina >= 0) + (face.minutes >= 0);
-    const int columns = kEdge + kIcon + 2 + WristFace::kBar + 2 + digits + kEdge;
-    const int height = 2 * kEdge + rows * kRow - (kRow - kGlyphRows);
-    std::vector<Color> cells(static_cast<size_t>(columns * height), kPanel);
-    const auto cell = [&](int x, int y) -> Color& { return cells[static_cast<size_t>(y * columns + x)]; };
-    for (int y = 0; y < height; ++y)
-        for (int x = 0; x < columns; ++x) {
-            const int in = std::min({x, y, columns - 1 - x, height - 1 - y});
-            if (in == 0) cell(x, y) = face.low() ? kAlarm : kRim;
-        }
-    for (int x : {0, columns - 1})
-        for (int y : {0, height - 1}) cell(x, y) = {0, 0, 0, 0};
+    const float wide = 2 * kPad + kIcon + kBar + 2 * kGap + digits, high = 2 * kPad - 6 + static_cast<float>(rows) * kRow;
+    ui::Canvas canvas(wide, high, kScale);
+    canvas.frame(0, 0, wide, high, {ui::kPanel.r, ui::kPanel.g, ui::kPanel.b, 240}, face.low() ? Color{255, 84, 60} : ui::kButtonEdge, 2.5f, 7);
 
-    int top = kEdge;
-    const auto icon = [&](const uint16_t (&bits)[7], Color color) {
-        for (int y = 0; y < 7; ++y)
-            for (int x = 0; x < kIcon; ++x)
-                if (bits[y] >> (kIcon - 1 - x) & 1) cell(kEdge + x, top + y) = color;
+    const float bar = kPad + kIcon + kGap;
+    float at = kPad - 3 + 0.5f * kRow;  // the middle of this row
+    const auto icon = [&](const char* name, float size, Color plain) {
+        const float middle = kPad + 0.5f * kIcon;
+        if (!canvas.patch(name, middle - 0.5f * size, at - 0.5f * size, size, size)) canvas.disc(middle, at, 8, plain);
     };
-    const auto write = [&](const std::string& text, int left, Color color) {
-        for (char c : text) {
-            const Glyph* g = glyph(c);
-            if (!g) continue;
-            for (int y = 0; y < kGlyphRows; ++y)
-                for (int x = 0; x < g->width; ++x)
-                    if (g->rows[y] >> (g->width - 1 - x) & 1) cell(left + x, top + y) = color;
-            left += g->width + 1;
-        }
-    };
-    const int bar = kEdge + kIcon + 2, right = columns - kEdge;
-    const auto level = [&](int filled, const std::string& number, Color color) {
-        for (int y = 1; y < 6; ++y)
-            for (int x = 0; x < WristFace::kBar; ++x) cell(bar + x, top + y) = x < filled ? color : kEmpty;
-        write(number, right - text_width(number), kText);
-        top += kRow;
+    const auto level = [&](int filled, const std::string& number, const char* back, const char* full, float thick, Color plain) {
+        const float part = kBar * static_cast<float>(filled) / WristFace::kBar;
+        if (!canvas.patch(back, bar - 2, at - 0.5f * thick - 2, kBar + 4, thick + 4, 10, 0))
+            canvas.fill(bar - 2, at - 0.5f * thick - 2, kBar + 4, thick + 4, ui::kDark);
+        if (part > 0 && !canvas.bar(full, bar, at - 0.5f * thick, part, thick, kBar)) canvas.fill(bar, at - 0.5f * thick, part, thick, plain);
+        canvas.text(number, wide - kPad - width_of(number), at, ui::Font::Bold, kSize, ui::kWhite);
+        at += kRow;
     };
     if (face.health >= 0) {
-        icon(kHeart, kRed);
-        level(face.health_bar, health, kRed);
+        icon("InGame/Hud/Health/HealthIcon", 26, {216, 61, 61});
+        level(face.health_bar, health, "InGame/Hud/Health/HealthBackground", "InGame/Hud/Health/HealthBarFill", 14, {216, 61, 61});
     }
     if (face.stamina >= 0) {
-        icon(kBolt, kGold);
-        level(face.stamina_bar, stamina, kGold);
+        icon("InGame/Pages/Inventory/CharacterPanelStatIconStamina", 46, {228, 175, 74});
+        level(face.stamina_bar, stamina, "InGame/Hud/Stamina/StaminaBackground", "InGame/Hud/Stamina/StaminaBar", 11, {228, 175, 74});
     }
     if (face.minutes >= 0) {
         // Hytale's sun is up for 60% of the day, around noon.
         const bool day = face.minutes >= 4 * 60 + 50 && face.minutes < 19 * 60 + 10;
-        icon(day ? kSun : kNight, day ? kGold : kMoon);
-        write(time, bar, kText);
-    }
-
-    picture.width = columns * kPixel;
-    picture.height = height * kPixel;
-    picture.rgba.resize(static_cast<size_t>(picture.width * picture.height * 4));
-    for (int y = 0; y < picture.height; ++y)
-        for (int x = 0; x < picture.width; ++x) {
-            const Color& c = cell(x / kPixel, height - 1 - y / kPixel);
-            uint8_t* out = &picture.rgba[static_cast<size_t>((y * picture.width + x) * 4)];
-            out[0] = static_cast<uint8_t>(c.r * c.a / 255), out[1] = static_cast<uint8_t>(c.g * c.a / 255);
-            out[2] = static_cast<uint8_t>(c.b * c.a / 255), out[3] = c.a;
+        const float middle = kPad + 0.5f * kIcon;
+        if (day) {
+            for (int i = 0; i < 8; ++i) canvas.disc(middle + 11 * std::cos(0.7854f * static_cast<float>(i)), at + 11 * std::sin(0.7854f * static_cast<float>(i)), 1.8f, ui::kGold);
+            canvas.disc(middle, at, 7, {255, 233, 138});
+        } else {
+            canvas.moon(middle, at, 10, {178, 200, 240});
         }
-    return picture;
+        canvas.text(clock_text(face.minutes), bar, at, ui::Font::Bold, kSize, ui::kText);
+    }
+    return canvas.label();
 }
 
 // The back of the wrist and the way it faces, from the palm's frame: thumb up

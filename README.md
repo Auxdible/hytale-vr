@@ -95,7 +95,7 @@ puts it back.
 | X (hold) | Hytale's own inventory screen |
 | In the backpack: grip | Take a whole stack out; let go at another pocket to put it there or swap, away from the pack to throw it out |
 | In the backpack: trigger | Hold it to take half of a stack; a quick pull sends the stack to the hotbar or back, or puts armor on you. While you carry something, the other button puts one down |
-| In the backpack: a sign (BAG, CRAFTING, MEMORIES, ALL ITEMS, SORT BAG...) | Touch it and squeeze either button. In Crafting, touching a recipe shows what it takes and the trigger makes it, over and over while held. All Items is Creative's library: trigger for one, grip for a stack |
+| In the backpack: a sign (BAG, CRAFTING, MEMORIES, ALL ITEMS, SORT BAG, CLOSE...) | Touch it and squeeze either button. In Crafting, touching a recipe shows what it takes and the trigger makes it, over and over while held. All Items is Creative's library: trigger for one, grip for a stack |
 | In the backpack: grip on the bag itself | Move the pack |
 | Y (tap) | VR menu |
 | Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, off hand, creative tools, or a command |
@@ -112,7 +112,7 @@ puts it back.
 | Either grip, with that hand behind a shoulder | Take out what hangs there: a bow, gun or staff on the left, and what your sides had no room for on the right. The same grab again puts it back and takes out what you held before |
 | Right grip at your side, then pull your hand away | Take out what hangs there: your sword from the left, a pickaxe or other tool from the right. Again to put it back |
 | Either grip, with that hand at a door, chest, bench, lamp or plant | Use it, or pick the plant. Your hand lights up there |
-| Right grip looking at a bench, or either grip with that hand at it | Craft by hand there. Reach for one of the things that float up and grip it; what it takes shows on the right. The signs on the left go back, make more at once and make the bench better, and those along its front turn pages. Hytale's menu for it stays shut |
+| Right grip looking at a bench, or either grip with that hand at it | Craft by hand there. Reach for one of the things that float up and grip it; what it takes shows on the right. The signs on the left go back (so does B), make more at once and make the bench better, and those along its front turn pages. Hytale's menu for it stays shut |
 | Either grip at the bench, once you've picked something | Hold the tool while you squeeze, and do the work: hammer (anvil, armor, tools, furniture, blocks), chop (Chef's Stove), shake (alchemist) or stir in circles (arcanist, farmer) |
 | A metal bar in your hand, touched to the anvil or Armorer's Workbench | Lay that one down right away |
 | Either grip on something floating at a furnace, campfire, tanning rack or salvager | Carry it. Let go low over the bench to put it in, or away from it to take it out. The sign in front lights the fire or puts it out |

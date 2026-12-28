@@ -1,8 +1,7 @@
-// The blocky letters and digits the mod writes on its small panels.
+// The blocky letters and digits the mod writes with when it has no font (see ui_skin.h).
 #pragma once
 
 #include <cstdint>
-#include <string>
 
 namespace hvr {
 
@@ -45,17 +44,10 @@ inline const Glyph* glyph(char c) {
         {'+', 5, {0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00}}, {'&', 5, {0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D}},
         {'"', 3, {0x05, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00}},
     };
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     for (const Glyph& g : kGlyphs)
         if (g.c == c) return &g;
     return nullptr;
-}
-
-// How many columns a text takes, with one between letters.
-inline int text_width(const std::string& text) {
-    int width = 0;
-    for (char c : text)
-        if (const Glyph* g = glyph(c)) width += g->width + (width > 0);
-    return width;
 }
 
 }  // namespace hvr

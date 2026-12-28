@@ -1579,6 +1579,10 @@ void use_backpack(const Settings& s, bool can, float dt) {
             if (!held[0] && !held[1]) g_pack_frame = pack_before_you(eye, g_pack_yaw, g_pack.low(), g_pack.high());
         }
         const Backpack::Out out = g_pack.step(hands, g_pack_id, dt);
+        if (out.close) {
+            close_pack("its sign");
+            return;
+        }
         for (const Backpack::Move& m : out.moves) {
             g_pack_id = std::max(g_pack_id, m.id);
             char line[96];
@@ -1712,6 +1716,18 @@ bool anvil_in_room(const Settings& s, Mat4& frame, int& side) {
 Vec3 hammer_head(const Settings& s, int hand);
 bool holds_hammer(int hand);
 
+// The button that goes back in menus goes back at a bench you're working at, and
+// then isn't Hytale's Escape until it's let go.
+bool g_back_pressed = false, g_back_taken = false;
+void take_back_button(const Settings& s, bool playing) {
+    const Pressed b = read_button(g_actions.back);
+    // With the right grip held it's one of Hytale's abilities.
+    playing = playing && !boolean(g_actions.hotbar_next).down;
+    if (!b.down) g_back_taken = false;
+    g_back_pressed = b.pressed && playing && s.hand_craft && g_plugin_connected && g_anvil.stage != Anvil::Stage::Idle && g_anvil.can_go_back();
+    if (g_back_pressed) g_back_taken = true;
+}
+
 // Making things at a bench. free: whether that grip has nothing else to
 // take hold of. playing: in the world, not in a menu.
 void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bool playing, float dt) {
@@ -1746,6 +1762,7 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
     in.dt = dt;
     const bool there = g_plugin_connected && g_hmd_valid && anvil_in_room(s, frame, in.side);
     in.can = there && playing;
+    in.back = g_back_pressed && in.can;
     in.room = g_anvil_place.room, in.loads = g_anvil_place.loads;
     const Mat4 back = there ? inverse(frame) : Mat4{};
     // Without an answer for a while it isn't there; a moment's silence isn't leaving it.
@@ -1918,9 +1935,9 @@ void write_on_map(const Settings& s) {
     if (!g_view.sheet || !s.map_hints || !s.controller_input) return;
     if (shown != static_cast<int>(s.swap_sticks)) {
         shown = s.swap_sticks;
-        const std::string move = s.swap_sticks ? "RIGHT" : "LEFT", zoom = s.swap_sticks ? "LEFT" : "RIGHT";
-        picture = draw_map_hints({move + " STICK: MOVE   " + zoom + " STICK: ZOOM   A: FIND ME   X: MARK   B: CLOSE",
-                                  "TRIGGER: DRAG   OTHER TRIGGER: MENU   HOLD BOTH AND STRETCH: ZOOM"});
+        const std::string move = s.swap_sticks ? "Right" : "Left", zoom = s.swap_sticks ? "Left" : "Right";
+        picture = draw_map_hints({move + " stick: move     " + zoom + " stick: zoom     A: find me     X: mark     B: close",
+                                  "Trigger: drag     Other trigger: menu     Hold both and stretch: zoom"});
         ++serial;
     }
     g_view.sheet_hints = &picture;
@@ -2179,6 +2196,7 @@ void controls(const FrameContext& context, float dt) {
                                 g_bow.nocked || g_bow.drawn || g_string_grip;
         const bool for_hammer[2] = {at_rest[0] && !g_body.holding[0] && !g_hands_on.holding[0],
                                     at_rest[1] && !g_body.holding[1] && !g_hands_on.holding[1]};
+        take_back_button(s, playing && !g_gliding && !g_climb.moving());
         craft_by_hand(s, down, for_hammer, playing && !g_gliding && !g_climb.moving(), dt);
         for (int hand = 0; hand < 2; ++hand) at_rest[hand] = at_rest[hand] && !g_anvil.gripped[hand];
         const bool usable[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
@@ -2980,7 +2998,7 @@ void controls(const FrameContext& context, float dt) {
         input::key_past_windows(s.key_walk, g_soft_walk.step(std::sqrt(mx * mx + my * my), s.deadzone, allowed));
     }
     input::key(s.key_inventory, play && (g_pack_key || g_pack_key_frames > 0) && !chord.modifier && !on_map);
-    input::key(41 /* Escape */, play && back_button.down && !chord.modifier);
+    input::key(41 /* Escape */, play && back_button.down && !g_back_taken && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
     // mounts and dismounts): on a tap, or held on its own.
     // So does either grip at the block itself (see HandsOn).
@@ -3558,7 +3576,7 @@ void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
         }
     }
     // The mark alone doesn't say what it's for.
-    static const AmmoPicture word = draw_ammo("RELOAD", false);
+    static const AmmoPicture word = draw_ammo("Reload", false);
     if (!bow && g_can_reload && g_unloaded && g_view.reload_area > 0) {
         g_view.reload_label = true;
         g_view.reload_picture = &word;
@@ -4100,10 +4118,9 @@ void show_pack(const Settings& s) {
         g_view.loose.push_back(loose);
     };
     const auto write = [&](const std::string& text, Vec3 at, float height) {
-        std::string upper;
-        for (const char c : text) upper += static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
-        const auto [it, made] = labels.try_emplace(upper);
-        if (made) it->second = {draw_ammo(upper, false), label_serial++};
+        height *= kLabelRoom;
+        const auto [it, made] = labels.try_emplace(text);
+        if (made) it->second = {draw_ammo(text, false), label_serial++};
         const AmmoPicture& picture = it->second.picture;
         if (picture.width <= 0 || picture.height <= 0) return;
         LooseLabel label;
@@ -4155,12 +4172,12 @@ void show_pack(const Settings& s) {
         const ShelfSign& sign = g_pack.signs[i];
         const SignLook how = g_pack.over_sign[0] == static_cast<int>(i) || g_pack.over_sign[1] == static_cast<int>(i) ? SignLook::Over
                              : sign.on ? SignLook::On : SignLook::Plain;
-        lay("sign " + std::to_string(static_cast<int>(how)) + sign.text, [&] { return draw_sign(sign.text, how); },
+        lay("sign " + std::to_string(static_cast<int>(how)) + sign.text, [&] { return draw_sign(sign.text, how, sign.key); },
             g_pack_frame * translation(sign.at) * sign.turn, sign.high);
     }
     const std::vector<PanelLine> lines = g_pack.panel();
     const PanelSize panel = panel_size(lines);
-    const float pixel = 0.00135f * size, panel_high = pixel * static_cast<float>(panel.rows);
+    const float pixel = 0.00064f * size, panel_high = pixel * static_cast<float>(panel.rows);
     const Mat4 panel_middle = g_pack_frame * translation(g_pack.panel_at) * g_pack.panel_turn *
                               translation({0, g_pack.shelf.which == kBagPage ? 0.5f * panel_high : 0, 0});
     if (!lines.empty()) lay("panel " + panel_key(lines), [&] { return draw_panel(lines); }, panel_middle, panel_high);
@@ -4225,6 +4242,7 @@ void show_anvil(const Settings& s) {
     };
     const auto write = [&](const std::string& text, bool bad, Vec3 at, float height = 0.035f) {
         if (text.empty()) return;
+        height *= kLabelRoom;
         const auto [it, made] = labels.try_emplace(text + (bad ? "!" : ""));
         if (made) it->second = {draw_ammo(text, bad), label_serial++};
         const AmmoPicture& picture = it->second.picture;
@@ -4243,15 +4261,26 @@ void show_anvil(const Settings& s) {
         return;
     }
     write(g_anvil.hint(), false, {middle, 0.12f, 0.4f}, 0.036f);
-    for (const Anvil::SignPost& sign : g_anvil.signs())
-        write(sign.text, false, sign.at, g_anvil.near_sign == sign.what ? 0.046f : 0.036f);
+    for (const Anvil::SignPost& sign : g_anvil.signs()) {
+        const bool at = g_anvil.near_sign == sign.what;
+        const auto [it, made] = labels.try_emplace((at ? "sign+" : "sign ") + sign.key + "\t" + sign.text);
+        if (made) it->second = {draw_sign(sign.text, at ? SignLook::Over : SignLook::Plain, sign.key), label_serial++};
+        const AmmoPicture& picture = it->second.picture;
+        const float high = at ? 0.088f : 0.078f;
+        LooseLabel label;
+        label.model = label_place(transform_point(frame, sign.at), transform_direction(frame, {0, 0, -1}),
+                                  {high * static_cast<float>(picture.width) / static_cast<float>(std::max(picture.height, 1)), high, 1}, g_view.eye);
+        label.picture = &picture;
+        label.serial = it->second.serial;
+        g_view.loose_labels.push_back(label);
+    }
     // The bench on the left, what the thing you're making takes on the right.
     const auto panel = [&](const std::vector<PanelLine>& lines, bool right) {
         if (lines.empty()) return;
         const auto [it, made] = labels.try_emplace("panel " + panel_key(lines));
         if (made) it->second = {draw_panel(lines), label_serial++};
         const PanelSize size = panel_size(lines);
-        const float pixel = 0.0045f;  // blocks a letter's pixel
+        const float pixel = 0.0022f;  // blocks a unit of Hytale's interface
         const float meters = 1 / std::max(s.world_scale, 0.1f);
         LooseLabel label;
         const Vec3 at = transform_point(frame, Anvil::panel_at(right, side, shift));

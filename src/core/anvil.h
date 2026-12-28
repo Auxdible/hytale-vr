@@ -119,6 +119,7 @@ public:
     struct SignPost {
         Sign what;
         std::string text;
+        std::string key;  // what you press for it; "" for the grip, unsaid
         Vec3 at;
         float wide = 0.3f;  // how far to its sides a hand still grips it
     };
@@ -146,6 +147,7 @@ public:
         Vec3 head;            // where a hammer's head is, or would be
     };
     struct In {
+        bool back = false;  // the button that goes back in menus was just pressed
         bool can = false;  // you're playing, and the plugin's there
         Hand hands[2];
         Vec3 eye, look{0, 0, -1};  // your head, and the way it faces
@@ -238,27 +240,27 @@ public:
         return out;
     }
 
-    // The signs you grip: over the left panel and under it, and along the bench's front.
+    // The signs you grip: under the left panel, and along the bench's front.
     std::vector<SignPost> signs() const {
         std::vector<SignPost> out;
         const Vec3 panel = panel_at(false, side, room.shift);
         const Vec3 front{room.shift * static_cast<float>(side), -0.02f, 0.42f};
         const bool floating = offering() || stage == Stage::Loading;
+        // Low, where your hands already are, with what goes with the panel under it.
+        const Vec3 under = panel + Vec3{0, -0.45f, 0.05f}, below = panel + Vec3{0, -0.62f, 0.05f};
         if (floating || (stage == Stage::Hammering && blows == 0)) {
             const bool closes = stage == Stage::Metals || stage == Stage::Loading ||
                                 ((stage == Stage::Choosing || upgrading) && groups.empty());
-            out.push_back({Sign::Back, "GRIP HERE: " + (closes ? "CLOSE" : stage == Stage::Choosing || upgrading ? groups : things),
-                           panel + Vec3{0, 0.45f, 0.05f}});
+            out.push_back({Sign::Back, closes ? "CLOSE" : "BACK TO " + (stage == Stage::Choosing || upgrading ? groups : things), "B", under});
         }
-        const Vec3 under = panel + Vec3{0, -0.45f, 0.05f};
-        if (floating && bench.can) out.push_back({Sign::Upgrade, "GRIP HERE: UPGRADE", under});
+        if (floating && bench.can) out.push_back({Sign::Upgrade, "UPGRADE", "GRIP", below});
         if (stage == Stage::Hammering && blows == 0 && !upgrading && most > 1)
-            out.push_back({Sign::Amount, "GRIP HERE: MAKE " + std::to_string(amount), under});
+            out.push_back({Sign::Amount, "MAKE " + std::to_string(amount), "GRIP", below});
         if (floating && pages() > 1) {
-            out.push_back({Sign::Previous, "PREVIOUS", front + Vec3{-0.5f, 0, 0}, 0.2f});
-            out.push_back({Sign::Next, "NEXT " + std::to_string(page + 1) + "/" + std::to_string(pages()), front + Vec3{0.5f, 0, 0}, 0.2f});
+            out.push_back({Sign::Previous, "PREVIOUS", "", front + Vec3{-0.5f, 0, 0}, 0.2f});
+            out.push_back({Sign::Next, "NEXT " + std::to_string(page + 1) + "/" + std::to_string(pages()), "", front + Vec3{0.5f, 0, 0}, 0.2f});
         }
-        if (stage == Stage::Loading && fire > 0) out.push_back({Sign::Light, fire == 2 ? "GRIP HERE: PUT OUT" : "GRIP HERE: LIGHT", front, 0.25f});
+        if (stage == Stage::Loading && fire > 0) out.push_back({Sign::Light, fire == 2 ? "PUT OUT" : "LIGHT", "GRIP", front, 0.25f});
         return out;
     }
 
@@ -395,6 +397,7 @@ public:
         near_choice = -1;
         near_sign = Sign::None;
         for (int h = 0; h < 2; ++h) hand(in, h, out);
+        if (in.back && !out.step && can_go_back()) press(1, Sign::Back, out);
         if (near_choice >= 0) looked_at = near_choice;
         return out;
     }
@@ -430,25 +433,36 @@ public:
         }
         return enter <= leave;
     }
+    // Whether the button that goes back in menus goes back here.
+    bool can_go_back() const {
+        for (const SignPost& sign : signs())
+            if (sign.what == Sign::Back) return true;
+        return false;
+    }
     // What to do next, for the sign at the bench; "" for nothing.
     std::string hint() const {
+        const auto lower = [](std::string words) {
+            for (char& c : words)
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            return words;
+        };
         const bool out = claims(0) || claims(1);
         const auto work = [&](const char* take, const char* use) { return std::string(!out ? take : blows > 0 ? "" : use); };
         switch (stage) {
-            case Stage::Idle: return "GRIP TO " + verb;
-            case Stage::Metals: return choices.empty() ? "YOU HAVE NO " + groups + " FOR THIS" : "REACH FOR ONE AND GRIP IT";
-            case Stage::Choosing: return "REACH FOR ONE AND GRIP IT";
+            case Stage::Idle: return "Grip to " + lower(verb);
+            case Stage::Metals: return choices.empty() ? "You have no " + lower(groups) + " for this" : "Reach for one and grip it";
+            case Stage::Choosing: return "Reach for one and grip it";
             case Stage::Hammering:
                 switch (motion) {
-                    case Motion::Chop: return work("HOLD GRIP FOR THE KNIFE", "CHOP IT");
-                    case Motion::Shake: return work("HOLD GRIP FOR THE BOTTLE", "SHAKE IT");
-                    case Motion::Stir: return work("HOLD GRIP TO STIR", "STIR IN CIRCLES");
-                    default: return work("HOLD GRIP FOR THE HAMMER", "HIT IT");
+                    case Motion::Chop: return work("Hold grip for the knife", "Chop it");
+                    case Motion::Shake: return work("Hold grip for the bottle", "Shake it");
+                    case Motion::Stir: return work("Hold grip to stir", "Stir in circles");
+                    default: return work("Hold grip for the hammer", "Hit it");
                 }
             case Stage::Loading:
                 for (int h = 0; h < 2; ++h)
-                    if (carrying[h]) return carried[h].inside() ? "LIFT IT OUT AND LET GO" : "LOWER IT IN AND LET GO";
-                return goods.empty() ? "YOU HAVE NOTHING FOR THIS" : "GRIP ONE TO MOVE IT IN OR OUT";
+                    if (carrying[h]) return carried[h].inside() ? "Lift it out and let go" : "Lower it in and let go";
+                return goods.empty() ? "You have nothing for this" : "Grip one to move it in or out";
             default: return "";
         }
     }

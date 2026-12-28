@@ -21,6 +21,7 @@
 #include "menu.h"
 #include "sdl_hooks.h"
 #include "stereo.h"
+#include "ui_files.h"
 #include "vr_runtime.h"
 
 namespace hvr::app {
@@ -237,6 +238,7 @@ void start() {
     logf("Settings and logs: %ls", data_dir().c_str());
     move_old_settings();
     load_settings();
+    ui::load_files();
     sdl::set_menu_key(g_settings.menu_key);
     logf("Menu key: scancode %d. Start in VR: %s", g_settings.menu_key, g_settings.vr_enabled ? "yes" : "no");
     if (g_settings.vr_enabled) session::request_start();

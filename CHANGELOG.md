@@ -10,6 +10,14 @@
   down with a weapon no longer swings your arms along, and arms move more evenly
   from pose to pose. Needs the mod and server plugin of this same build. Not
   tried in the game yet.
+- Everything the mod draws itself looks like Hytale's own interface now: the
+  panels and signs at benches, the backpack, the ammo count, the wrist display,
+  the map's hints, the radial menus and the VR menu. Fonts, frames, buttons and
+  icons come from your own Hytale's files as it starts; if an update moves them,
+  plain shapes stand in. Not tried in a headset yet.
+- Going back is easier to find. At a bench its sign hangs lower, near your
+  hands, and shows the button that does the same: B. The backpack has a CLOSE
+  sign, and the VR menu a Back button and a cross. Not tried in a headset yet.
 - A boat you row keeps its size. Hiding Hytale's oars also shrank the boat to
   half in your own game, so you floated outside it and couldn't take the oars.
   Not tried in the game yet.
