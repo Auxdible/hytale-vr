@@ -1,8 +1,10 @@
-// Making weapons by hand at the Blacksmith's Anvil: grip at it and touch one of
-// the metals you carry, or lay a bar from your hand on it. Then
-// touch the weapon you want of those floating over it, and hammer the bar. The
-// server plugin knows the recipes, counts the blows and does the crafting; this
-// decides what your hands are doing there. Platform-free.
+// Making weapons by hand at the Blacksmith's Anvil: grip at it for the metals it
+// works, or lay a bar from your hand on it; grip the weapon you want of those
+// floating over it, and hammer the bar. With this on, Hytale's own menu for the
+// anvil never opens, so what only that did is here too: recipes without metal,
+// what you're short of, and making the anvil better. The server plugin knows
+// the recipes, counts the blows and does the crafting; this decides what your
+// hands are doing there. Platform-free.
 //
 // Places here are in the anvil's own frame, in blocks: the origin where the
 // bar lies on it, +y up, +z toward the side you stand on. The forge is along
@@ -27,7 +29,6 @@ namespace hvr {
 struct AnvilSpot {
     int id = 0;
     bool there = false, metal = false;  // an anvil is near; what you hold is metal for it
-    bool stock = false;                 // or there's some in your bag or a chest nearby
     Vec3 at, front{0, 0, 1}, along{1, 0, 0};
 };
 
@@ -39,7 +40,6 @@ inline bool parse_anvil(const std::string& line, AnvilSpot& out) {
         return false;
     a.there = (flags & 1) != 0 && length(a.front) > 0.5f && length(a.along) > 0.5f;
     a.metal = a.there && (flags & 2) != 0;
-    a.stock = a.there && (flags & 4) != 0;
     out = a;
     return true;
 }
@@ -55,29 +55,37 @@ inline Mat4 anvil_frame(Vec3 at, Vec3 front, Vec3 along, int& side) {
     return m;
 }
 
+// Something a weapon or a better anvil takes, and how much of it you have.
+struct AnvilPart {
+    std::string name, item;  // the plugin's description, for drawing
+    int have = 0, need = 0;
+};
+
 struct AnvilChoice {
-    std::string item, missing;  // the plugin's descriptions, for drawing; missing may be empty
+    std::string name, item;
     int blows = 1;
     bool can = false;
-    int lock = 0;               // -1 a recipe you don't have, else the level the bench needs
-    int have = 0, need = 0;     // of the first material there's too little of
-    // What's written under it, "" for nothing.
-    std::string label() const {
-        if (can) return "";
-        if (lock < 0) return "LOCKED";
-        if (lock > 0) return "LEVEL " + std::to_string(lock);
-        return need > 0 ? std::to_string(std::clamp(have, 0, 999)) + "/" + std::to_string(std::clamp(need, 0, 999)) : "";
-    }
+    int lock = 0;  // -1 a recipe you don't have, else the level the bench needs
+    std::vector<AnvilPart> parts;
+};
+
+// The anvil itself, for the panel on its left.
+struct AnvilBench {
+    std::string name;
+    int tier = 1, most = 1, chests = 0;
+    bool can = false;              // it can be made better now
+    std::vector<AnvilPart> parts;  // with these
 };
 
 class Anvil {
 public:
     enum class Stage { Idle, Metals, Laying, Choosing, Hammering, Done };
 
-    static constexpr float kFar = 2.8f;         // blocks: further off and you've left it
-    static constexpr float kTouch = 0.13f;      // how near a hand touches a weapon
-    static constexpr float kStrikeSpeed = 0.8f; // blocks a second, downward: slower is only a tap
-    static constexpr float kBarTop = 0.13f;     // the hammer's head meets the bar here
+    static constexpr float kFar = 5.5f;         // blocks: further off and you've left it
+    static constexpr float kNear = 0.3f;        // how near a hand reaches for a weapon
+    static constexpr float kButton = 0.14f;     // and for one of the signs you grip
+    static constexpr float kStrikeSpeed = 0.6f; // blocks a second, downward: slower is only a tap
+    static constexpr float kBarTop = 0.16f;     // the hammer's head meets the bar here
     static constexpr float kDoneFor = 1.4f;     // seconds the finished weapon shows
 
     struct Hand {
@@ -93,7 +101,6 @@ public:
         bool can = false;  // you're playing, and the plugin's there
         Hand hands[2];
         Vec3 eye, look{0, 0, -1};  // your head, and the way it faces
-        bool stock = false;        // there's metal to begin with, in your hand or not
         int side = 1;
         float dt = 0;
     };
@@ -101,14 +108,18 @@ public:
         const char* step = nullptr;  // to tell the plugin
         int choice = 0;
         bool struck[2] = {}, tapped[2] = {};   // the hammer hit the bar, or only touched it
-        bool touched[2] = {}, refused[2] = {}; // a hand picked a weapon, or one that can't be made
+        bool touched[2] = {}, refused[2] = {}; // a hand gripped a weapon or sign, or nothing there or that can't be made
         bool took[2] = {}, laid = false;       // a hand took the hammer; the bar went down
     };
 
     Stage stage = Stage::Idle;
     std::string bar, hammer;  // the plugin's descriptions, for drawing
     std::vector<AnvilChoice> choices;
+    AnvilBench bench;
     int picked = -1, near_choice = -1;  // near_choice: the one a hand is close to
+    int looked_at = -1;                 // the last one that was, whose parts are shown
+    bool upgrading = false;             // it's the anvil itself you're hammering
+    bool near_back = false, near_upgrade = false;  // a hand is at that sign
     int blows = 0, needed = 1;
     bool holding[2] = {};  // this hand has the anvil's own hammer, while its grip is down
     bool gripped[2] = {};  // and that grip does nothing else until it's let go, even once the hammer's gone
@@ -132,50 +143,69 @@ public:
     }
     // The one you picked waits here while you hammer, out of the hammer's way.
     static Vec3 picked_at(int side) { return {0.45f * static_cast<float>(side), 0.5f, 0.0f}; }
+    // The panels either side: the anvil on your left, what it takes on your right.
+    static Vec3 panel_at(bool right, int side) {
+        return {0.4f * static_cast<float>(side) + (right ? 1.15f : -1.15f), 0.65f, 0.25f};
+    }
+    // The signs you grip, over the left panel and under it.
+    static Vec3 back_at(int side) { return panel_at(false, side) + Vec3{0, 0.45f, 0.05f}; }
+    static Vec3 upgrade_at(int side) { return panel_at(false, side) + Vec3{0, -0.45f, 0.05f}; }
+    bool offers_back() const { return offering() || (stage == Stage::Hammering && blows == 0); }
+    bool offers_upgrade() const { return offering() && bench.can; }
 
     // A WORK line from the plugin. False for anything else.
     bool take(const std::string& line) {
         if (line.rfind("WORK ", 0) != 0) return false;
         const std::string rest = line.substr(5);
-        int a = 0, b = 0, used = 0;
-        const auto text = [&](int at) { return rest.substr(static_cast<size_t>(at)); };
-        if (rest == "none") {
+        int a = 0, b = 0, c = 0, d = 0, used = 0;
+        const auto is = [&](const char* word) { return rest.rfind(word, 0) == 0; };
+        const auto text = [&] { return rest.substr(static_cast<size_t>(used)); };
+        if (rest == "none" || is("failed")) {
             forget();
+        } else if (is("bench ")) {
+            if (std::sscanf(rest.c_str(), "bench %d %d %d %d %n", &a, &b, &c, &d, &used) != 4 || used <= 0) return true;
+            bench = {text(), a, b, c, d != 0, {}};
         } else if (std::sscanf(rest.c_str(), "metals %d", &a) == 1) {
-            stage = Stage::Metals;
-            settling_[0] = settling_[1] = true;
-            choices.assign(static_cast<size_t>(std::clamp(a, 0, kMost)), AnvilChoice{});
+            offer(Stage::Metals, a);
             bar.clear();
-            picked = near_choice = -1;
-            blows = 0;
-            opening_ = 0;
         } else if (std::sscanf(rest.c_str(), "lay %d %n", &a, &used) == 1 && used > 0) {
-            opening_ = 0;
-            stage = Stage::Choosing;
-            settling_[0] = settling_[1] = true;
-            choices.assign(static_cast<size_t>(std::clamp(a, 0, kMost)), AnvilChoice{});
-            bar = text(used);
-            picked = near_choice = -1;
-            blows = 0;
-        } else if (rest.rfind("hammer ", 0) == 0) {
+            offer(Stage::Choosing, a);
+            bar = text() == "{}" ? "" : text();
+        } else if (is("hammer ")) {
             hammer = rest.substr(7);
-        } else if (AnvilChoice c; read_item(rest, a, c, used)) {
-            if (known(a)) c.missing = choices[static_cast<size_t>(a)].missing, c.item = text(used), choices[static_cast<size_t>(a)] = c;
-        } else if (used = 0, std::sscanf(rest.c_str(), "missing %d %n", &a, &used) == 1 && used > 0) {
-            if (known(a)) choices[static_cast<size_t>(a)].missing = text(used);
+        } else if (std::sscanf(rest.c_str(), "item %d %d %d %d %n", &a, &b, &c, &d, &used) == 4 && used > 0) {
+            if (!known(a)) return true;
+            AnvilChoice& choice = choices[static_cast<size_t>(a)];
+            choice.blows = std::clamp(b, 1, 99), choice.can = c != 0, choice.lock = d, choice.item = text();
+        } else if (used = 0, std::sscanf(rest.c_str(), "name %d %n", &a, &used) == 1 && used > 0) {
+            if (known(a)) choices[static_cast<size_t>(a)].name = text();
+        } else if (used = 0, std::sscanf(rest.c_str(), "part %d %d %d %n", &a, &b, &c, &used) == 3 && used > 0) {
+            if (a != -1 && !known(a)) return true;
+            const std::string both = text();
+            const size_t tab = both.find('\t');
+            std::vector<AnvilPart>& parts = a == -1 ? bench.parts : choices[static_cast<size_t>(a)].parts;
+            if (parts.size() < 8) parts.push_back({both.substr(0, tab), tab == std::string::npos ? "" : both.substr(tab + 1), b, c});
+        } else if (std::sscanf(rest.c_str(), "upgrade %d", &a) == 1) {
+            picked = -1;
+            upgrading = true;
+            begin(a);
+            bar = bench.parts.empty() ? "" : bench.parts[0].item;
         } else if (std::sscanf(rest.c_str(), "picked %d", &a) == 1) {
             if (stage != Stage::Choosing && stage != Stage::Hammering) return true;
             picked = known(a) ? a : -1;
             blows = 0;
-            needed = picked >= 0 ? choices[static_cast<size_t>(picked)].blows : 1;
-            stage = picked >= 0 ? Stage::Hammering : Stage::Choosing;
-            settling_[0] = settling_[1] = true;
+            if (picked < 0) {
+                stage = Stage::Choosing;
+                return true;
+            }
+            const AnvilChoice& choice = choices[static_cast<size_t>(picked)];
+            begin(choice.blows);
+            // Made without metal, what it's made of lies there.
+            if (bar.empty() && !choice.parts.empty()) bar = choice.parts[0].item;
         } else if (std::sscanf(rest.c_str(), "blow %d %d", &a, &b) == 2) {
             if (stage == Stage::Hammering) blows = a, needed = std::max(b, 1);
         } else if (std::sscanf(rest.c_str(), "done %d", &a) == 1) {
             if (stage == Stage::Hammering) stage = Stage::Done, done_for = 0, blows = needed;
-        } else if (rest.rfind("failed", 0) == 0) {
-            forget();
         }
         return true;
     }
@@ -184,8 +214,9 @@ public:
     void forget() {
         stage = Stage::Idle;
         choices.clear();
-        picked = near_choice = -1;
+        picked = near_choice = looked_at = -1;
         blows = 0;
+        upgrading = near_back = near_upgrade = false;
         opening_ = 0;
         holding[0] = holding[1] = false;
         lifted_ = false;
@@ -209,7 +240,9 @@ public:
         if (stage == Stage::Laying && (waited_ += in.dt) > 1.5f) forget();
         if (stage == Stage::Done && (done_for += in.dt) > kDoneFor) forget();
         near_choice = -1;
+        near_back = near_upgrade = false;
         for (int h = 0; h < 2; ++h) hand(in, h, out);
+        if (near_choice >= 0) looked_at = near_choice;
         return out;
     }
 
@@ -217,8 +250,10 @@ public:
     bool claims(int h) const { return holding[h] || own_[h]; }
     // Whether a grip of this hand is meant for the anvil: the hand is at it, or
     // it's the right one, whose grip uses what you look at, and you look at it.
-    static bool grips_anvil(const In& in, int h) {
-        return in.hands[h].valid && (at_anvil(in.hands[h].palm, in.side) || (h == 1 && looks_at(in.eye, in.look, in.side)));
+    // more: how far beside the anvil still counts, with things floating around it.
+    static bool grips_anvil(const In& in, int h, float more = 0) {
+        return in.hands[h].valid &&
+               (at_anvil(in.hands[h].palm, in.side) || (h == 1 && looks_at(in.eye, in.look, in.side, more)));
     }
     static bool at_anvil(Vec3 p, int side) {
         const float x = p.x * static_cast<float>(side);
@@ -226,10 +261,10 @@ public:
         return length(off) < 0.45f;
     }
     // The bench with its forge, and a little over it.
-    static bool looks_at(Vec3 eye, Vec3 look, int side) {
+    static bool looks_at(Vec3 eye, Vec3 look, int side, float more = 0) {
         const float s = static_cast<float>(side);
         const float from[3] = {eye.x * s, eye.y, eye.z}, way[3] = {look.x * s, look.y, look.z};
-        const float low[3] = {-0.4f, -1.0f, -0.8f}, high[3] = {2.0f, 0.6f, 0.45f};
+        const float low[3] = {-0.4f - more, -1.0f, -0.8f}, high[3] = {2.0f + more, 0.6f + more, 0.45f};
         float enter = 0, leave = kFar + 2;
         for (int i = 0; i < 3; ++i) {
             if (std::fabs(way[i]) < 1e-5f) {
@@ -242,14 +277,18 @@ public:
         return enter <= leave;
     }
     // What to do next, for the sign at the anvil; "" for nothing.
-    const char* hint(bool stock) const {
+    const char* hint() const {
+        const bool hammer_out = claims(0) || claims(1);
         switch (stage) {
-            case Stage::Idle: return stock ? "GRIP TO FORGE" : "BRING METAL BARS";
-            case Stage::Metals: return "TOUCH A METAL";
-            case Stage::Choosing: return "TOUCH A WEAPON";
-            case Stage::Hammering: return blows > 0 && (claims(0) || claims(1)) ? "" : claims(0) || claims(1) ? "HIT THE BAR" : "HOLD GRIP FOR HAMMER";
+            case Stage::Idle: return "GRIP TO FORGE";
+            case Stage::Metals: return "REACH FOR A METAL AND GRIP IT";
+            case Stage::Choosing: return "REACH FOR A WEAPON AND GRIP IT";
+            case Stage::Hammering: return !hammer_out ? "HOLD GRIP FOR THE HAMMER" : blows > 0 ? "" : "HIT THE BAR";
             default: return "";
         }
+    }
+    const char* back_sign() const {
+        return stage == Stage::Metals ? "GRIP HERE: CLOSE" : stage == Stage::Choosing || upgrading ? "GRIP HERE: METALS" : "GRIP HERE: WEAPONS";
     }
 
 private:
@@ -257,16 +296,20 @@ private:
 
     bool known(int i) const { return i >= 0 && i < static_cast<int>(choices.size()); }
 
-    // "item <i> <blows> <can> <lock> <have> <need> <json>"
-    static bool read_item(const std::string& rest, int& i, AnvilChoice& c, int& used) {
-        int can = 0;
-        used = 0;
-        if (std::sscanf(rest.c_str(), "item %d %d %d %d %d %d %n", &i, &c.blows, &can, &c.lock, &c.have, &c.need, &used) != 6 ||
-            used <= 0)
-            return false;
-        c.can = can != 0;
-        c.blows = std::clamp(c.blows, 1, 99);
-        return true;
+    void offer(Stage next, int count) {
+        stage = next;
+        choices.assign(static_cast<size_t>(std::clamp(count, 0, kMost)), AnvilChoice{});
+        picked = near_choice = looked_at = -1;
+        blows = 0;
+        upgrading = false;
+        opening_ = 0;
+    }
+
+    void begin(int count) {
+        stage = Stage::Hammering;
+        blows = 0;
+        needed = std::clamp(count, 1, 99);
+        opening_ = 0;
     }
 
     // The bar's been away from the anvil since the last one was done.
@@ -277,7 +320,7 @@ private:
             if (h.valid && h.metal && length(h.palm) < 0.55f) lifted_ = false;
     }
 
-    static bool over_bar(Vec3 p) { return std::fabs(p.x) < 0.3f && std::fabs(p.z) < 0.35f; }
+    static bool over_bar(Vec3 p) { return std::fabs(p.x) < 0.42f && std::fabs(p.z) < 0.45f; }
 
     void hand(const In& in, int h, Out& out) {
         const Hand& hand = in.hands[h];
@@ -298,29 +341,30 @@ private:
             out.laid = true;
             return;
         }
-        if (offering()) choose(in, h, pressed && hand.free, out);
-        // A grip at it begins, where it would open Hytale's menu otherwise.
-        // With the metals or weapons up, one away from them all still does.
-        if (stage == Stage::Idle && pressed && hand.free && in.stock && grips_anvil(in, h)) {
+        const bool grips = pressed && hand.free;
+        if (offering()) reach(in, h);
+        // Everything here is gripped, never only touched: a hand reaching past
+        // one thing for another would pick it. And with something going on at
+        // the anvil, a grip there does nothing else.
+        if (grips && stage == Stage::Idle && grips_anvil(in, h)) {
             gripped[h] = true;
-            if (opening_ <= 0 && !out.step) {
-                out.step = "open";
-                out.took[h] = true;
-                opening_ = 1.5f;
-            }
-            return;
-        }
-        // The one you picked, touched again before the first blow, brings the others back.
-        if (stage == Stage::Hammering && blows == 0 && !claims(h) && !out.step) {
-            const bool at = length(hand.tip - picked_at(in.side)) < kTouch;
-            if (at && !at_picked_[h]) out.step = "pick", out.choice = -1, out.touched[h] = true;
-            at_picked_[h] = at;
-        } else {
-            at_picked_[h] = true;  // a hand that's there already has to leave first
-        }
-        if (pressed && hand.free && stage == Stage::Hammering && grips_anvil(in, h)) {
-            gripped[h] = true;  // no menu in the middle of it, whoever has the hammer
-            if (!own_[h] && !holding[1 - h] && !own_[1 - h]) {
+            ask(h, "open", 0, out);
+        } else if (offers_back() && at_sign(hand.tip, back_at(in.side))) {
+            near_back = true;
+            if (grips) gripped[h] = true, ask(h, "back", 0, out);
+        } else if (offers_upgrade() && at_sign(hand.tip, upgrade_at(in.side))) {
+            near_upgrade = true;
+            if (grips) gripped[h] = true, ask(h, "upgrade", 0, out);
+        } else if (grips && offering() && reached_[h] >= 0) {
+            gripped[h] = true;
+            // A metal you have none of still shows what it would make.
+            if (stage == Stage::Metals || choices[static_cast<size_t>(reached_[h])].can) ask(h, "pick", reached_[h], out);
+            else out.refused[h] = true;
+        } else if (grips && stage != Stage::Idle && grips_anvil(in, h, 0.6f)) {
+            gripped[h] = true;
+            if (stage != Stage::Hammering) {
+                out.refused[h] = true;
+            } else if (!own_[h] && !holding[1 - h] && !own_[1 - h]) {
                 holding[h] = out.took[h] = true;
                 known_head_[h] = false;
             }
@@ -328,26 +372,26 @@ private:
         strike(in, h, out);
     }
 
-    // Touching one picks it, or a grip close to it.
-    void choose(const In& in, int h, bool grip, Out& out) {
+    static bool at_sign(Vec3 tip, Vec3 at) { return std::fabs(tip.x - at.x) < 0.3f && length(Vec3{0, tip.y - at.y, tip.z - at.z}) < kButton; }
+
+    // One question at a time, till the plugin answers or a moment has passed.
+    void ask(int h, const char* step, int choice, Out& out) {
+        if (opening_ > 0 || out.step) return;
+        out.step = step, out.choice = choice;
+        out.touched[h] = true;
+        opening_ = 1.0f;
+    }
+
+    // Which of those floating there this hand is closest to.
+    void reach(const In& in, int h) {
         const int count = static_cast<int>(choices.size());
-        int best = -1;
-        float apart = 0.3f;
+        reached_[h] = -1;
+        float apart = kNear;
         for (int i = 0; i < count; ++i) {
             const float d = length(in.hands[h].tip - choice_at(i, count, in.side));
-            if (d < apart) apart = d, best = i;
+            if (d < apart) apart = d, reached_[h] = i;
         }
-        if (best >= 0) near_choice = best;
-        grip = grip && best >= 0;
-        if (grip) gripped[h] = true;
-        const int touching = best >= 0 && (apart < kTouch || grip) ? best : -1;
-        // A hand that's already where they come up hasn't touched any.
-        if (touching >= 0 && (grip || (touching != touching_[h] && !settling_[h])) && !out.step) {
-            if (choices[static_cast<size_t>(touching)].can) out.step = "pick", out.choice = touching, out.touched[h] = true;
-            else out.refused[h] = true;
-        }
-        touching_[h] = touching;
-        settling_[h] = false;
+        if (reached_[h] >= 0) near_choice = reached_[h];
     }
 
     // A blow is the hammer's head coming down onto the bar, fast enough.
@@ -370,9 +414,8 @@ private:
     }
 
     bool lifted_ = true;
-    bool own_[2] = {}, was_grip_[2] = {}, known_head_[2] = {}, at_picked_[2] = {true, true};
-    bool settling_[2] = {true, true};
-    int touching_[2] = {-1, -1};
+    bool own_[2] = {}, was_grip_[2] = {}, known_head_[2] = {};
+    int reached_[2] = {-1, -1};
     Vec3 last_head_[2];
     float waited_ = 0;
     float opening_ = 0;  // how long the plugin still has to answer a grip

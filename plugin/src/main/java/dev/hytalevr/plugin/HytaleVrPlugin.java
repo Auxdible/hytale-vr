@@ -95,6 +95,12 @@ public final class HytaleVrPlugin extends JavaPlugin {
             getLogger().at(Level.WARNING).withCause(e).log("VR parrying is off");
         }
         try {
+            getEntityStoreRegistry().registerSystem(new AnvilMenu(
+                    e -> getLogger().at(Level.WARNING).withCause(e).log("The anvil's own menu opens again")));
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().at(Level.WARNING).withCause(e).log("The anvil's own menu still opens");
+        }
+        try {
             oars.register();
         } catch (RuntimeException | LinkageError e) {
             getLogger().at(Level.WARNING).withCause(e).log("Boats keep Hytale's own oars in VR");

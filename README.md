@@ -110,7 +110,7 @@ puts it back.
 | Either grip, with that hand behind a shoulder | Take out what hangs there: a bow, gun or staff on the left, and what your sides had no room for on the right. The same grab again puts it back and takes out what you held before |
 | Right grip at your side, then pull your hand away | Take out what hangs there: your sword from the left, a pickaxe or other tool from the right. Again to put it back |
 | Either grip, with that hand at a door, chest, bench, lamp or plant | Use it, or pick the plant. Your hand lights up there |
-| Right grip looking at the Blacksmith's Anvil, or either grip with that hand at it | Show the metals you have, in your bag or chests nearby. Touch one, then touch the weapon you want. With none, or squeezed again away from them, Hytale's menu opens |
+| Right grip looking at the Blacksmith's Anvil, or either grip with that hand at it | Show the metals it works. Reach for one and grip it, then the weapon you want; what it takes shows on the right. The signs on the left go back and make the anvil better. Hytale's menu for it stays shut |
 | A metal bar in your hand, touched to the anvil | Lay that one down right away |
 | Either grip at the anvil, once you've picked a weapon | Hold a hammer while you squeeze; strike the bar until it's done |
 | Right grip (tap) | Interact (F) with what you look at: benches, doors, chests, mount and dismount (Shift in menus) |
