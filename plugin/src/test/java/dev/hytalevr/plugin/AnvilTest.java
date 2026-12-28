@@ -18,6 +18,7 @@ class AnvilTest {
         assertArrayEquals(new double[] {0, 0, -1}, pick.look(), 1e-9);
         assertEquals(-1, CraftMessage.parse("CRAFT 7 pick -1 0 0 -2").choice());
         assertEquals(CraftMessage.Step.BLOW, CraftMessage.parse("CRAFT 8 blow 0 1 0 0").step());
+        assertEquals(CraftMessage.Step.OPEN, CraftMessage.parse("CRAFT 9 open 0 1 0 0").step());
     }
 
     @Test

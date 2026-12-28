@@ -473,7 +473,7 @@ int g_guard_hand = 1;          // whose weapon or shield last moved
 // Weapons made by hand at the anvil (see Anvil).
 Anvil g_anvil;
 struct AnvilPlace {
-    bool there = false, metal = false;
+    bool there = false, metal = false, stock = false;
     uint64_t heard = 0;
     Vec3 at, front, along;  // in Hytale's world, where its camera is too
 } g_anvil_place;
@@ -490,6 +490,7 @@ void take_anvil(const AnvilSpot& spot) {
     g_craft_asks.pop_front();
     g_anvil_place.heard = GetTickCount64();
     g_anvil_place.metal = spot.metal;
+    g_anvil_place.stock = spot.metal || spot.stock;
     const bool new_one = spot.there && !g_anvil_place.there;
     g_anvil_place.there = spot.there;
     if (!spot.there) return;
@@ -1496,9 +1497,14 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
     const Mat4 back = there ? inverse(frame) : Mat4{};
     // Without an answer for a while it isn't there; a moment's silence isn't leaving it.
     in.eye = there ? transform_point(back, position_of(g_hmd)) : Vec3{};
+    in.look = there ? normalize(transform_direction(back, transform_direction(g_hmd, {0, 0, -1}))) : Vec3{0, 0, -1};
+    in.stock = g_anvil_place.stock;
     for (int hand = 0; hand < 2; ++hand) {
         Anvil::Hand& h = in.hands[hand];
-        h.grip = down[hand], h.free = free[hand];
+        h.grip = down[hand];
+        // Over your shoulder is where your things hang.
+        h.free = free[hand] && !is_shoulder(body_place(on_body(g_hmd, g_body_facing.yaw, position_of(g_view.hands[hand].pose)),
+                                                       s.left_handed ? 0 : 1, s.hip_drop));
         h.valid = there && g_view.hands[hand].valid;
         if (!h.valid) continue;
         h.metal = g_anvil_place.metal && hand == item_hand(s);
@@ -1514,7 +1520,9 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
         if (out.tapped[hand]) haptic(s, hand, 0.02f, 160.0f, 0.3f);
         if (out.touched[hand] || out.took[hand]) haptic(s, hand, 0.05f, 110.0f, 0.7f);
         if (out.refused[hand]) haptic(s, hand, 0.12f, 50.0f, 0.4f);
-        if (out.took[hand]) logf("Anvil: took the hammer in the %s hand", hand == 0 ? "left" : "right");
+        if (out.took[hand])
+            logf("Anvil: %s with the %s grip", g_anvil.holding[hand] ? "took the hammer" : "asked for metals",
+                 hand == 0 ? "left" : "right");
     }
     if (out.laid) haptic(s, item_hand(s), 0.05f, 110.0f, 0.7f);
     if (g_anvil.near_choice >= 0 && g_anvil.near_choice != near_before)
@@ -3535,7 +3543,7 @@ void show_anvil(const Settings& s) {
     if (g_anvil.stage == Anvil::Stage::Idle) g_anvil_items.clear();
     Mat4 frame;
     int side = 1;
-    if (!g_anvil.bar_down() || !g_context.game_relative || g_context.menu_open || !g_hmd_valid ||
+    if (!s.hand_craft || !g_plugin_connected || !g_context.game_relative || g_context.menu_open || !g_hmd_valid ||
         !anvil_in_room(s, frame, side))
         return;
     const auto show = [&](const std::string& json, const auto& place, float light) {
@@ -3546,12 +3554,11 @@ void show_anvil(const Settings& s) {
         loose.light = light;
         g_view.loose.push_back(loose);
     };
-    const auto write = [&](const std::string& text, bool bad, Vec3 at) {
+    const auto write = [&](const std::string& text, bool bad, Vec3 at, float height = 0.035f) {
         if (text.empty()) return;
         const auto [it, made] = labels.try_emplace(text + (bad ? "!" : ""));
         if (made) it->second = {draw_ammo(text, bad), label_serial++};
         const AmmoPicture& picture = it->second.picture;
-        const float height = 0.035f;
         const float width = height * static_cast<float>(picture.width) / static_cast<float>(std::max(picture.height, 1));
         LooseLabel label;
         label.model = label_place(transform_point(frame, at), transform_direction(frame, {0, 0, -1}), {width, height, 1},
@@ -3560,22 +3567,33 @@ void show_anvil(const Settings& s) {
         label.serial = it->second.serial;
         g_view.loose_labels.push_back(label);
     };
+    // What to do next stands at the anvil's front edge, or over it before you begin.
+    if (length(transform_point(inverse(frame), position_of(g_hmd))) < Anvil::kFar) {
+        const float middle = 0.4f * static_cast<float>(side);
+        if (g_anvil.stage == Anvil::Stage::Idle)
+            write(g_anvil.hint(g_anvil_place.stock), false, {middle, 0.45f, 0.1f}, 0.05f);
+        else
+            write(g_anvil.hint(true), false, {middle, 0.12f, 0.4f}, 0.04f);
+        if (g_anvil.offering()) write("GRIP AGAIN: MENU", false, {middle, 0.06f, 0.42f}, 0.028f);
+    }
+    if (g_anvil.stage == Anvil::Stage::Idle) return;
     using Bounds = blocky::Bounds;
     const float unit = item_unit(s) * std::max(s.world_scale, 0.1f);
     const float done = g_anvil.stage == Anvil::Stage::Done ? g_anvil.done_for : -1;
     // It takes the shape of a blade as you go, and glows for a moment at each blow.
-    if (done < 0) {
+    if (done < 0 && g_anvil.bar_down()) {
         const float flash = std::clamp(1 - g_anvil.since_blow / 0.35f, 0.0f, 1.0f);
         show(g_anvil.bar, [&](const Bounds& b) { return lie_on_anvil(b, unit, g_anvil.progress()); },
              1.0f + 0.4f * g_anvil.progress() + 0.8f * flash);
     }
     const int count = static_cast<int>(g_anvil.choices.size());
-    if (g_anvil.stage == Anvil::Stage::Choosing) {
+    if (g_anvil.offering()) {
+        const float size = g_anvil.stage == Anvil::Stage::Metals ? 0.18f : 0.3f;
         for (int i = 0; i < count; ++i) {
             const AnvilChoice& choice = g_anvil.choices[static_cast<size_t>(i)];
             const Vec3 at = Anvil::choice_at(i, count, side);
             const bool close = g_anvil.near_choice == i;
-            show(choice.item, [&](const Bounds& b) { return stand_at(b, at, 0.3f, close && choice.can ? 1.2f : 1.0f); },
+            show(choice.item, [&](const Bounds& b) { return stand_at(b, at, size, close && choice.can ? 1.2f : 1.0f); },
                  choice.can ? (close ? 1.35f : 1.0f) : 0.25f);
             if (choice.can) continue;
             const Vec3 under = at + Vec3{0, -0.2f, 0.02f};

@@ -1000,6 +1000,45 @@ void test_anvil() {
     own.step(in);
     check(own.claims(1) && !own.claims(0), "a hammer of your own needs no grip");
 
+    // Without a bar in hand, a grip at the anvil begins.
+    check(parse_anvil("ANVIL 6 5 0.5 -0.6 -1 0 0 1 1 0 0", spot) && spot.stock && !spot.metal, "there's metal in your bag");
+    Anvil bare;
+    Anvil::In at;
+    at.can = true, at.dt = 0.011f, at.eye = {0.4f, 0.6f, 1.5f};
+    at.look = normalize(Vec3{0, -0.6f, -1.5f});
+    Anvil::Hand& hand = at.hands[1];
+    hand.valid = hand.free = hand.grip = true;
+    hand.palm = hand.tip = hand.head = {0.7f, -0.3f, 1.4f};
+    check(!bare.step(at).step && !bare.gripped[1], "a grip there without any opens Hytale's menu as ever");
+    const auto squeeze = [&](Anvil& a) {
+        hand.grip = false, a.step(at);
+        hand.grip = true;
+        return a.step(at);
+    };
+    at.stock = true;
+    at.look = {0, 0, 1};
+    check(!squeeze(bare).step && !bare.gripped[1], "nor one meant for something else");
+    at.look = normalize(Vec3{0, -0.6f, -1.5f});
+    check(is(squeeze(bare), "open") && bare.gripped[1] && !bare.bar_down(), "looking at it, the right grip begins");
+    check(!squeeze(bare).step && bare.gripped[1], "once, and a second squeeze meanwhile opens nothing");
+    bare.take("WORK metals 2");
+    bare.take("WORK item 0 1 1 0 0 0 {copper}");
+    bare.take("WORK item 1 1 1 0 0 0 {iron}");
+    check(bare.stage == Anvil::Stage::Metals && !bare.bar_down() && bare.choices[1].item == "{iron}", "the metals come up");
+    check(!squeeze(bare).step && !bare.gripped[1], "a grip away from them opens Hytale's menu");
+    hand.palm = hand.tip = Anvil::choice_at(1, 2, 1) + Vec3{0.1f, 0.12f, 0};
+    out = squeeze(bare);
+    check(is(out, "pick") && out.choice == 1 && bare.gripped[1], "a grip at one picks it, like touching it");
+    bare.take("WORK lay 1 {iron}");
+    bare.take("WORK item 0 3 1 0 0 0 {sword}");
+    check(bare.stage == Anvil::Stage::Choosing && bare.bar_down(), "then it's as if you'd laid it down");
+    bare.take("WORK picked 0");
+    hand.palm = hand.tip = hand.head = {0.7f, -0.3f, 1.4f};
+    check(squeeze(bare).took[1] && bare.holding[1], "the right grip takes the hammer wherever you look at the anvil from");
+    for (const char* text : {"GRIP TO FORGE", "BRING METAL BARS", "TOUCH A METAL", "TOUCH A WEAPON", "HIT THE BAR",
+                             "HOLD GRIP FOR HAMMER", "GRIP AGAIN: MENU"})
+        for (const char* c = text; *c; ++c) check(glyph(*c) != nullptr, "every letter of the anvil's signs can be written");
+
     blocky::Bounds bounds;
     bounds.add({-1, 0, -10}), bounds.add({1, 40, 10});
     const Mat4 stood = stand_at(bounds, {1, 2, 3}, 0.4f);
