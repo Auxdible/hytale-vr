@@ -3470,8 +3470,8 @@ void find_places(const Settings& s, stereo::EyeSetup& setup, int main) {
     // handle with no room for a second hand.
     if (p.slides) {
         float at = 0.12f;
-        const bool room = p.tip > 0 && off_hand_spot(-0.001f, 0.6f * size, p.tip, p.tail, at);
-        p.from = p.to = {0, at, 0};
+        const bool room = p.tip > 0 && off_hand_spot(-0.001f, 0.6f * size, p.tip - p.fist.y, p.tail + p.fist.y, at);
+        p.from = p.to = {0, p.fist.y + at, 0};
         p.slides = room && !p.edit.second_moved();
     }
     p.second_base = (p.from + p.to) * 0.5f;
@@ -3545,7 +3545,9 @@ void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
 Vec3 second_place(const Settings& s, Vec3 hand) {
     const GripPlaces& p = g_places;
     float along = 0;
-    if (p.slides && off_hand_spot(hand.y, 0.6f * s.item_size, p.tip, p.tail, along)) return {0, along, 0};
+    // From your main hand, which you may have moved along the handle.
+    const float at = p.fist.y;
+    if (p.slides && off_hand_spot(hand.y - at, 0.6f * s.item_size, p.tip - at, p.tail + at, along)) return {0, at + along, 0};
     return nearest_on(p.from, p.to, hand);
 }
 
@@ -3555,6 +3557,7 @@ Vec3 second_place(const Settings& s, Vec3 hand) {
 void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
     static Vec3 held;       // where your other hand took hold, in the item's axes
     static float ease = 0;  // 0..1: how much of the way both hands have it
+    static float slide = 0;  // how far your main hand goes up a short handle meanwhile
     static SteadyAim steady;
     static int steady_key = 0;
     const GripPlaces& p = g_places;
@@ -3579,6 +3582,7 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
             // Where your hand is, brought most of the way onto the item.
             const Vec3 aside = g_other_at - place;
             held = place + aside * std::min(1.0f, 0.04f / std::max(length(aside), 1e-4f));
+            slide = p.slides && place.y < p.fist.y ? handle_slide(p.tail + p.fist.y) : 0;
             haptic(s, off, 0.04f, 120.0f, 0.5f);
         }
         if (!g_grab.holding) g_two_hands = false;
@@ -3596,8 +3600,9 @@ void two_hand_grip(const Settings& s, stereo::EyeSetup& setup, int main) {
                                      scale(p.aimed ? Vec3{thick, thick, span} : Vec3{thick, span, thick});
         }
         ease = g_two_hands ? std::min(ease + g_frame_dt / 0.12f, 1.0f) : std::max(ease - g_frame_dt / 0.12f, 0.0f);
-        const Vec3 other = hand_point(s, off);
-        axes = point_with_both(axes, p.fist, held, other, ease * two_hand_weight(length(g_other_at - p.fist)));
+        const Vec3 other = hand_point(s, off), up{0, slide * ease, 0};
+        axes = axes * translation(Vec3{} - up);
+        axes = point_with_both(axes, p.fist + up, held + up, other, ease * two_hand_weight(length(g_other_at - p.fist)));
     }
     if (p.aimed) {
         // What shoots is steadied, held with one hand or both.

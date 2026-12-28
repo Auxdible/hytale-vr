@@ -757,6 +757,13 @@ void test_item_shape() {
         check(off_hand_spot(-0.3f, 0.6f, 1.0f, 0.05f, spot) && near(spot, 0.1f), "no handle below: it goes above");
         check(off_hand_spot(-0.2f, 0.6f, 1.0f, 0.5f, spot) && near(spot, -0.2f), "a long handle has room below");
         check(!off_hand_spot(0.1f, 0.6f, 0.12f, 0.05f, spot), "a short item has no room");
+        // A crude axe's handle and a crude pickaxe's end 8 and 13 cm under the hand.
+        for (float tail : {0.082f, 0.131f}) {
+            check(off_hand_spot(-0.15f, 0.6f, 0.6f, tail, spot) && near(spot, -0.1f), "a short handle is held right under your hand");
+            check(near(handle_slide(tail) + tail, 0.15f), "and slides up until both hands fit");
+            check(off_hand_spot(0.2f, 0.6f, 0.6f, tail, spot) && near(spot, 0.2f), "or above it as before");
+        }
+        check(near(handle_slide(0.2f), 0), "a longer one stays");
     }
     {
         std::vector<Vec3> dot{{0, 0, 0}, {0.5f, 0.5f, 0}};
