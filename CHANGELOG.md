@@ -10,6 +10,15 @@
 - Going back is easier to find. At a bench its sign hangs lower, near your
   hands, and shows the button that does the same: B. The backpack has a CLOSE
   sign, and the VR menu a Back button and a cross. Not tried in a headset yet.
+- A boat you row keeps its size. Hiding Hytale's oars also shrank the boat to
+  half in your own game, so you floated outside it and couldn't take the oars.
+  Not tried in the game yet.
+- Pulling yourself up over a ledge takes much less: once your eyes are just over
+  its edge you go up onto it, where the edge had to be down at your chest before.
+  Letting go there takes you up too, instead of dropping you back to where your
+  character still hung. It also works holding the wall's side up to about half a block
+  below its top, or with the hand beside you. Push down or away to drop. Needs the
+  server plugin of this same build. Not tried in the game yet.
 - Your other hand can hold a pickaxe or axe right under your main hand, also
   when its handle ends there: crude and copper ones, copper clubs and more. The
   handle slides up a little until both hands fit, and back when you let go. If

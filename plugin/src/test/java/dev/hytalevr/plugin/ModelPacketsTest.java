@@ -44,9 +44,13 @@ class ModelPacketsTest {
     @Test
     void aBoatWithoutOarsCanBeSent() {
         final Model own = hytales("RowIdle", "RowForward");
-        final EntityUpdates packet = sent(ModelPackets.of(7, BoatOars.withoutOars(own), 2, null));
+        final EntityUpdates packet = sent(ModelPackets.of(7, BoatOars.withoutOars(own), ModelPackets.scale(null), null));
         assertEquals(7, packet.updates[0].networkId);
-        final Model model = ((ModelUpdate) packet.updates[0].updates[0]).model;
+        final ModelUpdate update = (ModelUpdate) packet.updates[0].updates[0];
+        final Model model = update.model;
+        // Hytale's boats have no scale of their own: 0 leaves the model's.
+        assertEquals(0, update.entityScale);
+        assertEquals(2, model.scale);
         assertEquals("Items/Vehicles/Boat/Boat.blockymodel", model.path);
         assertEquals(own.animationSets.keySet(), model.animationSets.keySet());
         for (AnimationSet set : model.animationSets.values())

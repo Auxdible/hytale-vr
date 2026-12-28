@@ -34,8 +34,14 @@ public final class ClimbMath {
     static final double AHEAD = 0.07;
     /** The player's body: half its width, and its height. */
     static final double HALF = 0.3, HEIGHT = 1.8;
-    /** How far below the eye the hand has pulled before it goes over a ledge. */
-    static final double OVER = 0.45;
+    /** How far your eyes are above a ledge when a pull takes you over it, and when letting go there does. */
+    static final double OVER = 0.15, OVER_LET_GO = -0.05;
+    /** How far you have to have pulled yourself up first, so that only touching a low block doesn't. */
+    static final double PULLED = 0.15;
+    /** How far a ledge's top may be above the hand that holds its side. */
+    static final double TOP_ABOVE = 0.6;
+    /** The most your view is taken to be ahead of the player's own eye. */
+    static final double LEAD = 0.6;
     static final double UP_SPEED = 5.5, IN_SPEED = 4.5;
 
     private ClimbMath() {}
@@ -119,27 +125,66 @@ public final class ClimbMath {
     }
 
     /**
-     * Where the feet go when a pull takes you over the ledge you're holding, or
-     * null while it doesn't: the hand isn't down at your chest yet, there's no
-     * top near it, or no room to get up and stand there.
+     * How high your eyes are for you. The view hangs from your hand and the
+     * player comes after it, so while you pull it's ahead of the player's own
+     * eye. The speed the mod asks for is five times what's left to catch up
+     * (climb_speed in hand_moves.h), plus the pull itself.
      */
-    static double[] over(double[] feet, double[] eye, double[] anchor, List<double[]> solid) {
-        if (eye[1] - anchor[1] < OVER) return null;
-        double x = anchor[0] - feet[0], z = anchor[2] - feet[2];
-        final double flat = Math.sqrt(x * x + z * z);
-        if (flat < 0.05) return null;
-        x /= flat;
-        z /= flat;
-        // A little past the hand, so your whole body is on it.
-        final double[] spot = {anchor[0] + x * 0.35, 0, anchor[2] + z * 0.35};
+    static double eyeLevel(double eye, double askedUp) {
+        return eye + Math.max(0, Math.min(LEAD, askedUp / 5));
+    }
+
+    /** Whether you're pulling yourself at the ledge: up, or in over it. */
+    static boolean pulls(double[] feet, double[] anchor, double[] speed) {
+        return speed[1] > 0.3 || toward(feet, anchor, speed) > 0.5;
+    }
+
+    /** Whether letting go like this is meant to drop you: pushed down or away from the ledge. */
+    static boolean pushesOff(double[] feet, double[] anchor, double[] speed) {
+        return speed[1] < -0.7 || toward(feet, anchor, speed) < -1;
+    }
+
+    private static double toward(double[] feet, double[] anchor, double[] speed) {
+        final double x = anchor[0] - feet[0], z = anchor[2] - feet[2];
+        return (speed[0] * x + speed[2] * z) / Math.max(0.05, Math.hypot(x, z));
+    }
+
+    /**
+     * Where the feet go to get over the ledge you're holding, or null while they
+     * can't: your eyes (at height level) aren't this far above it yet, there's
+     * no top near the hand, or no room to get up and stand there. look is
+     * where you face, for a hand that holds on beside you.
+     */
+    static double[] over(double[] feet, double level, double above, double[] look, double[] anchor, List<double[]> solid) {
+        final double[] hand = flat(anchor[0] - feet[0], anchor[2] - feet[2]);
+        double[] ahead = flat(look[0], look[2]);
+        // Never over your shoulder, away from the hand.
+        if (hand != null && ahead != null && hand[0] * ahead[0] + hand[1] * ahead[1] < 0) ahead = null;
+        // A little past the hand is best, with your whole body on it.
+        for (double past : new double[] {0.35, 0.15, 0.55}) {
+            for (double[] way : new double[][] {hand, ahead}) {
+                if (way == null) continue;
+                final double[] spot = spot(feet, level - above, anchor, anchor[0] + way[0] * past,
+                        anchor[2] + way[1] * past, solid);
+                if (spot != null) return spot;
+            }
+        }
+        return null;
+    }
+
+    private static double[] flat(double x, double z) {
+        final double much = Math.hypot(x, z);
+        return much < 0.05 ? null : new double[] {x / much, z / much};
+    }
+
+    /** The top of the ledge there, no higher than most, if the body can get up and stand on it, or null. */
+    private static double[] spot(double[] feet, double most, double[] anchor, double x, double z, List<double[]> solid) {
         double top = Double.NEGATIVE_INFINITY;
         for (double[] box : solid) {
-            if (spot[0] <= box[0] || spot[0] >= box[3] || spot[2] <= box[2] || spot[2] >= box[5]) continue;
-            if (box[4] >= anchor[1] - 0.4 && box[4] <= anchor[1] + 0.35) top = Math.max(top, box[4]);
+            if (x <= box[0] || x >= box[3] || z <= box[2] || z >= box[5]) continue;
+            if (box[4] >= anchor[1] - 0.4 && box[4] <= anchor[1] + TOP_ABOVE) top = Math.max(top, box[4]);
         }
-        if (top <= feet[1] + 0.05) return null;  // none, or you're up there already
-        spot[1] = top;
-        final double[] above = {feet[0], top, feet[2]};
+        if (top <= feet[1] + 0.05 || Math.max(top, anchor[1]) > most) return null;  // none, up there already, or too low yet
         // From where you hang up to the ledge's height, across, and standing there.
         // Your body may touch the wall you hang on, so going up it's a bit slimmer.
         final double[] rise = body(feet, HALF - 0.08);
@@ -148,10 +193,10 @@ public final class ClimbMath {
         if (hits(rise, solid)) return null;
         for (int i = 1; i <= 4; i++) {
             final double t = i / 4.0;
-            if (hits(body(new double[] {above[0] + (spot[0] - above[0]) * t, top + 0.02,
-                    above[2] + (spot[2] - above[2]) * t}, HALF - 0.08), solid)) return null;
+            if (hits(body(new double[] {feet[0] + (x - feet[0]) * t, top + 0.02, feet[2] + (z - feet[2]) * t},
+                    HALF - 0.08), solid)) return null;
         }
-        return spot;
+        return new double[] {x, top, z};
     }
 
     /** The speed on the way over a ledge: up beside it, then onto it. Null once there. */

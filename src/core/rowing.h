@@ -111,6 +111,7 @@ struct Rowing {
         MoveKeys keys;
         bool sprint = false;
         bool took[2] = {};          // by hand, just now
+        float missed[2] = {};       // by hand: it closed on nothing, this far from the nearest handle
         float splash[2] = {};       // by oar, 0..1: its blade just went in, this hard
         float drag[2] = {};         // by oar, 0..1: how hard the water pulls on it
     };
@@ -143,6 +144,7 @@ struct Rowing {
                 if (holder[oar] < 0 && away < best) best = away, near_[hand] = oar;
             }
             if (pressed && nearest < kMissed) grip[hand] = true;
+            if (pressed && near_[hand] < 0) out.missed[hand] = nearest;
             if (!pressed || near_[hand] < 0) continue;
             holder[near_[hand]] = hand;
             grip[hand] = out.took[hand] = true;
