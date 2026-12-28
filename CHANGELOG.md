@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Reload a crossbow by hand: hold your other hand's trigger at the yellow spot,
+  pull the string back until it clicks, and Hytale loads the arrows. That trigger
+  does nothing else until you let go. Just touching the spot, squeezing the grip
+  there or crouching no longer reloads. "Pull a crossbow's string back to reload"
+  (VR menu) turns it off. Not tried in a headset yet.
+- A bow held sideways shoots where its arrow points. The arrow lies on top of the
+  bow hand, but shots went from hand to hand, so they landed to the left of it
+  (and a little low with the bow upright). Not tried in a headset yet.
 - Make weapons by hand at the Blacksmith's Anvil: touch it with a metal bar and
   the bar lies on it, with the weapons that metal makes floating above. Touch one,
   squeeze a grip at the anvil for a hammer (or bring your own builder's hammer),

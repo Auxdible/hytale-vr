@@ -614,11 +614,6 @@ void test_item_shape() {
               "a shield's front faces out from either hand");
     }
     {
-        ReloadTouch touch;
-        check(!touch.step(0.05f), "a hand already at the reload spot doesn't reload");
-        check(!touch.step(0.3f) && !touch.step(0.1f) && touch.step(0.07f), "reaching the spot reloads");
-        check(!touch.step(0.05f) && !touch.step(0.12f) && !touch.step(0.05f), "once, until the hand leaves");
-        check(!touch.step(0.2f) && touch.step(0.05f), "and again after it left");
         check(reload_spot(0.4f).y < 0 && reload_spot(0.4f).z > 0.1f, "the spot is over the stock, ahead of the grip");
     }
     {
@@ -2045,6 +2040,33 @@ void test_two_hands() {
                                   box_part("Rope-Bot", {0, -10, -14}, {0, 0, 0}, {1, 20, 1})));
         check(bow.bow && bow.has_spot && near(bow.spot.z, -14) && near(bow.spot.y, 0), "a bow's string is found");
     }
+    // Drawn, a shot goes where the arrow points, however the bow is held.
+    {
+        const held::HeldItem bow = make_item(
+            "bow", attachment("R-Attachment", {0, 0, 0},
+                              box_part("Rope-Top", {0, 10, -14}, {0, 0, 0}, {1, 20, 1}) + "," +
+                                  box_part("Rope-Bot", {0, -10, -14}, {0, 0, 0}, {1, 20, 1}) + "," +
+                                  box_part("ARROW-PLACEHOLDER", {0, 0, 0}, {0, 0, 0}, {40, 1, 1})));
+        const float unit = 0.01f;
+        held::ItemState state;
+        state.nocked = true;
+        state.nock = {0, 0, -30};
+        std::vector<blocky::Vertex> all;
+        held::pose_item(bow, state, all);
+        const size_t part = all.size() / 3;  // the last of three boxes
+        const blocky::Bounds arrow =
+            blocky::bounds_of(std::vector<blocky::Vertex>(all.end() - static_cast<std::ptrdiff_t>(part), all.end()));
+        // Pointed away from you (-z), its top up, then to the right.
+        for (const float roll : {0.0f, 1.5707963f}) {
+            const Mat4 held = translation({0.2f, 1.4f, -0.5f}) * rotation_z(-roll) * rotation_y(3.14159265f) *
+                              scale({unit, unit, unit});
+            const Vec3 grip = position_of(held), fingers = transform_point(held, state.nock);
+            const Vec3 shot = arrow_line(grip, fingers, transform_point(held, held::arrow_rest(bow)));
+            const Vec3 drawn = normalize(transform_point(held, arrow.center()) - fingers);
+            check(near(length(shot - drawn), 0) && shot.z < -0.9f, "a shot goes along the arrow as it's drawn");
+            if (roll > 0) check(shot.x > 0.1f && near(shot.y, 0), "right of the line between the hands, held sideways");
+        }
+    }
 }
 
 // Draws a bow for a while at a pull, lets go, and says after how long Hytale's
@@ -2339,6 +2361,35 @@ void test_view_cover() {
 static void test_strings() {
     using namespace hvr;
     const float dt = 1.0f / 72;
+    {
+        StringPull hand;
+        check(!hand.step(true, false, false, true, 0.2f).took && !hand.holding, "touching the string does nothing");
+        hand.step(true, true, true, false, 0.2f);
+        hand.step(true, true, false, true, 0.2f);
+        check(!hand.holding, "nor does a trigger already down on the way there");
+        hand.step(true, false, false, true, 0.2f);
+        check(hand.step(true, true, true, true, 0.2f).took && hand.holding, "the trigger takes it");
+        check(!hand.step(true, true, false, false, 0.14f).locked && near(hand.back, 0.5f), "the string follows the hand");
+        CrossbowString x;
+        x.step(0, false, true, dt);
+        x.step(0, false, true, dt, hand.back);
+        check(near(x.back, 0.5f) && !x.arrow, "as it's drawn");
+        check(hand.step(true, true, false, false, 0.03f).locked, "all the way back, it reloads");
+        check(!hand.step(true, true, false, false, 0.2f).locked && !hand.step(true, true, false, false, 0.0f).locked &&
+                  hand.holding && hand.back == 1, "once, and the trigger stays the string's");
+        check(x.step(0, true, true, dt, 1).locked && x.back == 1, "the string locks");
+        for (int i = 0; i < 80; ++i) x.step(0, false, true, dt);
+        check(x.back == 1 && !x.arrow, "let go, it waits there for Hytale's arrow");
+        x.step(1, false, true, dt);
+        check(x.arrow, "which lands on it");
+        hand.step(true, false, false, false, 0.0f);
+        hand.step(true, true, true, true, 0.2f);
+        hand.step(true, true, false, false, 0.12f);
+        hand.step(true, false, false, false, 0.12f);
+        check(!hand.holding && hand.back == 0, "let go halfway, nothing is reloaded");
+        hand.step(true, true, true, true, 0.2f);
+        check(!hand.step(false, true, false, false, 0.0f).locked && hand.holding, "put away meanwhile, the trigger still waits for you to let go");
+    }
     {
         CrossbowString x;
         x.step(0, false, true, dt);

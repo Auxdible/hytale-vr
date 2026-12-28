@@ -36,6 +36,14 @@ inline Vec3 drawn_string(Vec3 grip, Vec3 fingers) {
     return pull > kFullPower ? grip + back * (kFullPower / pull) : fingers;
 }
 
+// The way the arrow points as it's drawn: from your fingers on the string to
+// where it lies on the hand that holds the bow. That's beside the grip, toward
+// the bow's top, so with the bow held sideways it's not the way from hand to hand.
+inline Vec3 arrow_line(Vec3 grip, Vec3 fingers, Vec3 rest) {
+    const Vec3 way = rest - drawn_string(grip, fingers);
+    return length(way) > 0.01f ? normalize(way) : Vec3{0, 0, -1};
+}
+
 // The strength a pull (meters) asks for, 1 to 5. The last fifth or so of the
 // way is all full strength, so short arms and a hand at the cheek reach it.
 inline int bow_strength(float pull) {

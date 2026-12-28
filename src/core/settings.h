@@ -171,10 +171,11 @@ struct Settings {
     // once Hytale has counted its 1.2 seconds. Needs the server plugin.
     bool quick_bow = true;
     // Pointing a crossbow at the floor for a moment reloads it (Ability 4),
-    // the way a real one is cocked with its front on the ground.
+    // the way a real one is cocked with its front on the ground. Not while crouching.
     bool crossbow_floor_reload = true;
-    // So does your other hand on the yellow spot over its stock.
-    bool crossbow_touch_reload = true;
+    // So does taking its string at the yellow spot with your other hand's
+    // trigger and pulling it back.
+    bool crossbow_string_reload = true;
     // A spyglass raised to your eye zooms by this much (1 = off), as Hytale's zoom does.
     float spyglass_zoom = 4.0f;
 

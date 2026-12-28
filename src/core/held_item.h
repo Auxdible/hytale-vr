@@ -105,6 +105,9 @@ struct HeldItem {
 // the item's units. Hytale puts every gun's at one height above the hand.
 // 0 for what has no such flash.
 float flash_shift(const HeldItem& item);
+// Where a drawn bow's arrow lies: on top of the hand that holds the bow, not
+// through it. In the item's axes and units.
+inline Vec3 arrow_rest(const HeldItem& item) { return {0, item.fist_top + 1, 0}; }
 
 // Which animations of the item's set are for which clip, best first. Only one
 // that moves the item's own parts is any use.

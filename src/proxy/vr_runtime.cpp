@@ -401,6 +401,8 @@ BowDraw g_bow;
 int g_bow_asked = -1;            // what the plugin was last told about quick bows, -1 for nothing
 uint64_t g_quick_bow_since = 0;  // when it made them quick, 0 while they aren't
 Vec3 g_bow_way{0, 0, -1};  // where it pointed when you let go, standing space
+bool g_arrow_rest_known = false;
+Vec3 g_arrow_rest;         // where the arrow lies on the bow hand as last drawn, in that controller's frame
 Vec3 g_string_at;          // where its string is, in the bow hand's controller's frame
 bool g_string_known = false;
 // What the triggers do with the held item, for its own animations.
@@ -732,6 +734,17 @@ struct Barrel {
     Vec3 from, way, muzzle;  // muzzle in standing space, for the line to the target
 } g_barrel;
 
+// The way a drawn bow's arrow points and where it leaves the bow, standing
+// space: as it's drawn, else from hand to hand. False with the hands too close
+// together to say.
+bool arrow_ray(const Settings& s, int bow_hand, Vec3& from, Vec3& way) {
+    const Vec3 grip = hand_point(s, bow_hand), fingers = hand_point(s, 1 - bow_hand);
+    from = g_arrow_rest_known ? transform_point(g_view.hands[bow_hand].pose, g_arrow_rest) : grip;
+    if (length(grip - fingers) <= 0.08f) return false;
+    way = arrow_line(grip, fingers, from);
+    return true;
+}
+
 // The ray an action goes along, standing space: from the item hand, along
 // something pointed, or for a drawn bow through the string hand's pull.
 bool action_ray(const Settings& s, bool drawing, Vec3& origin, Vec3& direction) {
@@ -743,11 +756,10 @@ bool action_ray(const Settings& s, bool drawing, Vec3& origin, Vec3& direction) 
     const HandView& string = g_view.hands[1 - hand];
     if (g_held_kind == "bow" && drawing && g_bow.letting_go) {
         direction = g_bow_way;
+        if (g_arrow_rest_known) origin = transform_point(view.pose, g_arrow_rest);
     } else if (g_held_kind == "bow" && drawing && string.valid) {
         // Along the arrow as it's drawn: from your fingers past the bow hand.
-        const Vec3 pull = hand_point(s, hand) - hand_point(s, 1 - hand);
-        origin = hand_point(s, hand);
-        if (length(pull) > 0.08f) direction = normalize(pull);
+        arrow_ray(s, hand, origin, direction);
     } else if (g_barrel.known && aimed_kind()) {
         // Along the barrel, however both your hands hold it, not along the
         // controller. The one worked out last frame moves on with your hand.
@@ -1096,8 +1108,11 @@ bool hand_pose(int hand, Mat4& pose) {
     return true;
 }
 
-bool g_reload_near = false;     // your other hand is at a crossbow's reload spot
-bool g_reload_touched = false;  // and just got there: reload
+Vec3 g_other_at;                // your other hand's place on the item
+bool g_other_known = false;
+bool g_reload_near = false;     // your other hand is at a crossbow's string, or pulling it
+StringPull g_string_pull;       // that hand's trigger on the string
+bool g_string_grip = false;     // its grip was squeezed there too, as part of the fist
 bool g_two_hand_near = false;  // your other hand is close enough to the handle to take hold
 GrabButton g_grab;             // the other hand's grip button
 
@@ -1317,7 +1332,8 @@ void drop_controller_state() {
     g_chord = GripChord{};
     g_radial_key = RadialKey{};
     g_touch.key = g_offhand_frames = 0;
-    g_plugin_click = g_reload_touched = g_crouch_key = g_stand_to_eat = false;
+    g_plugin_click = g_string_grip = g_crouch_key = g_stand_to_eat = false;
+    g_string_pull = StringPull{};
     g_sprinting = g_stick_moving = false;
     g_scroll = 0;
 }
@@ -1657,6 +1673,11 @@ void controls(const FrameContext& context, float dt) {
     const int free_hand = 1 - item_hand(s);
     const bool grabbing = g_grab.step(boolean(free_hand == 0 ? g_actions.crouch : g_actions.hotbar_next).down,
                                       chord_world && g_two_hand_near);
+    // A fist closed around a crossbow's string squeezes the grip as well; that
+    // doesn't crouch or interact either.
+    const Pressed string_grip = boolean(free_hand == 0 ? g_actions.crouch : g_actions.hotbar_next);
+    if (!string_grip.down) g_string_grip = false;
+    else if (chord_world && string_grip.pressed && g_reload_near) g_string_grip = true;
     // Either grip takes hold of a block that hand is at, and then does nothing
     // else either. The item goes first.
     {
@@ -1666,7 +1687,7 @@ void controls(const FrameContext& context, float dt) {
         // Your body comes before a wall behind you, but not while you climb.
         bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
         const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
-                                g_bow.nocked || g_bow.drawn;
+                                g_bow.nocked || g_bow.drawn || g_string_grip;
         const bool for_hammer[2] = {at_rest[0] && !g_body.holding[0] && !g_hands_on.holding[0],
                                     at_rest[1] && !g_body.holding[1] && !g_hands_on.holding[1]};
         craft_by_hand(s, down, for_hammer, playing && !g_gliding && !g_climb.moving(), dt);
@@ -1683,9 +1704,10 @@ void controls(const FrameContext& context, float dt) {
             free[1] && !g_body.holding[1] && !g_catch[1].caught && !g_hands_on.holding[1] && !g_anvil.gripped[1]};
         move_by_hands(s, down, may_hold, playing, dt);
     }
-    const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0] &&
-                             !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0] && !g_anvil.gripped[0];
-    const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) &&
+    const bool crouch_grip = boolean(g_actions.crouch).down && !((grabbing || g_string_grip) && free_hand == 0) &&
+                             !g_climb.grip[0] && !g_body.holding[0] && !g_catch[0].caught &&
+                             !g_hands_on.holding[0] && !g_anvil.gripped[0];
+    const bool right_grip = boolean(g_actions.hotbar_next).down && !((grabbing || g_string_grip) && free_hand == 1) &&
                             !g_climb.grip[1] && !g_body.holding[1] && !g_catch[1].caught &&
                             !g_hands_on.holding[1] && !g_anvil.gripped[1];
     const bool chord_grip = chord_world && right_grip;
@@ -1928,7 +1950,16 @@ void controls(const FrameContext& context, float dt) {
         g_swing.pending[0] = g_swing.pending[1] = false;
     }
     bool primary = (s.left_handed ? left_trigger.down : right_trigger.down) || g_swing.click_frames > 0;
-    bool use = s.left_handed ? right_trigger.down : left_trigger.down;
+    // At a crossbow's string your other hand's trigger takes the string, and
+    // until you let go of it, it isn't Hytale's use button.
+    const Pressed& other_trigger = s.left_handed ? right_trigger : left_trigger;
+    const bool can_pull = s.crossbow_string_reload && g_held_kind == "crossbow" && g_other_known && g_world_frame &&
+                          !pointer_mode && !context.menu_open && context.game_relative;
+    const StringPull::Out string_pull =
+        g_string_pull.step(can_pull, other_trigger.down, other_trigger.pressed, g_reload_near, g_other_at.z);
+    if (string_pull.took) haptic(s, 1 - item_hand(s), 0.03f, 180.0f, 0.5f);
+    if (string_pull.locked) haptic(s, 1 - item_hand(s), 0.07f, 180.0f, 0.9f);
+    bool use = other_trigger.down && !g_string_pull.holding;
     // A pull of the trigger strikes with a weapon at once, and holding it on
     // charges the weapon's held move (see TriggerStrike).
     const Pressed& attack_trigger = s.left_handed ? left_trigger : right_trigger;
@@ -2005,8 +2036,8 @@ void controls(const FrameContext& context, float dt) {
         const Vec3 to_you = position_of(g_hmd) - grip;
         const Vec3 at = g_string_known ? transform_point(bow.pose, g_string_at)
                                        : grip + (length(to_you) > 0.01f ? normalize(to_you) * 0.06f : Vec3{});
-        const Vec3 way = grip - fingers;
-        if (g_bow.nocked && tracked && grab.down) g_bow_way = length(way) > 0.08f ? normalize(way) : g_bow_way;
+        Vec3 leaves;
+        if (g_bow.nocked && tracked && grab.down) arrow_ray(s, holder, leaves, g_bow_way);
         // Hytale has had a moment to take the new steps in.
         if (!g_bow.nocked && !g_bow.drawn)
             g_bow.quick = g_quick_bow_since && GetTickCount64() - g_quick_bow_since > 500;
@@ -2051,7 +2082,7 @@ void controls(const FrameContext& context, float dt) {
     }
     if (in_world && g_held_kind != "bow") {
         if (arm_throws ? stab : attack_trigger.pressed && !quick) g_taps.primary = 4;
-        if ((s.left_handed ? right_trigger : left_trigger).pressed) g_taps.use = 4;
+        if (other_trigger.pressed && !g_string_pull.holding) g_taps.use = 4;
         primary = primary || g_taps.primary > 0;
         use = use || g_taps.use > 0;
     } else {
@@ -2331,6 +2362,9 @@ void controls(const FrameContext& context, float dt) {
             const float y = normalize(transform_direction(bow.pose, {0, 0, -1})).y;
             down_for = y < -0.94f ? down_for + dt : 0;
             if (y > -0.7f) reload_armed = true;
+            // Crouching tips it down by itself; that's not asking for a reload.
+            // Nor is it while your other hand is already pulling the string.
+            if (g_crouch_key || g_hytale_crouched || g_string_pull.holding) reload_armed = false;
             if (reload_armed && down_for > 0.4f) {
                 reload_armed = false;
                 ability_frames[3] = 4;
@@ -2340,14 +2374,13 @@ void controls(const FrameContext& context, float dt) {
             down_for = 0;
         }
     }
-    // So does your other hand on the marked spot (see crossbow_reload_spot).
-    if (g_reload_touched && play && !pointer_mode && g_world_frame) ability_frames[3] = 4;
+    // So does pulling its string all the way back.
+    if (string_pull.locked && play) ability_frames[3] = 4;
     // Hytale loads an empty one when you pull its trigger, too.
     if (g_held_kind == "crossbow" && play && !pointer_mode &&
         (ability_frames[3] == 4 || (g_unloaded && (s.left_handed ? left_trigger : right_trigger).pressed)))
         g_reload_started = true;
     if (ability_frames[3] == 4) logf("Pressing Ability 4 (scancode %d)", s.key_ability4);
-    g_reload_touched = false;
     if (chord.rotate_block) rotate_frames = 4;
     if (chord.pick_block) pick_frames = 4;
     g_offhand_key = s.key_offhand;
@@ -2849,8 +2882,6 @@ struct GripPlaces {
     float tip = 0, tail = 0;
 } g_places;
 int g_show_areas = 0;  // frames left to show every area, for the menu
-Vec3 g_other_at;       // your other hand's place on the item
-bool g_other_known = false;
 
 void find_places(const Settings& s, stereo::EyeSetup& setup, int main) {
     GripPlaces& p = g_places;
@@ -2927,11 +2958,10 @@ void find_places(const Settings& s, stereo::EyeSetup& setup, int main) {
 }
 
 // A yellow mark where your other hand goes besides holding the item: a bow's
-// string, to take it with the trigger, or over a crossbow's stock, where a
-// touch presses Hytale's own reload. The crossbow's shows while it's empty,
+// string, or over a crossbow's stock, to take its string and pull it back for
+// Hytale's own reload. Both with the trigger. The crossbow's shows while it's empty,
 // and with arrows still in it once you point it down or bring that hand near.
 void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
-    static ReloadTouch touch;
     static bool near_string = false;
     const GripPlaces& p = g_places;
     const int off = 1 - main;
@@ -2939,10 +2969,7 @@ void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
     g_view.reload_area = 0;
     g_view.reload_label = false;
     g_reload_near = g_string_known = false;
-    if (!g_world_frame || !p.known || !p.has_spot || !g_other_known) {
-        touch = ReloadTouch{};
-        return;
-    }
+    if (!g_world_frame || !p.known || !p.has_spot || !g_other_known) return;
     const Mat4 axes = g_hmd * setup.grip[main] * p.to_grip;
     const Vec3 size = Vec3{0.05f, bow ? 0.12f : 0.05f, bow ? 0.05f : 0.1f};
     g_view.reload_area_model = axes * translation(p.spot) * scale(size);
@@ -2955,20 +2982,19 @@ void mark_spot(const Settings& s, const stereo::EyeSetup& setup, int main) {
         near_string = in_reach;
         if (!g_bow.nocked && !g_bow.drawn)
             g_view.reload_area = in_reach ? 1.0f : 0.6f * std::clamp((0.55f - apart) / 0.2f, 0.0f, 1.0f);
-    } else if (!s.crossbow_touch_reload || g_shield_ready) {
-        touch = ReloadTouch{};
+    } else if (!s.crossbow_string_reload || g_shield_ready) {
+        near_string = false;
+    } else if (g_string_pull.holding) {
+        g_reload_near = near_string = true;
     } else if (g_two_hands) {
         // Both hands hold it: only show where one has to go next.
-        touch = ReloadTouch{};
+        near_string = false;
         if (g_can_reload && g_unloaded) g_view.reload_area = 0.6f;
     } else {
-        const bool touched = touch.step(apart);
+        g_reload_near = g_can_reload && apart < 0.14f;
+        if (g_reload_near && !near_string) haptic(s, off, 0.015f, 160.0f, 0.25f);
+        near_string = g_reload_near;
         if (g_can_reload) {
-            g_reload_near = apart < 0.14f;
-            if (touched && g_show_areas <= 0) {
-                g_reload_touched = true;
-                haptic(s, off, 0.1f, 80.0f, 0.6f);
-            }
             const bool lowered = normalize(transform_direction(axes, {0, 0, 1})).y < -0.5f;
             g_view.reload_area = g_reload_near             ? 1.0f
                                  : g_unloaded || lowered ? 0.6f
@@ -3139,12 +3165,16 @@ void step_item(const Settings& s, ItemInHand& in, int hand, float dt) {
     if (in.loaded->item.info.kind != "crossbow") return;
     // Older plugins only say whether it's empty.
     const int arrows = g_held.max_loaded > 0 ? g_held.loaded : g_unloaded ? 0 : 1;
-    const CrossbowString::Out string = in.string.step(arrows, g_reload_started, g_held.endless || g_held.spare != 0, dt);
+    const CrossbowString::Out string = in.string.step(arrows, g_reload_started, g_held.endless || g_held.spare != 0, dt,
+                                                         g_string_pull.holding ? g_string_pull.back : -1.0f);
     g_reload_started = false;
     state.cocked = in.string.back;
     state.arrow = in.string.arrow;
     state.glow = in.string.glow;
-    if (string.notch) haptic(s, hand, 0.015f, 120.0f, 0.15f + 0.3f * in.string.back);
+    if (string.notch) {
+        haptic(s, hand, 0.015f, 120.0f, 0.15f + 0.3f * in.string.back);
+        if (g_string_pull.holding) haptic(s, 1 - hand, 0.015f, 120.0f, 0.25f + 0.4f * in.string.back);
+    }
     if (string.locked) haptic(s, hand, 0.05f, 180.0f, 0.9f);
     if (string.loaded) haptic(s, hand, 0.02f, 200.0f, 0.4f);
 }
@@ -3184,6 +3214,7 @@ void close_fist(const Settings& s, int hand, const Mat4& palm, const Mat4& axes,
 // around them.
 void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     const float unit = item_unit(s);
+    if (!g_items[main].loaded || !g_items[main].loaded->item.bow) g_arrow_rest_known = false;
     for (int hand = 0; hand < 2; ++hand) {
         ItemInHand& in = g_items[hand];
         if (!in.loaded) continue;
@@ -3234,6 +3265,9 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
             mesh = axes * moved * translation({0, s.bow_grip * s.item_size, 0});
             if (in.state.nocked) {
                 in.state.nock = transform_point(inverse_rigid(mesh), fingers) * (1 / unit);
+                g_arrow_rest = transform_point(inverse_rigid(g_view.hands[hand].pose),
+                                               transform_point(mesh, held::arrow_rest(item) * unit));
+                g_arrow_rest_known = true;
                 // The limbs bend as far as Hytale has drawn, so you see a shot
                 // gain its strength even when you pull faster than that. They
                 // are all the way back, and the string lights up, at full strength.

@@ -523,7 +523,8 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Bows are ready as fast as you pull", &s.quick_bow);
     hint("Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull. Needs the server plugin.");
     changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);
-    changed |= ImGui::Checkbox("Touch a crossbow's yellow spot to reload", &s.crossbow_touch_reload);
+    changed |= ImGui::Checkbox("Pull a crossbow's string back to reload", &s.crossbow_string_reload);
+    hint("Hold your other hand's trigger at the yellow spot and pull back.");
     changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.0f, 8.0f, "%.1fx");
     hint("Raise a spyglass to your eye to look through it.");
     if (changed) app::settings_changed();
@@ -588,6 +589,7 @@ void tab_controls(Settings& s) {
         {"Left grip", "Crouch"},
         {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
         {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
+        {"Other hand's trigger, on a crossbow's yellow spot", "Take the string; pull back to reload"},
         {"Either grip, behind a shoulder", "Take out the weapon that hangs there; again to put it back"},
         {s.left_handed ? "Left grip at a hip, then pull" : "Right grip at a hip, then pull", "Take out a tool; again to put it back"},
         {"Either grip, at a door, chest, bench or plant", "Use or pick it"},
