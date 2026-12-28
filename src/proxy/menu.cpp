@@ -452,7 +452,10 @@ void tab_world(Settings& s) {
              : "Server plugin not connected: swings are a left click. It's installed for single player worlds.");
     changed |= ImGui::Checkbox("Ammo count beside bows, crossbows and guns", &s.show_ammo);
     changed |= ImGui::Checkbox("Hold the map in your other hand", &s.held_map);
-    if (s.held_map) changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
+    if (s.held_map) {
+        changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
+        changed |= ImGui::Checkbox("Button hints on the map", &s.map_hints);
+    }
     changed |= ImGui::Checkbox("Health, stamina and time on your wrist", &s.wrist_display);
     if (s.wrist_display) {
         hint(s.left_handed ? "Turn the back of your right wrist to your eyes, like a watch. Needs the server plugin."

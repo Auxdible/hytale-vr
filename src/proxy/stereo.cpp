@@ -319,6 +319,7 @@ bool g_composited = false;
 bool g_hud_since_composite = false;
 bool g_page_drawn = false;   // one of Hytale's full screens (map, chapters) went on the panel this frame
 bool g_tiles_drawn = false;  // squares of its map were drawn
+Mat4 g_map_view;             // chunks to clip space, as they were
 bool g_world_drawn = false;  // something was drawn with Hytale's camera into its 3D targets this frame
 int g_stereo_draws = 0, g_composites = 0;
 Mono g_mono;
@@ -1757,6 +1758,7 @@ FrameResult end_frame(int window_w, int window_h) {
         result.hud_fbo = g_hud.fbo();
         result.page = g_page_drawn;
         result.map_tiles = g_tiles_drawn;
+        result.map_view = g_map_view;
         result.width = g_window_w;
         result.height = g_window_h;
         fill_view(result);
@@ -2419,7 +2421,14 @@ bool draw_begin(GLenum mode, GLsizei count) {
     if (!active()) return false;
     if (t.program) {
         note_first_person_draw(count);
-        if (!g_tiles_drawn && program_info(t.program).map_tiles) g_tiles_drawn = true;
+        if (!g_tiles_drawn && program_info(t.program).map_tiles) {
+            g_tiles_drawn = true;
+            for (UniformPatch& patch : program_info(t.program).patches) {
+                if (patch.kind != PatchKind::ViewProjection) continue;
+                if (!patch.have_mono) fetch_mono(t.program, patch);
+                g_map_view = mat_at(patch.mono);
+            }
+        }
     }
     // Simulation passes (transform feedback with rasterizing off) must run once.
     if (mode == gl::POINTS && cap_enabled(0x8C89 /* RASTERIZER_DISCARD */)) {

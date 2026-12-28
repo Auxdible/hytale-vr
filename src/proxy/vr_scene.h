@@ -56,6 +56,8 @@ struct LooseLabel {
 struct SceneView {
     Screen screen;
     bool sheet = false;  // the screen is a map held in a hand: paper around and behind it
+    const AmmoPicture* sheet_hints = nullptr;  // what's written along its top
+    uint64_t sheet_hints_serial = 0;           // changes with the picture
     bool floor = true;
     Vec3 eye;
     HandView hands[2];
@@ -180,6 +182,7 @@ private:
         uint64_t image = 0;  // the serial of what's on the GPU
     } ammo_label_, reload_label_, wrist_label_;
     std::vector<Label> loose_labels_;
+    Label sheet_label_;
     void draw_label(Label& label, const Mat4& vp, const Mat4& model, const AmmoPicture* picture, uint64_t serial);
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;

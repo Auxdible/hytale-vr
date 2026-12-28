@@ -91,6 +91,7 @@ struct FrameResult {
     GLuint hud_fbo = 0;
     bool page = false;       // one of Hytale's full screens (map, chapters) is on the panel
     bool map_tiles = false;  // squares of its map were drawn
+    Mat4 map_view;           // and from chunks (x, z) to where on the map they went, in clip space
     int width = 0, height = 0;
     // The depth Hytale drew the world (and the held item) into this frame, per
     // eye, so your hands can be drawn in it and hide behind blocks: its

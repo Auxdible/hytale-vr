@@ -9,6 +9,7 @@
 #include "../src/core/controls.h"
 #include "../src/core/damage_buzz.h"
 #include "../src/core/held_map.h"
+#include "../src/core/map_controls.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/gaze_cull.h"
 #include "../src/core/guard_pose.h"
@@ -124,6 +125,133 @@ void test_held_map() {
     for (int i = 0; i < 100; ++i) watch.step(true, false);
     check(watch.open, "and stays open when they aren't drawn again");
     check(!watch.step(false, false) && !watch.step(true, false), "then the inventory isn't the map");
+}
+
+// Hytale's side of the map: the left button drags it, the wheel zooms it.
+struct FakeMap {
+    float x = 0, y = 0;  // how far it was dragged, in views
+    int zoom = 0, presses = 0, right_clicks = 0, middle_clicks = 0;
+    bool mixed = false;  // the wheel turned with the button held
+    float u = 0.5f, v = 0.5f;
+    bool left = false, right = false, middle = false;
+
+    void take(const hvr::MapControls::Out& out, float laser_u, float laser_v) {
+        const float nu = out.cursor ? out.u : laser_u, nv = out.cursor ? out.v : laser_v;
+        if (left && out.left) x += nu - u, y += nv - v;
+        presses += out.left && !left;
+        right_clicks += out.right && !right;
+        middle_clicks += out.middle && !middle;
+        mixed |= out.left && out.wheel;
+        zoom += out.wheel;
+        u = nu, v = nv;
+        left = out.left, right = out.right, middle = out.middle;
+    }
+};
+
+void test_map_controls() {
+    using namespace hvr;
+    const float dt = 1.0f / 72;
+    using In = MapControls::In;
+    {
+        MapControls c;
+        FakeMap map;
+        In in;
+        in.hovering = in.main_trigger = true;
+        for (int i = 0; i <= 20; ++i) map.take(c.step(in, dt), 0.3f + 0.01f * static_cast<float>(i), 0.5f);
+        check(near(map.x, 0.2f) && map.presses == 1, "the trigger drags the map with the laser");
+        in.zoom = -1;
+        for (int i = 0; i < 72; ++i) map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(map.zoom <= -8 && !map.mixed && !map.left, "and it zooms with the trigger held");
+        in.zoom = 0;
+        for (int i = 0; i < 30; ++i) map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(map.left && map.presses == 2, "then holds on again");
+    }
+    {
+        MapControls c;
+        FakeMap map;
+        In in;
+        in.hovering = in.main_trigger = true;
+        in.hands_apart = 0.4f;
+        map.take(c.step(in, dt), 0.5f, 0.5f);
+        in.other_trigger = true;
+        for (int i = 0; i < 40; ++i) in.hands_apart -= 0.005f, map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(map.zoom <= -3 && !map.mixed, "hands together zoom out");
+        for (int i = 0; i < 40; ++i) in.hands_apart += 0.005f, map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(std::abs(map.zoom) <= 1, "and apart back in");
+        in.main_trigger = false;
+        for (int i = 0; i < 20; ++i) map.take(c.step(in, dt), 0.5f, 0.5f);
+        in.other_trigger = false;
+        for (int i = 0; i < 20; ++i) map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(!map.right_clicks, "which opens no menu");
+        in.other_trigger = true;
+        map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(!map.right, "the other trigger alone waits");
+        in.other_trigger = false;
+        for (int i = 0; i < 20; ++i) map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(map.right_clicks == 1, "and clicks as it's let go");
+        in.marker = true;
+        map.take(c.step(in, dt), 0.5f, 0.5f);
+        in.marker = false;
+        for (int i = 0; i < 20; ++i) map.take(c.step(in, dt), 0.5f, 0.5f);
+        check(map.middle_clicks == 1, "a marker is one middle click");
+    }
+    {
+        MapControls c;
+        FakeMap map;
+        In in;
+        in.move_x = 1;  // the laser is off the map
+        for (int i = 0; i < 144; ++i) map.take(c.step(in, dt), 0.9f, 0.9f);
+        check(map.x < -1.0f && near(map.y, 0) && map.presses >= 2, "stick right shows what's to the right");
+        in.zoom = 1;
+        for (int i = 0; i < 72; ++i) map.take(c.step(in, dt), 0.9f, 0.9f);
+        check(map.zoom >= 8 && !map.mixed && near(map.u, 0.5f), "zooming off the map does so around its middle");
+        in = {};
+        for (int i = 0; i < 30; ++i) map.take(c.step(in, dt), 0.9f, 0.9f);
+        check(!map.left, "nothing stays held");
+    }
+    for (const bool upside_down : {false, true}) {
+        MapControls c;
+        FakeMap map;
+        In in;
+        bool done = false, lost = false;
+        in.offset_known = true;
+        for (int i = 0; i < 72 * 6 && !done; ++i) {
+            in.center = i == 0;
+            in.right = 1.3f - map.x;
+            in.down = upside_down ? 0.4f + map.y : -0.4f - map.y;
+            const MapControls::Out out = c.step(in, dt);
+            map.take(out, 0.9f, 0.9f);
+            done = out.centered;
+            lost |= out.lost;
+        }
+        check(done && !lost && std::fabs(map.x - 1.3f) < 0.03f && std::fabs(map.y + 0.4f) < 0.03f,
+              upside_down ? "also from an upside-down picture" : "you come to the middle");
+    }
+    {
+        MapControls c;
+        FakeMap map;
+        In in;
+        in.offset_known = in.center = true;
+        in.right = 0.5f;
+        bool lost = false;
+        for (int i = 0; i < 300; ++i) {
+            const MapControls::Out out = c.step(in, dt);
+            map.take(out, 0.9f, 0.9f);
+            in.center = false;
+            lost |= out.lost;
+        }
+        check(lost && !c.centering() && map.presses <= 3 && !map.left, "a map that won't move is left alone");
+    }
+    // 4 chunks to a view, looking at chunk (10, 20).
+    Mat4 view = scale({0.5f, -0.5f, 1}) * translation({-10, -20, 0});
+    float right, down;
+    map_offset(view, 11, 20, right, down);
+    check(near(right, -0.25f) && near(down, 0), "a spot to the right comes in by dragging left");
+    map_offset(view, 10, 22, right, down);
+    check(near(right, 0) && near(down, -0.5f), "and one below by dragging up");
+    const AmmoPicture hints = draw_map_hints({"A: FIND ME", "ZOOM"});
+    check(hints.width > 0 && hints.rgba.size() == static_cast<size_t>(hints.width * hints.height * 4), "hints are drawn");
+    for (char c = 'A'; c <= 'Z'; ++c) check(glyph(c) != nullptr, "every letter can be written");
 }
 
 void test_rigid_inverse() {
@@ -2665,6 +2793,7 @@ int main() {
     test_view_cover();
     test_screen_placement_and_hits();
     test_held_map();
+    test_map_controls();
     test_rigid_inverse();
     test_stick();
     test_settings_round_trip();

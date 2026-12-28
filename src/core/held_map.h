@@ -1,6 +1,11 @@
 // Hytale's map as a sheet of paper in your hand, in place of the panel.
 #pragma once
 
+#include <string>
+#include <vector>
+
+#include "ammo_label.h"
+#include "glyphs.h"
 #include "vrmath.h"
 
 namespace hvr {
@@ -42,5 +47,39 @@ private:
     static constexpr int kKeep = 10;  // frames: the cursor can come a moment after the squares
     int since_tiles_ = kKeep;
 };
+
+// The lines along the top of the sheet that say what does what: dark ink on
+// paper that stays as bright as the map does at night.
+inline AmmoPicture draw_map_hints(const std::vector<std::string>& lines) {
+    constexpr int kPixel = 4, kLine = kGlyphRows + 4;
+    constexpr uint8_t kInk[4] = {16, 8, 4, 255}, kPaper[4] = {184, 153, 107, 255};
+    AmmoPicture picture;
+    int columns = 0;
+    for (const std::string& line : lines) columns = std::max(columns, text_width(line));
+    if (!columns) return picture;
+    const int rows = kLine * static_cast<int>(lines.size());
+    picture.width = columns * kPixel;
+    picture.height = rows * kPixel;
+    picture.rgba.resize(static_cast<size_t>(picture.width * picture.height * 4));
+    for (size_t i = 0; i < picture.rgba.size(); i += 4) std::copy_n(kPaper, 4, &picture.rgba[i]);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        int left = (columns - text_width(lines[i])) / 2;
+        for (char c : lines[i]) {
+            const Glyph* g = glyph(c);
+            if (!g) continue;
+            for (int y = 0; y < kGlyphRows; ++y)
+                for (int x = 0; x < g->width; ++x) {
+                    if (!(g->rows[y] >> (g->width - 1 - x) & 1)) continue;
+                    const int row = rows - 1 - (static_cast<int>(i) * kLine + 2 + y);
+                    for (int p = 0; p < kPixel * kPixel; ++p)
+                        std::copy_n(kInk, 4,
+                                    &picture.rgba[static_cast<size_t>(((row * kPixel + p / kPixel) * picture.width +
+                                                                       (left + x) * kPixel + p % kPixel) * 4)]);
+                }
+            left += g->width + 1;
+        }
+    }
+    return picture;
+}
 
 }  // namespace hvr

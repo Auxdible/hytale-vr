@@ -61,6 +61,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hip_drop", s.hip_drop);
     visit("held_map", s.held_map);
     visit("held_map_width", s.held_map_width);
+    visit("map_hints", s.map_hints);
     visit("swing_to_hit", s.swing_to_hit);
     visit("swing_speed", s.swing_speed);
     visit("swing_trail", s.swing_trail);
