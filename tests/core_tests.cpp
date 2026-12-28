@@ -2953,6 +2953,104 @@ hvr::Backpack filled_pack() {
     return pack;
 }
 
+// The pack's other pages: Hytale's own crafting, memories and Creative library.
+void test_pack_pages() {
+    using namespace hvr;
+    Backpack pack = filled_pack();
+    check(pack.take("PACK pages 7"), "the plugin says which pages there are");
+    int id = 20;
+    Backpack::Hand hands[2];
+    const auto step = [&](Vec3 tip, bool grip, bool trigger, float dt = 0.011f) {
+        hands[1] = {true, grip, trigger, tip};
+        Backpack::Out out = pack.step(hands, id, dt);
+        for (const Backpack::Ask& a : out.asks) id = a.id;
+        return out;
+    };
+    const auto sign = [&](int which) -> const ShelfSign* {
+        for (const ShelfSign& s : pack.signs)
+            if (s.id == which) return &s;
+        return nullptr;
+    };
+    check(sign(kCraftPage) && sign(kMemoriesPage) && !sign(kItemsPage) && sign(kBagPage)->on, "a sign for each page there is");
+    check(sign(kSignActions + 4), "Hytale's buttons for the upgrade");
+    // Every sign is what a hand at its middle is at, and none is in the way of a pocket.
+    const auto clear = [&] {
+        for (size_t i = 0; i < pack.signs.size(); ++i)
+            if (sign_at(pack.signs, pack.signs[i].at) != static_cast<int>(i)) return false;
+        for (const Pocket& p : pack.pockets)
+            if (sign_at(pack.signs, p.at) >= 0) return false;
+        return true;
+    };
+    check(clear(), "signs and pockets keep apart");
+    const Vec3 crafting = sign(kCraftPage)->at;
+    step(crafting, false, false);
+    check(pack.over_sign[1] >= 0 && pack.over[1] < 0, "a hand is at the sign, not the pocket behind it");
+    Backpack::Out out = step(crafting, true, false);
+    check(out.asks.size() == 1 && out.asks[0].text == "page 1 0 0" && !out.grabbed_bag[1], "squeezed, it turns the page");
+    check(step(crafting, true, false).asks.empty(), "once");
+
+    pack.take("PACK look 3 {}"), pack.take("PACK about 3 Common\tBurns for a while.");
+    for (const char* line : {"PACK shelf 1 1 2 0 2 2", "PACK tab 0 Tools", "PACK tab 1 Survival Gear", "PACK thing 0 3 4 1 Crude Torch",
+                             "PACK part 0 0 1 9 2 Oak Log", "PACK part 0 1 1 0 1 Any Fibre", "PACK thing 1 1 1 0 Crude Bed",
+                             "PACK why 1 Recipe not discovered", "PACK note Crafting\tTouch one to see what it takes"})
+        check(pack.take(line), "a shelf's lines are the pack's");
+    check(pack.pockets.size() == 62, "nothing moves until it's all there");
+    pack.take("PACK shown");
+    check(pack.pockets.size() == 11 && pack.find({kPackShelf, 1}) && pack.find({kPackHotbar, 0})->item.name == "Iron Sword",
+          "the shelf is where the bag was, over the hotbar");
+    check(sign(kSignTabs + 1) && sign(kSignTabs + 1)->on && sign(kSignMore) && !sign(kSignActions), "with its tabs and pages");
+    check(clear(), "and those keep apart, too");
+    const auto lines = pack.panel();
+    check(lines.size() == 2 && lines[0].text == "CRAFTING" && lines[0].ink == PanelLine::Title, "the panel says what to do");
+    const Vec3 torch = pack.find({kPackShelf, 0})->at, bed = pack.find({kPackShelf, 1})->at;
+    step(torch, false, false);
+    const auto read = pack.panel();
+    check(read.size() == 6 && read[0].text == "CRUDE TORCH" && read[1].count == "4" && read[2].count == "9/2" &&
+              read[2].ink == PanelLine::Good && read[2].item == "{\"id\":\"log\"}" && read[3].ink == PanelLine::Bad &&
+              read[5].text == "BURNS FOR A WHILE.",
+          "or what a recipe makes and takes");
+    // The trigger makes one, held it makes more.
+    out = step(torch, false, true);
+    check(out.asks.size() == 1 && out.asks[0].text == "make 0 1 3" && pack.carry[1].count == 0, "the trigger makes one");
+    check(step(torch, false, true, 0.3f).asks.empty() && step(torch, false, true, 0.3f).asks.size() == 1 &&
+              step(torch, false, true, 0.2f).asks.size() == 1,
+          "and held, one after another");
+    check(step(bed, false, true, 0.3f).asks.empty() && step(torch, false, true, 0.6f).asks.empty(), "but not of what you brush past");
+    pack.take("PACK done " + std::to_string(id) + " no");
+    check(step(torch, false, false).refused[1], "you feel it when it can't be made");
+    check(step(bed, true, false).refused[1], "nor what you can't make");
+    pack.take("PACK thing 1 1 1 1 Crude Bed");
+    step(bed, false, false);
+    check(step(bed, true, false).asks.size() == 1, "until you can");
+    // Nothing carried goes on the shelf.
+    step(pack.find({-1, 0})->at, false, false), step(pack.find({-1, 0})->at, true, false);
+    out = step(bed, false, false);
+    check(out.back[1] && out.moves.empty(), "nothing goes on the shelf");
+    pack.take("PACK slot -2 0 1 9 100 -1 Oak Log");
+    pack.take("PACK shelf 0 0 0 0 1 0"), pack.take("PACK shown");
+    check(pack.pockets.size() == 62 && pack.find({-2, 0})->item.count == 9 && pack.find({-2, 2})->item.count == 98,
+          "back at the bag, everything is where it was");
+
+    // A tap of the trigger sends a stack along, holding it takes half.
+    const Vec3 logs = pack.find({-2, 0})->at;
+    step(logs, false, false), step(logs, false, true);
+    out = step(logs, false, false);
+    check(out.asks.size() == 1 && out.asks[0].text == "quick -2 0 1", "a tap sends it to the hotbar");
+    step(logs, false, true), step(logs, false, true, 0.4f);
+    check(step(logs, false, false).asks.empty(), "held, it's only half of it, put back");
+
+    // The library in Creative: many tabs, and the grip takes a stack.
+    pack.take("PACK pages 15"), pack.take("PACK shelf 3 0 28 0 24 30");
+    for (int i = 0; i < 28; ++i) pack.take("PACK tab " + std::to_string(i) + " Specialized Tools");
+    for (int i = 0; i < 30; ++i) pack.take("PACK thing " + std::to_string(i) + " 1 1 1 Oak Log");
+    pack.take("PACK shown");
+    check(clear() && pack.high() < 0.75f, "many tabs keep apart, too, and in reach");
+    const Vec3 last = pack.find({kPackShelf, 29})->at;
+    step(last, false, false);
+    check(step(last, true, false).asks[0].text == "make 29 0 1", "the grip takes a whole stack");
+    check(!draw_sign("MORE 2/24", SignLook::Over).rgba.empty(), "signs have a picture");
+}
+
 void test_backpack() {
     using namespace hvr;
     Backpack pack = filled_pack();
@@ -2967,7 +3065,7 @@ void test_backpack() {
         for (const Pocket& b : pack.pockets)
             if (&a != &b) nearest = std::fmin(nearest, length(a.at - b.at));
     for (const Pocket& a : pack.pockets) highest = std::fmax(highest, a.at.y);
-    check(nearest > 0.074f && highest < 0.6f && near(highest, pack.high()), "pockets don't overlap");
+    check(nearest > 0.074f && highest < 0.6f && pack.high() >= highest && pack.high() < highest + 0.12f, "pockets don't overlap");
     check(pack.find({kPackBag, 0})->at.y > pack.find({kPackBag, 27})->at.y &&
               pack.find({kPackBag, 27})->at.y > sword->at.y,
           "Hytale's first row is on top, the hotbar in front");
@@ -3385,6 +3483,7 @@ int main() {
     test_throw_arm();
     test_interactions();
     test_backpack();
+    test_pack_pages();
     test_body_grab();
     test_guard();
     test_strings();

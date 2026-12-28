@@ -2,7 +2,9 @@
 // in it as real things in rows of pockets, and your hands take them out, move
 // them about and throw them away. The server plugin knows what's in it and
 // makes the moves; this decides where the pockets are and what your hands are
-// doing there. Platform-free.
+// doing there. Signs along its front turn it to the rest of Hytale's inventory
+// screen, on a shelf where the bag's rows were: what you can make by hand, your
+// memories and, in Creative, every item. Platform-free.
 //
 // Places here are in the pack's own frame, in meters: the origin at the middle
 // of the hotbar's row, over the mouth of the bag, +y up, +z toward you.
@@ -17,12 +19,21 @@
 #include <vector>
 
 #include "blocky_model.h"
+#include "shelf.h"
 #include "vrmath.h"
 
 namespace hvr {
 
 // Hytale's numbers for the parts of an inventory.
 constexpr int kPackHotbar = -1, kPackBag = -2, kPackArmor = -3, kPackOffhand = -5, kPackUpgrade = -9;
+constexpr int kPackShelf = 100;  // ours: a thing on the shelf, not a slot
+
+// What the pack is turned to, the plugin's numbers.
+enum PackPage { kBagPage, kCraftPage, kMemoriesPage, kItemsPage, kPackPages };
+constexpr int kShelfWide = 6, kShelfRows = 5;  // the plugin sends pages of this many
+
+// The numbers of the signs: the pages from 0, then these.
+constexpr int kSignBack = 10, kSignMore = 11, kSignTabs = 100, kSignActions = 200;
 
 struct PackPlace {
     int section = 0, slot = -1;
@@ -52,6 +63,7 @@ public:
     static constexpr float kThrowOut = 0.2f; // let go this far from every pocket, and the bag, it's thrown out
     static constexpr float kPatience = 0.9f; // seconds a move shows before the plugin has said so
     static constexpr float kUnseen = 0.8f;   // seconds a hand may be out of sight with something in it
+    static constexpr float kTap = 0.25f;     // a trigger let go sooner sends the stack where it belongs
 
     struct Hand {
         bool valid = false;
@@ -69,17 +81,29 @@ public:
         int count = 0;  // 0: nothing
         PackItem item;
         bool by_trigger = false;
-        float unseen = 0;
+        float unseen = 0, held = 0;
+    };
+    // Something for the plugin to do, as it goes after "PACK id ".
+    struct Ask {
+        int id = 0;
+        std::string text;
     };
     struct Out {
         std::vector<Move> moves;
+        std::vector<Ask> asks;
         bool over[2] = {}, took[2] = {}, put[2] = {}, back[2] = {}, refused[2] = {}, threw[2] = {};
-        bool grabbed_bag[2] = {};
+        bool grabbed_bag[2] = {}, pressed[2] = {};
     };
 
     std::vector<Pocket> pockets;
     std::map<int, std::string> looks;  // the plugin's descriptions, for drawing
+    std::map<int, std::string> about;  // what there is to read about each, lines apart by tabs
     std::string bag;                   // and of the pack itself
+    Shelf shelf;                       // what stands in place of the bag's rows, on another page than the bag's
+    std::vector<ShelfSign> signs;
+    int over_sign[2] = {-1, -1};
+    Vec3 panel_at;                     // where the panel goes: its middle, or in the bag its lower edge
+    Mat4 panel_turn;
     int active = -1;                   // the hotbar's slot in your hand
     bool known = false, refused = false;  // the plugin has said what's in it, or that you may not
     Carry carry[2];
@@ -119,6 +143,12 @@ public:
             bag = line.substr(9);
         } else if (std::sscanf(rest, "look %d %n", &v[0], &used) == 1 && used > 0) {
             looks[v[0]] = rest + used;
+        } else if (std::sscanf(rest, "about %d %n", &v[0], &used) == 1 && used > 0) {
+            about[v[0]] = rest + used;
+        } else if (std::sscanf(rest, "pages %d", &v[0]) == 1) {
+            if (v[0] != pages_) pages_ = v[0], lay_out();
+        } else if (shelf.take(rest)) {
+            if (line == "PACK shown") lay_out();
         } else if (std::sscanf(rest, "shape %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) {
             for (int i = 0; i < 5; ++i) v[i] = std::clamp(v[i], 0, 90);
             active = v[5];
@@ -135,9 +165,11 @@ public:
                 if (std::sscanf(more, "%d %d %d %n", &item.count, &item.most, &item.wear, &used) != 3 || used <= 0) return true;
                 item.name = more + used;
             }
+            items_[v[0]][v[1]] = item;
             if (Pocket* p = find({v[0], v[1]})) p->item = item;
         } else if (char word[16] = {}; std::sscanf(rest, "done %d %15s", &v[0], word) == 2) {
             const std::string how = word;
+            if (v[0] == asked_ && how != "yes") failed_[asked_by_] = true;
             for (size_t i = 0; i < going_.size(); ++i) {
                 if (going_[i].move.id != v[0]) continue;
                 if (how == "later") {
@@ -160,6 +192,10 @@ public:
 
     // What a pocket shows: what's in it, less what's in your hands, with what's on its way.
     PackItem shown(const Pocket& pocket) const {
+        if (pocket.place.section == kPackShelf) {
+            const ShelfThing* t = shelf.thing(pocket.place.slot);
+            return t && t->key > 0 ? PackItem{t->key, t->count, t->count, -1, t->name} : PackItem{};
+        }
         PackItem item = pocket.item;
         for (const Carry& c : carry)
             if (c.count > 0 && c.from == pocket.place) item.count -= c.count;
@@ -187,9 +223,39 @@ public:
         return out;
     }
 
+    // What the panel reads: about what a hand is at, or the shelf itself.
+    std::vector<PanelLine> panel() const {
+        std::vector<PanelLine> lines;
+        if (carry[0].count > 0 || carry[1].count > 0) return lines;
+        for (int h = 1; h >= 0; --h) {
+            if (over[h] < 0 || over[h] >= static_cast<int>(pockets.size())) continue;
+            const Pocket& p = pockets[static_cast<size_t>(over[h])];
+            if (p.place.section == kPackShelf) {
+                const ShelfThing* t = shelf.thing(p.place.slot);
+                if (!t) continue;
+                lines = thing_lines(*t, [&](int key) { return look_of(key); });
+                if (const auto it = about.find(t->key); it != about.end()) add_text(it->second, PanelLine::Dim, lines);
+                return lines;
+            }
+            const PackItem item = shown(p);
+            if (!item.key) continue;
+            add_text(item.name, PanelLine::Title, lines, 24);
+            if (item.wear >= 0) lines.push_back({"DURABILITY", std::to_string(item.wear) + "%", item.wear < 20 ? PanelLine::Bad : PanelLine::Plain, ""});
+            if (const auto it = about.find(item.key); it != about.end()) add_text(it->second, PanelLine::Dim, lines);
+            return lines;
+        }
+        if (shelf.which != kBagPage) add_text(shelf.note, PanelLine::Plain, lines);
+        if (!lines.empty()) lines[0].ink = PanelLine::Title;
+        return lines;
+    }
+    std::string look_of(int key) const {
+        const auto it = looks.find(key);
+        return it != looks.end() ? it->second : "";
+    }
+
     // Lets go of everything, back where it came from.
     void let_go() {
-        for (int h = 0; h < 2; ++h) carry[h] = {}, over[h] = -1, holding_bag[h] = false;
+        for (int h = 0; h < 2; ++h) carry[h] = {}, over[h] = over_sign[h] = -1, holding_bag[h] = false, again_[h].stop();
     }
 
     // Whether a hand is at the bag under the pockets.
@@ -225,12 +291,14 @@ private:
         Carry& c = carry[h];
         if (!in.grip) holding_bag[h] = false;
         if (!in.valid) {
-            over[h] = -1;
+            over[h] = over_sign[h] = -1;
+            again_[h].stop();
             // Out of the cameras' sight for a moment it keeps what it has.
             if (c.count > 0 && (c.unseen += dt) > kUnseen) c = {}, out.back[h] = true;
             return;
         }
         c.unseen = 0;
+        c.held += dt;
         const int before = over[h];
         const int closest = near_pocket(in.tip, kTouch * size_);
         const auto still_at = [&](int i) {
@@ -244,9 +312,25 @@ private:
             over[h] = before;
         else
             over[h] = closest >= 0 ? closest : still_at(before) ? before : -1;
-        if (holding_bag[h]) over[h] = -1;
-        out.over[h] = over[h] >= 0 && over[h] != before;
+        const int sign_before = over_sign[h];
+        over_sign[h] = holding_bag[h] || c.count > 0 ? -1 : sign_at(signs, in.tip, size_);
+        if (holding_bag[h] || over_sign[h] >= 0) over[h] = -1;
+        out.over[h] = (over[h] >= 0 && over[h] != before) || (over_sign[h] >= 0 && over_sign[h] != sign_before);
+        if (over_sign[h] >= 0) {
+            again_[h].stop();
+            if (pressed[0] || pressed[1]) press(signs[static_cast<size_t>(over_sign[h])].id, h, next_id, out);
+            return;
+        }
         Pocket* at = over[h] >= 0 ? &pockets[static_cast<size_t>(over[h])] : nullptr;
+        if (at && at->place.section == kPackShelf) {
+            if (c.count <= 0) {
+                use(at->place.slot, pressed, in.trigger && over[h] == before, h, next_id, dt, out);
+                return;
+            }
+            at = nullptr;  // nothing goes on the shelf
+        } else {
+            again_[h].stop();
+        }
 
         if (c.count <= 0) {
             if (holding_bag[h] || (!pressed[0] && !pressed[1])) return;
@@ -257,6 +341,7 @@ private:
                 c.item = there;
                 c.by_trigger = !pressed[0];
                 c.count = pressed[0] ? there.count : (there.count + 1) / 2;
+                c.held = 0;
                 out.took[h] = true;
             } else if (!at && pressed[0] && at_bag(in.tip)) {
                 holding_bag[h] = true;
@@ -295,6 +380,10 @@ private:
             }
         } else if (at->place == c.from) {
             out.back[h] = true;
+            // Hytale's own shift and click: from the bag to the hotbar or back, armor onto you.
+            if (c.by_trigger && c.held < kTap)
+                ask("quick " + std::to_string(c.from.section) + " " + std::to_string(c.from.slot) + " " + std::to_string(c.item.key), h,
+                    next_id, out);
         } else {
             const PackItem there = shown(*at);
             const bool other = there.key && there.key != c.item.key;
@@ -309,6 +398,40 @@ private:
             }
         }
         c = {};
+    }
+
+    void ask(const std::string& text, int h, int& next_id, Out& out) {
+        out.asks.push_back({++next_id, text});
+        asked_ = next_id, asked_by_ = h;
+    }
+
+    // A sign was squeezed.
+    void press(int id, int h, int& next_id, Out& out) {
+        const auto turn_to = [&](int which, int tab, int page) {
+            ask("page " + std::to_string(which) + " " + std::to_string(tab) + " " + std::to_string(page), h, next_id, out);
+        };
+        out.pressed[h] = true;
+        if (id >= kSignActions) ask("do " + std::to_string(id - kSignActions), h, next_id, out);
+        else if (id >= kSignTabs) turn_to(shelf.which, id - kSignTabs, 0);
+        else if (id == kSignBack) turn_to(shelf.which, shelf.tab, (shelf.page + shelf.pages - 1) % shelf.pages);
+        else if (id == kSignMore) turn_to(shelf.which, shelf.tab, (shelf.page + 1) % shelf.pages);
+        else if (id != shelf.which) turn_to(id, 0, 0);
+    }
+
+    // Makes one of what's on the shelf, more while the trigger is held. In
+    // Creative the grip takes a whole stack.
+    void use(int slot, const bool pressed[2], bool held, int h, int& next_id, float dt, Out& out) {
+        const ShelfThing* t = shelf.thing(slot);
+        const bool again = again_[h].step(pressed[1], held, dt);
+        if (!t || t->key <= 0 || shelf.which == kMemoriesPage || (!again && !pressed[0])) return;
+        if (!t->can) {
+            out.refused[h] = pressed[0] || pressed[1];
+            again_[h].stop();
+            return;
+        }
+        ask("make " + std::to_string(slot) + " " + (pressed[0] && shelf.which == kItemsPage ? "0 " : "1 ") + std::to_string(t->key), h,
+            next_id, out);
+        out.pressed[h] = true;
     }
 
     // Only the plugin knows what each armor pocket takes, but stacks go in none.
@@ -339,11 +462,10 @@ private:
     // hotbar at the front, the bag's four rows over it, and the backpack
     // upgrade's over those. Armor stands on the left, the off hand's on the right.
     void lay_out() {
-        std::map<int, std::map<int, PackItem>> kept;
-        for (const Pocket& p : pockets) kept[p.place.section][p.place.slot] = p.item;
         pockets.clear();
+        signs.clear();
         ++layout;
-        over[0] = over[1] = -1;
+        over[0] = over[1] = over_sign[0] = over_sign[1] = -1;
         const float pitch = kPitch * size_, bend = 0.6f;
         const int hotbar = counts_[0], storage = counts_[1], upgrade = counts_[2], offhand = counts_[3], armor = counts_[4];
         Vec3 row{0, 0, 0};
@@ -355,7 +477,7 @@ private:
             p.place = place;
             p.turn = rotation_y(-around) * rotation_x(-lean());
             p.at = row + Vec3{bend * std::sin(around), 0, bend * (1 - std::cos(around))};
-            p.item = kept[place.section][place.slot];
+            if (place.section != kPackShelf) p.item = items_[place.section][place.slot];
             pockets.push_back(p);
         };
         const auto up = [&](float by) {
@@ -367,9 +489,63 @@ private:
             for (int i = 0; i < here; ++i)
                 put({section, first + i}, static_cast<float>(i) - 0.5f * static_cast<float>(wide - 1));
         };
+        const auto sign = [&](int id, const std::string& text, float x, float wide, float high, bool on) {
+            ShelfSign s;
+            s.id = id, s.text = text, s.wide = wide, s.high = high, s.on = on;
+            s.turn = rotation_y(-x / bend) * rotation_x(-lean());
+            s.at = row + Vec3{bend * std::sin(x / bend), 0, bend * (1 - std::cos(x / bend))};
+            signs.push_back(s);
+        };
+        const float sign_high = 0.027f * size_;
+        // Rows of signs from here up, the first on top.
+        const auto sign_block = [&](int first, const std::vector<std::string>& texts, int on) {
+            const std::vector<SignSpot> spots = sign_rows(texts, sign_high, 9 * pitch);
+            for (int r = spots.empty() ? -1 : spots.back().row; r >= 0; --r) {
+                for (size_t i = 0; i < spots.size(); ++i)
+                    if (spots[i].row == r)
+                        sign(first + static_cast<int>(i), texts[i], spots[i].x, spots[i].wide, spots[i].high, static_cast<int>(i) == on);
+                high_ = row.y;
+                row = row + Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.44f * pitch);
+            }
+        };
+        // What the pack is turned to: along its front edge, under the hotbar.
+        if (pages_ > 1) {
+            static constexpr const char* kNames[kPackPages] = {"BAG", "CRAFTING", "MEMORIES", "ALL ITEMS"};
+            std::vector<std::string> texts;
+            std::vector<int> ids;
+            for (int i = 0; i < kPackPages; ++i)
+                if (pages_ >> i & 1) texts.push_back(kNames[i]), ids.push_back(i);
+            const std::vector<SignSpot> spots = sign_rows(texts, 1.1f * sign_high, 9 * pitch);
+            const Vec3 hotbar_row = row;
+            row = row - Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.95f * pitch);
+            for (size_t i = 0; i < texts.size(); ++i)
+                sign(ids[i], texts[i], spots[i].x, spots[i].wide, spots[i].high, ids[i] == shelf.which);
+            row = hotbar_row;
+        }
         const int wide = 9;
         low_ = 0;
         across(kPackHotbar, 0, hotbar, std::max(std::min(hotbar, wide), 1));
+        if (shelf.which != kBagPage) {
+            if (shelf.pages > 1) {
+                const std::string at = std::to_string(shelf.page + 1) + "/" + std::to_string(shelf.pages);
+                sign(kSignBack, "BACK", -5.3f * pitch, sign_width("BACK", sign_high), sign_high, false);
+                sign(kSignMore, "MORE " + at, 5.5f * pitch, sign_width("MORE " + at, sign_high), sign_high, false);
+            }
+            up(1.3f);
+            const int things = static_cast<int>(shelf.things.size());
+            for (int r = kShelfRows - 1; r >= 0; --r) {
+                for (int i = 0; i < kShelfWide && r * kShelfWide + i < things; ++i)
+                    put({kPackShelf, r * kShelfWide + i}, static_cast<float>(i) - 4);
+                if (r == kShelfRows / 2) {
+                    const float x = 3.35f * pitch / bend;
+                    panel_turn = rotation_y(-x) * rotation_x(-lean());
+                    panel_at = row + Vec3{bend * std::sin(x), 0, bend * (1 - std::cos(x))};
+                }
+                up(r > 0 ? 1.0f : 0.9f);
+            }
+            sign_block(kSignTabs, shelf.tabs, shelf.tab);
+            return;
+        }
         up(1.3f);
         const int bag_rows = (storage + wide - 1) / wide;
         // Hytale's first row is the top one.
@@ -385,11 +561,22 @@ private:
             high_ = row.y;
             up(1.0f);
         }
+        row = row - Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.2f * pitch);
+        // Hytale's own buttons for its bag and the upgrade; the numbers are the plugin's.
+        if (storage > 0)
+            sign_block(kSignActions, upgrade > 0 ? std::vector<std::string>{"SORT BAG", "SORT UPGRADE", "QUICK STACK", "PUT ALL", "TAKE ALL"}
+                                                 : std::vector<std::string>{"SORT BAG"}, -1);
+        panel_at = row;
+        panel_turn = rotation_x(-lean());
     }
 
     float size_ = 1, low_ = 0, high_ = 0;
     int counts_[5] = {};
+    std::map<int, std::map<int, PackItem>> items_;  // by section and slot, on whichever page
     int opening_ = 0;
+    int pages_ = 1;  // which pages there are, a bit for each
+    int asked_ = -1, asked_by_ = 0;
+    HoldRepeat again_[2];
     bool opened_ = false;
     bool was_[2][2] = {{true, true}, {true, true}};  // a button that's down as it opens does nothing
     bool failed_[2] = {};
