@@ -4,15 +4,9 @@ import com.hypixel.hytale.builtin.mounts.MountedComponent;
 import com.hypixel.hytale.builtin.mounts.vehicle.BoatComponent;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
-import com.hypixel.hytale.protocol.Animation;
 import com.hypixel.hytale.protocol.AnimationSet;
-import com.hypixel.hytale.protocol.ComponentUpdate;
-import com.hypixel.hytale.protocol.EntityUpdate;
 import com.hypixel.hytale.protocol.Model;
-import com.hypixel.hytale.protocol.ModelUpdate;
-import com.hypixel.hytale.protocol.Rangef;
 import com.hypixel.hytale.protocol.SoundCategory;
-import com.hypixel.hytale.protocol.packets.entities.EntityUpdates;
 import com.hypixel.hytale.server.core.asset.common.CommonAssetRegistry;
 import com.hypixel.hytale.server.core.asset.type.particle.config.ParticleSystem;
 import com.hypixel.hytale.server.core.asset.type.soundevent.config.SoundEvent;
@@ -51,8 +45,12 @@ final class BoatOars {
 
     /** Adds the animation to the files every game gets when it joins, so this has to run while the server starts. */
     synchronized void register() {
-        CommonAssetRegistry.addCommonAsset("HytaleVR", new BodyPoser.Made(STILL, still().getBytes(StandardCharsets.UTF_8)));
+        CommonAssetRegistry.addCommonAsset("HytaleVR", file());
         registered = true;
+    }
+
+    static BodyPoser.Made file() {
+        return new BodyPoser.Made(STILL, still().getBytes(StandardCharsets.UTF_8));
     }
 
     /** The boat bobbing on the water, its oars not there. */
@@ -99,20 +97,23 @@ final class BoatOars {
         // Sent once: a model sent again starts over.
         if (own == null || (hidden == boat && hiddenModel == own && viewer == playerRef)) return;
         show(store);
-        // The packet is shared with Hytale, so change a copy.
-        final Model model = new Model(own.getModel().toPacket());
-        final Animation still = new Animation(STILL, 1, 0.1f, true, 1, null, 0, 0);
-        final Map<String, AnimationSet> sets = new HashMap<>();
-        if (model.animationSets != null)
-            for (String name : model.animationSets.keySet())
-                sets.put(name, new AnimationSet(name, new Animation[] {still}, new Rangef(2, 10)));
-        model.animationSets = sets;
-        // Hidden blades don't splash. SPLASH does it where ours are.
-        model.blockCollisionEffects = null;
-        if (!send(playerRef, boat, model, store)) return;
+        if (!send(playerRef, boat, withoutOars(own.getModel().toPacket()), store)) return;
         viewer = playerRef;
         hidden = boat;
         hiddenModel = own;
+    }
+
+    /** The boat as its rower's game shows it. */
+    static Model withoutOars(Model own) {
+        // The packet is shared with Hytale, so change a copy.
+        final Model model = new Model(own);
+        final Map<String, AnimationSet> sets = new HashMap<>();
+        if (own.animationSets != null)
+            for (String name : own.animationSets.keySet()) sets.put(name, ModelPackets.loop(name, STILL, 0.1f));
+        model.animationSets = sets;
+        // Hidden blades don't splash. SPLASH does it where ours are.
+        model.blockCollisionEffects = null;
+        return model;
     }
 
     /** Gives the boat its own oars back. */
@@ -131,9 +132,8 @@ final class BoatOars {
         final NetworkId id = store.getComponent(boat, NetworkId.getComponentType());
         if (id == null) return false;
         final EntityScaleComponent scaled = store.getComponent(boat, EntityScaleComponent.getComponentType());
-        final ComponentUpdate[] update = {new ModelUpdate(model, scaled != null ? scaled.getScale() : 1)};
         to.getPacketHandler().writeNoCache(
-                new EntityUpdates(null, new EntityUpdate[] {new EntityUpdate(id.getId(), null, update)}));
+                ModelPackets.of(id.getId(), model, scaled != null ? scaled.getScale() : 1, null));
         return true;
     }
 
