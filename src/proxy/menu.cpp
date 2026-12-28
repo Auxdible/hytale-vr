@@ -461,6 +461,10 @@ bool interaction_details(Settings& s, const Interaction& it) {
         changed |= ImGui::RadioButton("Any block", &s.climb_mode, 2);
         ImGui::SameLine();
         changed |= ImGui::RadioButton("Ladders and vines", &s.climb_mode, 1);
+    } else if (it.on == &Settings::row_boats) {
+        changed |= ImGui::Checkbox("Pull to go forward", &s.pull_to_row);
+        hint("Off, it's as with real oars: you sit facing ahead, so you push them. Turn around in your seat and you pull.");
+        changed |= slider("Stroke power", &s.row_power, 0.5f, 2.0f, "%.1fx");
     } else if (it.on == &Settings::real_crouch) {
         changed |= slider("Crouch depth", &s.crouch_depth, 0.15f, 0.7f, "%.2f m");
     } else if (it.on == &Settings::body_grab) {

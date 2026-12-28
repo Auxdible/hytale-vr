@@ -33,6 +33,9 @@ shader mods do, and adds an in-game VR menu.
   from its own model, a mod's items included: your fingers close around
   handles, a bow's string follows your pulling hand, and a glider is held by
   both bars. Without it, Hytale's own drawing is moved into your hand.
+- **Row boats with real oars.** Take them with your grips and row: each oar
+  pushes its own side, and rowing harder goes up to sprint speed. Your view turns
+  with the boat (needs the server plugin). The stick still steers, too.
 - **Other players see your arms move.** Wave, point or hold something up in a
   world your PC hosts, and everyone there sees your character do it, without any
   mod on their side (needs the server plugin). Your left wrist and a tilted head

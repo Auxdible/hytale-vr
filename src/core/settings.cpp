@@ -78,6 +78,10 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("move_mode", s.move_mode);
     visit("climb_mode", s.climb_mode);
     visit("swim_strokes", s.swim_strokes);
+    visit("row_boats", s.row_boats);
+    visit("pull_to_row", s.pull_to_row);
+    visit("row_power", s.row_power);
+    visit("turn_with_boat", s.turn_with_boat);
     visit("glider_lean", s.glider_lean);
     visit("move_with", s.move_with);
     visit("seated", s.seated);
@@ -182,6 +186,7 @@ void clamp(Settings& s) {
     const Settings defaults;
     s.hud_distance = std::clamp(s.hud_distance, 0.6f, 5.0f);
     s.hud_width = std::clamp(s.hud_width, 0.6f, 6.0f);
+    s.row_power = std::clamp(s.row_power, 0.5f, 2.0f);
     s.world_scale = std::clamp(s.world_scale, 0.25f, 4.0f);
     s.render_scale = std::clamp(s.render_scale, 1.0f, 2.5f);
     s.hotbar_width = std::clamp(s.hotbar_width, 0.08f, 0.6f);

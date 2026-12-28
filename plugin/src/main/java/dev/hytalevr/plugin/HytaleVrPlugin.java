@@ -50,6 +50,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     private final AnvilCraft anvil = new AnvilCraft();
     private final BodyPoser body = new BodyPoser();
     private volatile boolean bodyFailed;
+    private final BoatOars oars = new BoatOars();
     /** Gives a VR player's arms back to Hytale when the mod goes quiet. */
     private final ScheduledExecutorService bodyTimer = Executors.newSingleThreadScheduledExecutor(task -> {
         final Thread thread = new Thread(task, "HytaleVR body");
@@ -89,6 +90,11 @@ public final class HytaleVrPlugin extends JavaPlugin {
                     e -> getLogger().at(Level.WARNING).withCause(e).log("VR parrying failed")));
         } catch (RuntimeException | LinkageError e) {
             getLogger().at(Level.WARNING).withCause(e).log("VR parrying is off");
+        }
+        try {
+            oars.register();
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().at(Level.WARNING).withCause(e).log("Boats keep Hytale's own oars in VR");
         }
         try {
             body.register();
@@ -336,6 +342,13 @@ public final class HytaleVrPlugin extends JavaPlugin {
             });
             return;
         }
+        if (line.startsWith("ROW ")) {
+            final RowMessage row = RowMessage.parse(line);
+            if (row == null) return;
+            onWorld(row.kind() == RowMessage.Kind.SPLASH ? null : client, "ROW ",
+                    (player, world) -> oars.handle(player, world, row));
+            return;
+        }
         if (line.startsWith("SWING ")) {
             final SwingMessage swing = SwingMessage.parse(line);
             if (swing == null) return;
@@ -377,7 +390,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
                 result = move.make(player, world);
             } catch (RuntimeException | LinkageError e) {
                 // Another Hytale version may lack something this needs. Some come many times a second, so say it once.
-                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching, parrying, crafting or grabbing blocks failed");
+                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching, parrying, crafting, rowing or grabbing blocks failed");
                 moveFailed = true;
                 result = "error";
             }

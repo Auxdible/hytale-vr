@@ -20,6 +20,8 @@
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
+#include "../src/core/rowing.h"
+#include "../src/core/oar_mesh.h"
 #include "../src/core/held_item.h"
 #include "../src/core/hytale_settings.h"
 #include "../src/core/bow_draw.h"
@@ -1104,6 +1106,9 @@ void test_held_moves() {
         const HeldState flags = parse_held("item+mounted+shield");
         check(flags.kind == "item" && flags.mounted && flags.shield && !flags.gliding, "held kind with flags");
         check(parse_held("glider+gliding").gliding, "gliding flag");
+        const HeldState rower = parse_held("none+mounted+boat"), guest = parse_held("none+mounted+passenger");
+        check(rower.mounted && rower.boat && !rower.passenger, "at a boat's oars");
+        check(guest.mounted && guest.passenger && !guest.boat, "a guest in a boat");
         const HeldState crossbow = parse_held("crossbow+reload+empty");
         check(crossbow.reload && crossbow.empty && !plain.reload && !plain.empty, "reload flags");
         check(parse_held("").kind == "item", "an empty kind is an item");
@@ -1655,6 +1660,184 @@ void test_glider() {
     }
 }
 
+// Someone rowing, and Hytale's own boat going as the keys say.
+struct Rower {
+    hvr::Rowing row;
+    hvr::BoatLaw boat;
+    float t = 0, distance = 0, yaw = 0, fastest = 0;
+    int splashes = 0;
+    bool sprinted = false, taken[2] = {};
+
+    // reach: how far a stroke goes each way, and period: seconds a stroke, by hand.
+    void go(float seconds, float left, float right, float period, bool sprint = false, bool pull = false) {
+        using namespace hvr;
+        const float dt = 1 / 72.0f;
+        for (float until = t + seconds; t < until; t += dt) {
+            Rowing::In in;
+            in.available = in.measuring = true;
+            in.measured = boat.speed;
+            in.sprint = sprint, in.pull = pull;
+            for (int hand = 0; hand < 2; ++hand) {
+                const float reach = hand == 0 ? left : right;
+                // Ahead with the blade down, back with it up.
+                const float angle = t / period * 6.2831853f;
+                in.palm[hand] = Oar::lock(hand) +
+                                Vec3{Oar::side(hand) * -0.5f, 0.02f + 0.16f * std::cos(angle) * (reach < 0 || pull ? -1.0f : 1.0f),
+                                     std::fabs(reach) * std::sin(angle)};
+                in.valid[hand] = in.free[hand] = true;
+                in.down[hand] = reach != 0 && taken[hand];
+                if (reach != 0 && !taken[hand]) in.palm[hand] = row.oars[hand].handle(hand), in.down[hand] = taken[hand] = true;
+                taken[hand] = in.down[hand];
+            }
+            const Rowing::Out out = row.step(in, {}, false, dt);
+            splashes += (out.splash[0] > 0) + (out.splash[1] > 0);
+            sprinted = sprinted || out.sprint;
+            boat.step(out.keys, out.sprint, dt);
+            distance += boat.speed * dt;
+            yaw += boat.turn * BoatLaw::kTurn * dt;
+            fastest = std::fmax(fastest, boat.speed);
+        }
+    }
+    float pace(float seconds, float left, float right, float period, bool sprint = false, bool pull = false) {
+        distance = yaw = 0;
+        go(seconds, left, right, period, sprint, pull);
+        return distance / seconds;
+    }
+};
+
+void test_rowing() {
+    using namespace hvr;
+    const float dt = 1 / 72.0f;
+    {
+        BoatLaw law;
+        for (int i = 0; i < 72 * 3; ++i) law.step({true}, false, dt);
+        check(near(law.speed, 5) && near(law.turn, 0), "Hytale's boat goes 5 ahead");
+        for (int i = 0; i < 72; ++i) law.step({true}, true, dt);
+        check(near(law.speed, 8.25f), "8.25 sprinting");
+        for (int i = 0; i < 72 * 5; ++i) law.step({false, true, true}, false, dt);
+        check(near(law.speed, -3) && near(law.turn, -1), "3 back, and it turns");
+    }
+    for (int oar = 0; oar < 2; ++oar) {
+        Oar o;
+        const Vec3 palm = Oar::lock(oar) + Vec3{Oar::side(oar) * -0.45f, 0.15f, 0.2f};
+        o.follow(oar, palm);
+        check(length(o.handle(oar) - palm) < 1e-3f && o.away(oar, palm) < 1e-3f, "an oar's handle goes to the hand");
+        check(o.depth() > 0.9f && o.tip(oar).z < -0.3f && o.tip(oar).y < Oar::kWater, "the blade goes the other way");
+        check(std::fabs(o.tip(oar).x) > 2, "out over its own side");
+        check(Oar{}.depth() == 0, "an oar left alone is out of the water");
+    }
+    Rower calm;
+    calm.go(4, 0.25f, 0.25f, 1.8f);
+    const float easy = calm.pace(8, 0.25f, 0.25f, 1.8f);
+    const float strayed = calm.yaw;
+    std::printf("rowing: easy %.1f, turn %.2f\n", easy, strayed);
+    check(easy > 3 && easy < 5.5f && std::fabs(strayed) < 0.05f, "an easy pace is Hytale's own, and straight");
+    check(!calm.sprinted, "without sprinting");
+    check(calm.splashes > 8, "each stroke splashes");
+    const float hard = calm.pace(8, 0.33f, 0.33f, 1.1f);
+    std::printf("rowing: hard %.1f\n", hard);
+    check(hard > 6.5f && hard < 8.4f && calm.sprinted, "rowing harder sprints");
+    Rower helped;
+    helped.go(4, 0.25f, 0.25f, 1.8f, true);
+    check(helped.pace(8, 0.25f, 0.25f, 1.8f, true) > easy * 1.25f, "the sprint button makes strokes count for more");
+    Rower back;
+    back.go(3, -0.25f, -0.25f, 1.8f);
+    check(back.pace(6, -0.25f, -0.25f, 1.8f) < -1.5f, "strokes the other way go back");
+    Rower pulled;
+    pulled.go(3, 0.25f, 0.25f, 1.8f, false, true);
+    check(pulled.pace(6, 0.25f, 0.25f, 1.8f, false, true) > 3, "with pulling to go ahead, a pull does");
+    Rower one;
+    one.pace(3, 0.25f, 0, 1.8f);
+    std::printf("rowing: left oar alone turns %.2f in 3 s, %.1f blocks\n", one.yaw, one.distance);
+    check(one.yaw > 0.6f && one.distance > 0.5f, "the left oar alone turns it right");
+    one.pace(3, 0, 0.25f, 1.8f);
+    check(one.yaw < -0.4f, "the right one left");
+    Rower spin;
+    spin.pace(4, 0.25f, -0.25f, 1.8f);
+    // The strokes take turns here: one blade is down while the other is up.
+    check(spin.yaw > 1 && std::fabs(spin.distance) < 4, "one ahead and one back spins it");
+
+    // A blade held in the water stops the boat; one alone also turns it.
+    Rower stop;
+    stop.go(5, 0.25f, 0.25f, 1.8f);
+    const auto hold = [&](Rower& r, bool left, bool right, float seconds) {
+        for (float t = 0; t < seconds; t += dt) {
+            Rowing::In in;
+            in.available = in.measuring = true;
+            in.measured = r.boat.speed;
+            for (int hand = 0; hand < 2; ++hand) {
+                in.valid[hand] = in.free[hand] = in.down[hand] = true;
+                in.palm[hand] = Oar::lock(hand) + Vec3{Oar::side(hand) * -0.5f, (hand == 0 ? left : right) ? 0.2f : -0.1f, 0};
+            }
+            const Rowing::Out out = r.row.step(in, {}, false, dt);
+            r.boat.step(out.keys, out.sprint, dt);
+            r.yaw += r.boat.turn * BoatLaw::kTurn * dt;
+        }
+    };
+    Rower glide = stop, veer = stop;
+    hold(glide, false, false, 2);
+    check(glide.boat.speed > 2, "with the blades up it glides on");
+    hold(stop, true, true, 2);
+    check(std::fabs(stop.boat.speed) < 0.7f, "held in the water they stop it");
+    veer.yaw = 0;
+    hold(veer, true, false, 1);
+    check(veer.yaw < -0.15f, "one held in the water turns it to that side");
+
+    // Letting go: it glides out, and the stick takes over.
+    Rowing::In in;
+    in.available = true;
+    Rowing::Out out = glide.row.step(in, {}, false, dt);
+    check(out.rowing, "let go, it glides on");
+    MoveKeys stick;
+    stick.left = true;
+    out = glide.row.step(in, stick, false, dt);
+    check(!out.rowing, "the stick takes the boat back");
+    for (int i = 0; i < 200; ++i) out = glide.row.step(in, stick, false, dt);
+    check(std::fabs(glide.row.oars[1].sweep) + std::fabs(glide.row.oars[1].pitch) > 0.05f, "and its oars row by themselves");
+
+    // Only a grip at a handle takes it, and only while you may.
+    Rowing r;
+    in.valid[0] = in.free[0] = true;
+    in.palm[0] = r.oars[0].handle(0) + Vec3{0, 0.05f, 0};
+    r.step(in, {}, false, dt);
+    check(r.reach(0) == 0, "a hand at a handle could take it");
+    in.down[0] = true;
+    in.available = false;
+    r.step(in, {}, false, dt);
+    in.available = true;
+    r.step(in, {}, false, dt);
+    check(r.oar_of(0) < 0 && !r.grip[0], "a grip already closed takes nothing");
+    in.down[0] = false;
+    r.step(in, {}, false, dt);
+    in.down[0] = true;
+    check(r.step(in, {}, false, dt).took[0] && r.oar_of(0) == 0 && r.grip[0], "a squeeze takes it");
+    in.available = false;
+    r.step(in, {}, false, dt);
+    check(r.oar_of(0) < 0 && r.grip[0], "leaving the boat drops it, and the grip does nothing until it's let go");
+    // Facing the stern, the left hand has the right oar.
+    Rowing round;
+    in = {};
+    in.available = in.valid[0] = in.free[0] = true;
+    in.palm[0] = round.oars[1].handle(1);
+    round.step(in, {}, false, dt);
+    in.down[0] = true;
+    round.step(in, {}, false, dt);
+    check(round.oar_of(0) == 1, "either hand takes either oar");
+
+    BoatTurn view;
+    check(view.step(true, 1) == 0 && near(view.step(true, 1.1f), 0.1f, 1e-4f), "the view turns with the boat");
+    check(view.step(true, -2) == 0, "but not at a jump");
+    check(near(view.step(true, -2.1f), -0.1f, 1e-4f), "and goes on after it");
+    check(view.step(false, 0) == 0 && view.step(true, 0.2f) == 0, "getting in doesn't turn it");
+    view.step(true, 3.1f), view.step(true, 3.1f);
+    check(near(view.step(true, -3.1f), 0.0832f, 1e-3f), "all the way round");
+
+    const Mat4 size = scale({1 / 32.0f, 1 / 32.0f, 1 / 32.0f});
+    check(is_own_boat(translation({0.1f, -1.6f, 0.4f}) * rotation_y(2) * rotation_z(0.17f) * size), "your boat");
+    check(!is_own_boat(translation({4, -1.6f, 0}) * size), "not another");
+    check(!is_own_boat(translation({0, -1.6f, 0}) * scale({1 / 64.0f, 1 / 64.0f, 1 / 64.0f})), "nor a mob");
+}
+
 void test_hand_moves() {
     using namespace hvr;
     MoveAnswer a;
@@ -1879,6 +2062,43 @@ void test_item_models() {
         check(frames.size() == 2 && near(position_of(frames[1]).y, 15), "a child is placed from its parent's shape");
         blocky::Model bad;
         check(!read_model(bad, "not a model") && !read_model(bad, "[]"), "a broken model is refused");
+    }
+    // A boat's oars, drawn longer: from your hand to the water, whichever way
+    // the model has them turned.
+    {
+        blocky::Model boat;
+        check(read_model(boat, R"({"nodes":[)" +
+                                   attachment("Oar_L_Control", {26, 32, 0},
+                                              attachment("Oar_L", {0, 0, 0},
+                                                         box_part("Shaft", {17, 0, 0}, {0, 0, 0}, {54, 3, 3}) + "," +
+                                                             box_part("Blade", {44, 0, 0}, {0, 0, 0}, {10, 3, 13}))) +
+                                   "," +
+                                   attachment("Oar_R_Control", {-26, 32, 0},
+                                              attachment("Oar_R", {0, 0, 0},
+                                                         box_part("Shaft", {-17, 0, 0}, {0, 0, 0}, {54, 3, 3}) + "," +
+                                                             box_part("Blade", {-44, 0, 0}, {0, 0, 0}, {10, 3, 13}))) +
+                                   "]}"),
+              "a boat reads");
+        for (int oar = 0; oar < 2; ++oar) {
+            std::vector<blocky::Vertex> mesh;
+            check(build_oar(boat, oar, 64, 64, mesh), "its oars are found");
+            const blocky::Bounds b = blocky::bounds_of(mesh);
+            check(near(b.low.x, -Oar::kHandleEnd, 0.02f) && b.high.x > Oar::kBlade * 0.98f && b.high.x < Oar::kBlade * 1.05f,
+                  "from the handle's end to the blade's tip");
+            Oar held;
+            held.sweep = 0.4f, held.pitch = 0.2f;
+            const Mat4 frame = oar_frame(held, oar);
+            check(length(transform_point(frame, {-held.grip, 0, 0}) - held.handle(oar)) < 1e-3f, "the handle is in the hand");
+            float nearest = 9;
+            for (const blocky::Vertex& v : mesh)
+                nearest = std::fmin(nearest, length(transform_point(frame, {v.x, v.y, v.z}) - held.tip(oar)));
+            check(nearest < 0.25f, "and the blade where it pushes the water");
+        }
+        blocky::Model none;
+        std::vector<blocky::Vertex> mesh;
+        check(read_model(none, R"({"nodes":[)" + box_part("Hull", {0, 0, 0}, {0, 0, 0}, {40, 10, 60}) + "]}") &&
+                  !build_oar(none, 0, 64, 64, mesh),
+              "a boat without oars has none");
     }
     // A sword is held where its model says, blade up out of the fist.
     {
@@ -2951,6 +3171,7 @@ int main() {
     test_teleport();
     test_hand_moves();
     test_glider();
+    test_rowing();
     test_comfort();
     test_window_fit();
     test_food_use();

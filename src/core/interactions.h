@@ -36,6 +36,13 @@ inline constexpr Interaction kInteractions[] = {
     {"Moving", "Fly gliders with your body",
      "Lower one hand to turn that way, tip your hands down to dive and up to slow down. Off, the stick flies them.",
      &Settings::glider_lean},
+    {"Moving", "Row boats with the oars",
+     "Squeeze a grip with your hand on an oar. Hands up puts its blade in the water: push both ahead to go, one to turn, "
+     "or hold them still to stop. Rowing harder sprints. Off, or with your hands off the oars, the stick steers.",
+     &Settings::row_boats},
+    {"Moving", "Turn along with your boat",
+     "Your view turns as the boat does, so you stay facing its bow. Off, it turns underneath you.",
+     &Settings::turn_with_boat},
     {"Moving", "Crouch for real", "Crouching in your room crouches your character. Not while Seated is on (World tab).",
      &Settings::real_crouch, nullptr, 0, false},
     {"Moving", "Walk when you move in your room",

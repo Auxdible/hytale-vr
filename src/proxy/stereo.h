@@ -132,6 +132,10 @@ GLuint hud_fbo_this_frame();
 
 // Hytale's own camera this frame, read from SceneData: rotation-only view
 // (camera-relative), forward direction. Valid once a stereo frame ran.
+// The boat you're in, as Hytale drew it last frame: its matrix, from the boat
+// model's units to blocks from Hytale's camera. Only looked for once wanted.
+void want_boat(bool wanted);
+bool own_boat(Mat4& body);
 bool engine_camera(Mat4& view, Vec3& forward, Vec3& position);
 Mat4 engine_projection();  // when engine_camera is true
 // Where the view's neutral spot sat from Hytale's camera last frame (world

@@ -1731,6 +1731,16 @@ EyeReport eye_report() {
     return report;
 }
 
+bool g_boat_wanted = false, g_boat_found = false;
+Mat4 g_boat;
+
+void want_boat(bool wanted) { g_boat_wanted = wanted; }
+
+bool own_boat(Mat4& body) {
+    if (g_boat_found) body = g_boat;
+    return g_boat_found;
+}
+
 FrameResult end_frame(int window_w, int window_h) {
     g_render_thread = GetCurrentThreadId();
     forget_deleted_textures();
@@ -1790,6 +1800,7 @@ FrameResult end_frame(int window_w, int window_h) {
     if (result.stereo) ++g_stats.stereo;
     if (g_stereo_draws == 0 && g_wanted) ++g_stats.no_draws;
 
+    g_boat_found = g_boat_wanted && world_ui::find_boat(g_frame, g_boat);
     ++g_frame;
     g_failed_frame = false;
     g_composited = false;

@@ -98,7 +98,7 @@ final class BodyPoser {
     }
 
     /** A file that only exists in memory. */
-    private static final class Made extends CommonAsset {
+    static final class Made extends CommonAsset {
         private final byte[] bytes;
 
         Made(String name, byte[] bytes) {

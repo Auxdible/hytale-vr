@@ -39,7 +39,9 @@
 #include "../core/throw_arm.h"
 #include "../core/hotbar.h"
 #include "../core/offhand.h"
+#include "../core/oar_mesh.h"
 #include "../core/radial.h"
+#include "../core/rowing.h"
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
 #include "../core/teleport.h"
@@ -340,6 +342,8 @@ uint64_t g_aim_at = 0, g_aim_asked = 0;
 std::string g_held_kind = "none";
 // What your character is doing, from the plugin along with the held kind.
 bool g_mounted = false, g_gliding = false, g_shield_ready = false;
+bool g_oars_hidden = false;  // Hytale's own, by the plugin
+int g_oars_told = -1;        // 1 once the plugin was told the mod draws them
 bool g_hytale_crouched = false, g_creative = false;
 bool g_can_reload = false, g_unloaded = false;  // a crossbow with room for arrows, and with none loaded
 bool g_reload_started = false;  // a crossbow's reload was pressed since its string last moved
@@ -612,6 +616,12 @@ void poll_plugin(const Settings& s) {
             g_hands_on.take(use, GetTickCount64());
             continue;
         }
+        if (line == "ROW hidden" || line == "ROW shown" || line.rfind("ROW error", 0) == 0) {
+            const bool hidden = line == "ROW hidden" && g_oars_told == 1;
+            if (hidden != g_oars_hidden) logf("Rowing: Hytale's own oars are %s", hidden ? "hidden" : "back");
+            g_oars_hidden = hidden;
+            continue;
+        }
         if (line.rfind("THROWN ", 0) == 0) {
             const std::string went = line.substr(std::min(line.find(' ', 7), line.size() - 1) + 1);
             // Too soon after the last one: it's still in your hand.
@@ -694,6 +704,7 @@ void poll_plugin(const Settings& s) {
         g_held_kind = "none", g_aim_asks.clear();
         g_mounted = g_gliding = g_shield_ready = g_hytale_crouched = g_creative = false;
         g_can_reload = g_unloaded = false;
+        g_oars_hidden = false, g_oars_told = -1;
         g_held = {};
         g_damage = DamageBuzz{};
         g_teleport.forget_plugin(), g_arcs_asked.clear();
@@ -1721,6 +1732,140 @@ MapControls::Out map_controls(const Settings& s, float move_x, float move_y, flo
     return out;
 }
 
+uint64_t g_item_mesh_serial = 1;
+float fist_unit(const Settings& s);
+
+// The oars drawn in your hands, from Hytale's boat model.
+struct OarMeshes {
+    std::shared_ptr<const items::Loaded> loaded;
+    bool failed = false;
+    std::vector<blocky::Vertex> mesh[2];
+    uint64_t serial[2] = {}, texture = 0;
+} g_oars;
+
+bool have_oars(const Settings& s) {
+    if (g_oars.loaded) return true;
+    if (g_oars.failed) return false;
+    const auto loaded = items::loose(R"({"id":"Boat","kind":"item","model":"Items/Vehicles/Boat/Boat.blockymodel",)"
+                                     R"("texture":"Items/Vehicles/Boat/Boat_Texture.png"})", fist_unit(s));
+    if (!loaded) return false;
+    for (int oar = 0; oar < 2; ++oar) {
+        if (!build_oar(loaded->item.model, oar, loaded->item.width, loaded->item.height, g_oars.mesh[oar])) {
+            g_oars.failed = true;
+            logf("Rowing: this Hytale's boat has other oars, so they aren't drawn in your hands");
+            return false;
+        }
+        g_oars.serial[oar] = g_item_mesh_serial++;
+    }
+    g_oars.texture = loaded->serial;
+    g_oars.loaded = loaded;
+    return true;
+}
+
+// Boats: your view turns along with the one you're in, and you row it with
+// its oars (see Rowing).
+Rowing g_rowing;
+Rowing::Out g_row;
+BoatTurn g_boat_turn;
+struct BoatPlace {
+    bool found = false;
+    Mat4 body;                 // as Hytale drew it last frame, from its camera
+    uint64_t seen = 0;         // when it was last found
+    float yaw = 0;             // the way its bow points, in Hytale's world
+    float speed = 0;           // ahead, smoothed
+    Vec3 camera;
+    bool have_camera = false;
+} g_boat;
+uint64_t g_oars_told_at = 0;
+float g_oar_buzz[2] = {};
+
+// The boat's own space (see Rowing) in standing space.
+Mat4 boat_in_room(const Settings& s) {
+    const float meters = 1 / std::max(s.world_scale, 0.1f);
+    return translation(g_neutral) * rotation_y(-g_yaw_offset) * scale({meters, meters, meters}) *
+           translation(stereo::view_offset() * -1.0f) * g_boat.body * scale({32, 32, 32});
+}
+
+// Finds the boat you're in, and turns your view with it.
+void follow_boat(const Settings& s, float dt) {
+    const bool aboard = g_plugin_connected && (g_held.boat || g_held.passenger) && g_world_frame && g_hmd_valid;
+    stereo::want_boat(aboard);
+    const bool was = g_boat.found;
+    Mat4 engine_view;
+    Vec3 look, camera;
+    g_boat.found = aboard && stereo::engine_camera(engine_view, look, camera) && stereo::own_boat(g_boat.body);
+    if (!g_boat.found) {
+        // Missing it for a frame doesn't lose it, so what it turned meanwhile still counts.
+        if (!aboard || GetTickCount64() - g_boat.seen > 500) g_boat_turn.step(false, 0), g_boat.have_camera = false;
+        if (!aboard) g_boat = {};
+        return;
+    }
+    if (!was && !g_boat.seen) logf("Boat: found the one you're in");
+    g_boat.seen = GetTickCount64();
+    Vec3 bow = transform_direction(g_boat.body, {0, 0, 1});
+    bow.y = 0;
+    bow = normalize(bow);
+    g_boat.yaw = yaw_of(bow);
+    const float turned = g_boat_turn.step(true, g_boat.yaw);
+    if (s.turn_with_boat && g_world_aligned) {
+        g_yaw_offset = MouseFollower::wrap(g_yaw_offset + turned);
+        g_motion = std::fmax(g_motion, std::fmin(1.0f, std::fabs(turned) / std::fmax(dt, 1e-3f) / BoatLaw::kTurn));
+    }
+    if (g_boat.have_camera) {
+        const float went = std::clamp(dot(camera - g_boat.camera, bow) / std::fmax(dt, 1e-3f), -15.0f, 15.0f);
+        g_boat.speed += (went - g_boat.speed) * std::fmin(1.0f, 5.0f * dt);
+    } else {
+        g_boat.speed = 0;
+    }
+    g_boat.camera = camera, g_boat.have_camera = true;
+}
+
+// Taking the oars and rowing with them. down: the grip buttons. free: whether
+// that grip may take one. x, y: the stick, which steers the boat otherwise.
+void row_boat(const Settings& s, const bool down[2], const bool free[2], bool can, float x, float y, bool sprint, float dt) {
+    const bool rows = s.row_boats && g_plugin_connected && g_held.boat;
+    Rowing::In in;
+    in.available = rows && can && g_boat.seen && GetTickCount64() - g_boat.seen < 500;
+    in.measuring = g_boat.found && g_boat.have_camera;
+    in.measured = g_boat.speed;
+    in.sprint = sprint, in.pull = s.pull_to_row, in.power = s.row_power;
+    const Mat4 to_boat = in.available ? inverse(boat_in_room(s)) : Mat4{};
+    for (int hand = 0; hand < 2; ++hand) {
+        in.valid[hand] = in.available && g_view.hands[hand].valid;
+        in.down[hand] = down[hand], in.free[hand] = free[hand];
+        if (in.valid[hand])
+            in.palm[hand] = transform_point(to_boat, position_of(g_view.hands[hand].pose * translation(kPalm)));
+    }
+    const int reached[2] = {g_rowing.reach(0), g_rowing.reach(1)};
+    g_row = g_rowing.step(in, rows ? stick_to_keys(x, y, s.deadzone) : MoveKeys{}, sprint, dt);
+    if (g_row.rowing) g_motion = std::fmax(g_motion, std::fmin(1.0f, std::fabs(g_boat.speed) / BoatLaw::kAhead));
+    for (int hand = 0; hand < 2; ++hand) {
+        const int oar = g_rowing.oar_of(hand);
+        if (g_row.took[hand]) {
+            haptic(s, hand, 0.05f, 110.0f, 0.7f);
+            logf("Rowing: took the %s oar with the %s hand", oar == 0 ? "left" : "right", hand == 0 ? "left" : "right");
+        } else if (g_rowing.reach(hand) >= 0 && reached[hand] < 0) {
+            haptic(s, hand, 0.012f, 160.0f, 0.2f);
+        }
+        // The water pulls on the blade.
+        if (oar < 0 || (g_oar_buzz[hand] -= dt) > 0) continue;
+        g_oar_buzz[hand] = 0.05f;
+        if (g_row.splash[oar] > 0) haptic(s, hand, 0.04f, 90.0f, 0.3f + 0.4f * g_row.splash[oar]), g_oar_buzz[hand] = 0.08f;
+        else if (g_row.drag[oar] > 0.05f) haptic(s, hand, 0.03f, 55.0f, 0.08f + 0.4f * g_row.drag[oar]);
+    }
+    if (!g_plugin_connected) return;
+    for (int oar = 0; oar < 2; ++oar)
+        if (g_row.splash[oar] > 0)
+            plugin().send_line(format_splash_message(oar, g_rowing.oars[oar].sweep, g_row.splash[oar]));
+    // Hytale's oars go once there are others to see in their place.
+    const uint64_t now = GetTickCount64();
+    const int own = rows && have_oars(s) && g_boat.seen && now - g_boat.seen < 2000;
+    if (g_oars_told < 0 && !own) return;  // it draws them anyway
+    if ((own != g_oars_told || (own && now - g_oars_told_at > 1000)) && plugin().send_line(format_row_message(own)))
+        g_oars_told = own ? 1 : -1, g_oars_told_at = now;
+    if (!own) g_oars_hidden = false;
+}
+
 void controls(const FrameContext& context, float dt) {
     const Settings& s = *context.settings;
     poll_plugin(s);
@@ -1736,6 +1881,7 @@ void controls(const FrameContext& context, float dt) {
     g_view.arm_scale = s.arm_size / (32.0f * std::max(s.world_scale, 0.1f));
     g_view.dot = false;
     g_motion = 0;
+    follow_boat(s, dt);
     if (!g_actions.ready) return;
     if (g_hurt > 0) {
         if (s.damage_buzz && s.controller_input)
@@ -1777,6 +1923,18 @@ void controls(const FrameContext& context, float dt) {
         const bool playing = chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open;
         // Your body comes before a wall behind you, but not while you climb.
         bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
+        // An oar is right in front of you, before what else that hand could reach.
+        {
+            bool may_row[2];
+            for (int hand = 0; hand < 2; ++hand)
+                may_row[hand] = at_rest[hand] && !g_body.holding[hand] && !g_catch[hand].caught &&
+                                !g_hands_on.holding[hand] && !g_anvil.gripped[hand] && !g_string_grip;
+            float x, y;
+            stick(move_stick, x, y);
+            row_boat(s, down, may_row, playing, x, y, boolean(move_click).down || g_sprinting, dt);
+            for (int hand = 0; hand < 2; ++hand)
+                at_rest[hand] = at_rest[hand] && !g_rowing.grip[hand] && g_rowing.reach(hand) < 0;
+        }
         const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
                                 g_bow.nocked || g_bow.drawn || g_string_grip;
         const bool for_hammer[2] = {at_rest[0] && !g_body.holding[0] && !g_hands_on.holding[0],
@@ -1791,16 +1949,16 @@ void controls(const FrameContext& context, float dt) {
         const bool may_catch[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
         catch_thrown(s, down, may_catch, playing && !g_gliding, dt);
         const bool may_hold[2] = {
-            free[0] && !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0] && !g_anvil.gripped[0],
-            free[1] && !g_body.holding[1] && !g_catch[1].caught && !g_hands_on.holding[1] && !g_anvil.gripped[1]};
+            free[0] && !g_rowing.grip[0] && !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0] && !g_anvil.gripped[0],
+            free[1] && !g_rowing.grip[1] && !g_body.holding[1] && !g_catch[1].caught && !g_hands_on.holding[1] && !g_anvil.gripped[1]};
         move_by_hands(s, down, may_hold, playing, dt);
     }
     const bool crouch_grip = boolean(g_actions.crouch).down && !((grabbing || g_string_grip) && free_hand == 0) &&
                              !g_climb.grip[0] && !g_body.holding[0] && !g_catch[0].caught &&
-                             !g_hands_on.holding[0] && !g_anvil.gripped[0];
+                             !g_hands_on.holding[0] && !g_anvil.gripped[0] && !g_rowing.grip[0];
     const bool right_grip = boolean(g_actions.hotbar_next).down && !((grabbing || g_string_grip) && free_hand == 1) &&
                             !g_climb.grip[1] && !g_body.holding[1] && !g_catch[1].caught &&
-                            !g_hands_on.holding[1] && !g_anvil.gripped[1];
+                            !g_hands_on.holding[1] && !g_anvil.gripped[1] && !g_rowing.grip[1];
     const bool chord_grip = chord_world && right_grip;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
@@ -1975,8 +2133,9 @@ void controls(const FrameContext& context, float dt) {
     }
 
     // Triggers are the mouse buttons: the laser hand's trigger is the left click.
-    const Pressed right_trigger = boolean(g_actions.primary);
-    const Pressed left_trigger = boolean(g_actions.secondary);
+    // A hand on an oar does nothing with what was in it.
+    const Pressed right_trigger = g_rowing.oar_of(1) >= 0 ? Pressed{} : boolean(g_actions.primary);
+    const Pressed left_trigger = g_rowing.oar_of(0) >= 0 ? Pressed{} : boolean(g_actions.secondary);
     const int attack_hand = s.left_handed ? 0 : 1;
     for (float& c : g_swing.cooldown) c = std::fmax(0.0f, c - dt);
     // A click waits for the camera to turn to your hand's target before it counts down.
@@ -2029,8 +2188,8 @@ void controls(const FrameContext& context, float dt) {
                 g_swing.armed[hand] = g_swing.pending[hand] = false;
                 speed = std::fmax(speed, s.swing_speed * 0.5f);
             }
-            // A hammer at the anvil works the bar; it doesn't hit the bench.
-            if (g_anvil.claims(hand)) {
+            // A hammer at the anvil works the bar; it doesn't hit the bench. A stroke of an oar hits nothing.
+            if (g_anvil.claims(hand) || g_rowing.grip[hand]) {
                 g_swing.armed[hand] = g_swing.pending[hand] = false;
                 speed = std::fmax(speed, s.swing_speed * 0.5f);
             }
@@ -2152,7 +2311,7 @@ void controls(const FrameContext& context, float dt) {
     }
     const bool in_world = g_world_frame && !pointer_mode && !context.menu_open && context.game_relative;
     const int holder = item_hand(s);
-    if (in_world && g_held_kind == "bow") {
+    if (in_world && g_held_kind == "bow" && g_rowing.oar_of(0) < 0 && g_rowing.oar_of(1) < 0) {
         // The bow is in your other hand; the attack hand's trigger is the string.
         const int string_hand = 1 - holder;
         const Pressed& grab = s.left_handed ? left_trigger : right_trigger;
@@ -2223,7 +2382,7 @@ void controls(const FrameContext& context, float dt) {
     // Food held up to your mouth is eaten: Hytale's use, held while it's
     // there, with your character standing so it isn't placed (see FoodUse).
     float mouth_distance = -1;
-    if (s.eat_by_hand && in_world && g_view.hands[holder].valid && g_hmd_valid) {
+    if (s.eat_by_hand && in_world && g_rowing.oar_of(holder) < 0 && g_view.hands[holder].valid && g_hmd_valid) {
         const Vec3 mouth = transform_point(g_hmd, {0, -0.09f, -0.06f});
         mouth_distance = g_morsel.distance(g_view.hands[holder].pose, mouth);
         if (mouth_distance < 0)
@@ -2247,7 +2406,7 @@ void controls(const FrameContext& context, float dt) {
     // A spyglass raised to your eye: the view zooms through a round lens,
     // and Hytale's own spyglass use (which reveals map markers) is held.
     bool scoping = false;
-    if (in_world && g_held_kind == "spyglass" && g_view.hands[holder].valid && g_hmd_valid && s.raise_spyglass) {
+    if (in_world && g_held_kind == "spyglass" && g_rowing.oar_of(holder) < 0 && g_view.hands[holder].valid && g_hmd_valid && s.raise_spyglass) {
         const Vec3 local =
             transform_point(inverse_rigid(g_hmd), position_of(g_view.hands[holder].pose * translation(kPalm)));
         // Within a hand's width of the eye, in front of the face.
@@ -2265,7 +2424,7 @@ void controls(const FrameContext& context, float dt) {
         (g_shield_ready || g_held_kind == "shield")) {
         const int shield_hand = g_held_kind == "shield" ? holder : 1 - attack_hand;
         const HandView& hand = g_view.hands[shield_hand];
-        if (hand.valid && !(g_two_hands && shield_hand != holder)) {
+        if (hand.valid && g_rowing.oar_of(shield_hand) < 0 && !(g_two_hands && shield_hand != holder)) {
             const Vec3 local = transform_point(inverse_rigid(g_hmd), position_of(hand.pose * translation(kPalm)));
             // In front of your face or chest, not down at your side.
             static bool raised = false;
@@ -2377,7 +2536,7 @@ void controls(const FrameContext& context, float dt) {
     g_strike_line = 0, g_strike_hit = false;
     g_attack_held = attacking ? (g_attack_down ? g_attack_held + dt : 0) : 0;
     g_attack_down = attacking;
-    send_guard(s, in_world && !g_climb.moving() && !g_gliding, dt);
+    send_guard(s, in_world && !g_climb.moving() && !g_gliding && g_rowing.oar_of(0) < 0 && g_rowing.oar_of(1) < 0, dt);
     input::mouse_button(1, on_map ? map.left : attacking);
     g_blocking = in_world && (blocking || (use && through));
     input::mouse_button(3, on_map ? map.right : (use && through) || food.eat || blocking || scoping);
@@ -2422,8 +2581,10 @@ void controls(const FrameContext& context, float dt) {
     }
     MoveKeys move = play ? stick_to_keys(mx, my, s.deadzone) : MoveKeys{};
     g_stick_moving = move.forward || move.back || move.left || move.right;
-    g_motion = g_stick_moving ? std::fmin(1.0f, std::sqrt(mx * mx + my * my)) : 0.0f;
+    if (g_stick_moving) g_motion = std::fmax(g_motion, std::fmin(1.0f, std::sqrt(mx * mx + my * my)));
     if (play && !g_stick_moving && !g_mounted) move = g_room_keys;
+    // The oars have the boat while a hand is on them, and until it has glided out.
+    if (play && !pointer_mode && g_row.rowing) move = g_row.keys;
     // An open glider goes the way you hold it. The stick still flies it, too.
     bool dive = false;
     if (!g_gliding) {
@@ -2546,10 +2707,12 @@ void controls(const FrameContext& context, float dt) {
     const Pressed sprint_button = boolean(move_click);
     if (s.toggle_sprint) {
         if (play && sprint_button.pressed) g_sprinting = !g_sprinting;
-        if (!play || !g_stick_moving) g_sprinting = false;
+        if (!play || (!g_stick_moving && !g_row.rowing)) g_sprinting = false;
     }
     // Hytale's glider dives while Sprint is held.
-    const bool sprint = play && (dive || (s.toggle_sprint ? g_sprinting : sprint_button.down));
+    const bool rowing = g_row.rowing && !pointer_mode;
+    const bool sprint =
+        play && (dive || (rowing ? g_row.sprint : s.toggle_sprint ? g_sprinting : sprint_button.down));
     if (s.key_sprint == 225 /* left Shift */) {
         input::key(225, sprint || shift);
     } else {
@@ -2929,7 +3092,6 @@ struct ItemInHand {
     float guard = 0;    // 0..1: how far it's turned to block
     GripEdit edit;      // where you moved its grips to
 } g_items[2];
-uint64_t g_item_mesh_serial = 1;
 
 // Meters per unit of an item's model, and of the hand in those units.
 float item_unit(const Settings& s) { return 0.7f * s.item_size / 64.0f / std::max(s.world_scale, 0.1f); }
@@ -3564,6 +3726,47 @@ void show_gear(const Settings& s) {
     }
 }
 
+// The oars, where your hands or the boat have them. Call after show_anvil,
+// which starts the list of loose items.
+void show_oars(const Settings& s) {
+    if (!s.row_boats || !g_plugin_connected || !g_held.boat || !g_hmd_valid || !have_oars(s)) return;
+    // This frame's boat, which has moved on since the oars were worked out.
+    if (!stereo::own_boat(g_boat.body)) return;
+    // Until Hytale's are gone there would be four.
+    if (!g_oars_hidden && g_rowing.holder[0] < 0 && g_rowing.holder[1] < 0) return;
+    const Mat4 boat = boat_in_room(s);
+    for (int oar = 0; oar < 2; ++oar) {
+        LooseItem drawn;
+        drawn.view.shown = true;
+        drawn.view.model = boat * oar_frame(g_rowing.oars[oar], oar);
+        drawn.view.mesh = &g_oars.mesh[oar];
+        drawn.view.mesh_serial = g_oars.serial[oar];
+        drawn.view.rgba = g_oars.loaded->item.rgba.data();
+        drawn.view.width = g_oars.loaded->item.width, drawn.view.height = g_oars.loaded->item.height;
+        drawn.view.texture_serial = g_oars.texture;
+        drawn.light = g_rowing.reach(0) == oar || g_rowing.reach(1) == oar ? 1.4f : 1.0f;
+        g_view.loose.push_back(drawn);
+    }
+}
+
+// Your hands close around the oars they hold, with nothing else in them.
+void hold_oars(const Settings& s, stereo::EyeSetup& setup) {
+    if (!g_boat.found) return;
+    const Mat4 boat = boat_in_room(s);
+    for (int hand = 0; hand < 2; ++hand) {
+        const int oar = g_rowing.oar_of(hand);
+        if (oar < 0 || !g_view.hands[hand].valid) continue;
+        g_view.items[hand].shown = false;
+        setup.own_item[hand] = true;  // so Hytale doesn't draw it there either
+        Vec3 along = normalize(transform_direction(boat, g_rowing.oars[oar].inward(oar)));
+        if (dot(along, transform_direction(upright_in(s, hand), {0, 1, 0})) < 0) along = along * -1.0f;
+        const Mat4 around =
+            held::fist_on_bar(transform_point(boat, g_rowing.oars[oar].handle(oar)), along,
+                              transform_direction(g_view.hands[hand].pose, {0, 0, -1}));
+        close_fist(s, hand, around * inverse_rigid(upright_hold(s, hand)), around, 1);
+    }
+}
+
 // The bar on the anvil, and the weapons over it. Call once the frame's camera is known.
 void show_anvil(const Settings& s) {
     struct Written {
@@ -4005,10 +4208,12 @@ void prepare_world(const Settings& s, bool showed_world) {
         if (g_climb.holder == hand) g_view.hands[hand].glow = 1;
         else if (g_hands_on.holding[hand]) g_view.hands[hand].glow = 1;
         else if (g_hands_on.touching(hand)) g_view.hands[hand].glow = std::fmax(g_view.hands[hand].glow, 0.5f);
+        else if (g_rowing.reach(hand) >= 0) g_view.hands[hand].glow = std::fmax(g_view.hands[hand].glow, 0.5f);
         else if (g_climb.touch & (1 << hand)) g_view.hands[hand].glow = std::fmax(g_view.hands[hand].glow, 0.3f);
     }
     if (!g_gliding) draw_items(s, setup, grip_hand);
     hold_at_anvil(s, setup, grip_hand);
+    hold_oars(s, setup);
     find_food(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {
@@ -4250,6 +4455,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         show_arc(settings);
         show_anvil(settings);
         show_gear(settings);
+        show_oars(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.
             Scene::HandDepth depth;

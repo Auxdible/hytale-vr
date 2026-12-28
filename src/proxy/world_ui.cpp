@@ -9,6 +9,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "../core/rowing.h"
 #include "log.h"
 
 namespace hvr::world_ui {
@@ -69,12 +70,17 @@ int g_ids_frame = -1;
 int g_bodies_frame = -1;
 GLuint g_bodies_buffer = 0;
 
+// What Hytale put in the buffer for the bodies it drew this frame.
+bool read_drawn(int frame, std::vector<uint8_t>& raw) {
+    if (g_ids_frame != frame || g_bodies_frame != frame || g_body_ids.empty()) return false;
+    const int last = *std::max_element(g_body_ids.begin(), g_body_ids.end());
+    return read_copy(g_bodies_buffer, 0, static_cast<size_t>(last + 1) * kBodyFloats * 4, raw);
+}
+
 std::vector<Body> read_bodies(int frame) {
     std::vector<Body> bodies;
-    if (g_ids_frame != frame || g_bodies_frame != frame || g_body_ids.empty()) return bodies;
-    const int last = *std::max_element(g_body_ids.begin(), g_body_ids.end());
     std::vector<uint8_t> raw;
-    if (!read_copy(g_bodies_buffer, 0, static_cast<size_t>(last + 1) * kBodyFloats * 4, raw)) return bodies;
+    if (!read_drawn(frame, raw)) return bodies;
     for (int id : g_body_ids) {
         float f[kBodyFloats];
         std::memcpy(f, raw.data() + static_cast<size_t>(id) * sizeof(f), sizeof(f));
@@ -384,6 +390,28 @@ void on_bodies(int frame, GLuint texture) {
         g_any_copies = true;
     }
     g_bodies_frame = frame;
+}
+
+bool find_boat(int frame, Mat4& body) {
+    std::vector<uint8_t> raw;
+    if (!read_drawn(frame, raw)) return false;
+    float nearest = 1e9f, under = 1e9f, under_size = 0;
+    Vec3 under_at;
+    for (int id : g_body_ids) {
+        Mat4 m;
+        std::memcpy(m.m, raw.data() + static_cast<size_t>(id) * kBodyFloats * 4, sizeof(m.m));
+        const Vec3 at = position_of(m);
+        const float off = at.x * at.x + at.z * at.z;
+        if (off < under) under = off, under_at = at, under_size = length({m.at(0, 0), m.at(1, 0), m.at(2, 0)});
+        if (!is_own_boat(m)) continue;
+        if (off < nearest) nearest = off, body = m;
+    }
+    static int missed = 0;
+    missed = nearest < 1e9f ? 0 : missed + 1;
+    if (missed == 200)
+        logf("Boat: can't find yours among %zu bodies drawn; the nearest is at %.2f %.2f %.2f, a unit %.4f blocks",
+             g_body_ids.size(), under_at.x, under_at.y, under_at.z, under_size);
+    return nearest < 1e9f;
 }
 
 bool find(const HudDraw& draw) {

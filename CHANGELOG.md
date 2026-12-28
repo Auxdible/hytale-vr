@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Row boats with the oars. Squeeze a grip with your hand on an oar and it's in
+  your hand; hands up puts its blade in the water. You sit facing ahead, so push
+  both handles away from you to go and pull them back over the water ("Pull to
+  go forward" turns that around, and so does turning around in your seat). One
+  oar turns the boat, one each way spins it, and blades held still in the water
+  stop it. An easy pace is Hytale's normal speed; row harder and it goes up to
+  its sprint speed, or click the sprint stick to make each stroke count for more.
+  The stick still steers whenever your hands are off the oars, and they row by
+  themselves then. In a boat, get out with a tap of the right grip away from the
+  oars. Everyone else sees Hytale's own rowing. Needs the server plugin, the same
+  version as the mod. Not tried in a headset yet.
+- Your view turns along with the boat you're in, also as a passenger. Before, the
+  boat turned underneath you and you ended up sitting sideways in it. "Turn along
+  with your boat" (Interactions tab) turns it off.
 - Reload a crossbow by hand: hold your other hand's trigger at the yellow spot,
   pull the string back until it clicks, and Hytale loads the arrows. That trigger
   does nothing else until you let go. Just touching the spot, squeezing the grip
