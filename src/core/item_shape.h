@@ -208,18 +208,6 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, ItemFacing faci
 // string. tip is how far its front is from the grip.
 inline Vec3 reload_spot(float tip) { return {0, -(0.14f * tip + 0.04f), std::max(0.55f * tip, 0.14f)}; }
 
-// Your other hand touching that spot: true once each time it comes in, after
-// having been away.
-struct ReloadTouch {
-    bool armed = false;
-    bool step(float apart) {
-        if (apart > 0.14f) armed = true;
-        if (!armed || apart > 0.08f) return false;
-        armed = false;
-        return true;
-    }
-};
-
 // How long the marked place for your other hand is, meters.
 constexpr float kOffHandSpot = 0.1f;
 

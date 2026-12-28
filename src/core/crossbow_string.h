@@ -11,6 +11,45 @@ namespace hvr {
 // is back a little before the first of them.
 constexpr float kCrossbowPull = 1.0f;
 
+// How far your hand pulls the string back to lock it, meters.
+constexpr float kCrossbowDraw = 0.12f;
+
+// Your other hand on a crossbow's string: its trigger takes the string, and
+// pulled all the way back it locks, which is when Hytale's reload is pressed.
+struct StringPull {
+    bool holding = false;  // the trigger took the string and is still down, so it does nothing else
+    float back = 0;        // 0..1: how far your hand has the string
+    struct Out {
+        bool took = false;    // the string, just now
+        bool locked = false;  // it's all the way back: reload
+    };
+
+    // ready: a crossbow you could reload is in the other hand. at_string: this
+    // hand is at its string. along: where this hand is along the stock, meters,
+    // more toward the front.
+    Out step(bool ready, bool down, bool pressed, bool at_string, float along) {
+        Out out;
+        if (!down) {
+            *this = StringPull{};
+            return out;
+        }
+        if (pressed && ready && at_string) holding = out.took = true, done = false, from = along;
+        if (!holding) return out;
+        if (!ready) {
+            back = 0;
+            done = true;
+        } else if (!done) {
+            back = std::clamp((from - along) / kCrossbowDraw, 0.0f, 1.0f);
+            done = out.locked = back >= 1;
+        }
+        return out;
+    }
+
+private:
+    float from = 0;     // where the hand took it
+    bool done = false;  // locked, or the crossbow is gone: only letting go starts over
+};
+
 struct CrossbowString {
     float back = 0;      // 0..1: how far the string is back
     float glow = 0;      // 0..1: brightest as it locks and as each arrow goes in
@@ -23,8 +62,9 @@ struct CrossbowString {
     };
 
     // loaded: arrows in it. started: a reload was asked for just now. can_load:
-    // there are arrows to load.
-    Out step(int loaded, bool started, bool can_load, float dt) {
+    // there are arrows to load. by_hand: how far your hand has the string, 0..1,
+    // or negative when it doesn't hold it.
+    Out step(int loaded, bool started, bool can_load, float dt, float by_hand = -1) {
         Out out;
         if (last < 0) {
             // Just taken in hand, as it is.
@@ -63,12 +103,17 @@ struct CrossbowString {
         if (pull >= 0) {
             pull += dt;
             // Evenly, as an arm pulls it; easing hides that it moves at all.
-            back = std::max(back, std::min(pull / kCrossbowPull, 1.0f));
+            back = std::max({back, std::min(pull / kCrossbowPull, 1.0f), by_hand});
             out.locked = back >= 1 && before < 1;
             out.notch = !out.locked && static_cast<int>(back * kNotches) > static_cast<int>(before * kNotches);
             glow = out.locked ? 1.0f : std::max(glow, 0.35f * back);
             // No arrow came: you stopped it, or there were none.
             if (pull > kCrossbowPull + 1.0f) pull = -1;
+        } else if (by_hand >= 0) {
+            back = by_hand;
+            out.locked = back >= 1 && before < 1;
+            out.notch = !out.locked && static_cast<int>(back * kNotches) > static_cast<int>(before * kNotches);
+            glow = out.locked ? 1.0f : std::max(glow, 0.35f * back);
         } else {
             back = std::max(back - dt / 0.3f, 0.0f);
         }

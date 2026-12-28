@@ -135,7 +135,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("guard_pose", s.guard_pose);
     visit("quick_bow", s.quick_bow);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
-    visit("crossbow_touch_reload", s.crossbow_touch_reload);
+    visit("crossbow_string_reload", s.crossbow_string_reload);
     visit("eat_by_hand", s.eat_by_hand);
     visit("raise_spyglass", s.raise_spyglass);
     visit("spyglass_zoom", s.spyglass_zoom);

@@ -119,7 +119,8 @@ puts it back.
 | Move your weapon or shield into a blow | Parry it, without spending stamina |
 | Grip of an empty hand, as something thrown flies past it | Catch it |
 | Raise your other hand with a shield | Block; the shield turns to face ahead |
-| Touch the yellow spot over a crossbow's stock with your other hand, or point it at the floor for a moment | Reload it (Ability 4) |
+| Other hand's trigger on a crossbow's yellow spot, then pull back | Reload it: the string comes back with your hand and locks |
+| Point a crossbow at the floor for a moment, standing up | Reload it (Ability 4) |
 | Turn the back of your other wrist to your eyes | Health, stamina and the time of day show on it, like a watch, and the hotbar over that hand makes way. Reach for the hotbar to bring it back |
 | Open the map | It's a sheet in your other hand; point at it with your main hand and hold the trigger to drag it |
 | On the map: left stick, right stick up or down | Move it, zoom |

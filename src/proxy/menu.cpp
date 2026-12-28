@@ -547,6 +547,7 @@ void tab_controls(Settings& s) {
         {"Left grip", "Crouch"},
         {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
         {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
+        {"Other hand's trigger, on a crossbow's yellow spot", "Take the string; pull back to reload"},
         {"Either grip, behind a shoulder", "Take out the weapon that hangs there; again to put it back"},
         {s.left_handed ? "Left grip at your side, then pull" : "Right grip at your side, then pull", "Take out the sword or tool there; again to put it back"},
         {"Either grip, at a door, chest, bench or plant", "Use or pick it"},

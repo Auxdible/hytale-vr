@@ -273,8 +273,7 @@ void draw_arrow(const HeldItem& item, Vec3 nock, const Vec3* points, std::vector
         const Vec3 ahead = transform_direction(inverse_affine(item.hold), {0, 0, 1});
         const float side = dot(along, ahead) >= 0 ? 1.0f : -1.0f;
         const float half = std::fabs(part.size.x * part.stretch.x) * 0.5f;
-        // It lies on top of the hand that holds the bow, not through it.
-        const Vec3 rest = transform_point(inverse_affine(item.hold), {0, item.fist_top + 1, 0});
+        const Vec3 rest = transform_point(inverse_affine(item.hold), arrow_rest(item));
         Vec3 way = rest - to;
         const float gap = length(way);
         way = gap > 1 ? way * (1 / gap) : along * side;

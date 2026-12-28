@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Reload a crossbow by hand: hold your other hand's trigger at the yellow spot,
+  pull the string back until it clicks, and Hytale loads the arrows. That trigger
+  does nothing else until you let go. Just touching the spot, squeezing the grip
+  there or crouching no longer reloads. "Pull a crossbow's string back to reload"
+  (VR menu) turns it off. Not tried in a headset yet.
+- A bow held sideways shoots where its arrow points. The arrow lies on top of the
+  bow hand, but shots went from hand to hand, so they landed to the left of it
+  (and a little low with the bow upright). Not tried in a headset yet.
 - Both fists hit and break things. Your other hand punches whenever it's empty,
   with nothing in the main one or beside a bow, a sword or anything else, and it
   counts as a bare hand then: it doesn't wear out what you hold. With both hands

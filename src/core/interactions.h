@@ -105,8 +105,9 @@ inline constexpr Interaction kInteractions[] = {
      "Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull.", &Settings::quick_bow},
     {"Bows and crossbows", "Point a crossbow at the floor to reload", "Hold it there for a moment.",
      &Settings::crossbow_floor_reload},
-    {"Bows and crossbows", "Touch a crossbow's yellow spot to reload", "With your other hand, over its stock.",
-     &Settings::crossbow_touch_reload},
+    {"Bows and crossbows", "Pull a crossbow's string back to reload",
+     "Hold your other hand's trigger at the yellow spot over its stock and pull back.",
+     &Settings::crossbow_string_reload},
 
     {"Playing with others", "Other players see your arms move",
      "Wave, point or hold something up. They need no mod, but the world has to be hosted on your PC.",
