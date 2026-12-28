@@ -49,9 +49,9 @@ std::string format_head_message(const float offset[3], const float look[3]) {
     return text;
 }
 
-std::string format_body_message(int hands, const float look[3], const float numbers[18]) {
+std::string format_body_message(int hands, const float look[3], const float numbers[24]) {
     std::string line = "BODY " + std::to_string(hands);
-    for (int i = 0; i < 21; ++i) {
+    for (int i = 0; i < 27; ++i) {
         char text[32]{};
         std::snprintf(text, sizeof(text), " %.4f", i < 3 ? look[i] : numbers[i - 3]);
         line += text;

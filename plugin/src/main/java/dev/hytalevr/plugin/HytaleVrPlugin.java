@@ -54,9 +54,9 @@ public final class HytaleVrPlugin extends JavaPlugin {
     private final BoatOars oars = new BoatOars();
     private final StepGuard steps = new StepGuard();
     private volatile boolean stepsFailed;
-    /** Gives a VR player's arms back to Hytale when the mod goes quiet. */
-    private final ScheduledExecutorService bodyTimer = Executors.newSingleThreadScheduledExecutor(task -> {
-        final Thread thread = new Thread(task, "HytaleVR body");
+    /** Gives Auto Step-Up back to Hytale when the mod goes quiet. */
+    private final ScheduledExecutorService stepTimer = Executors.newSingleThreadScheduledExecutor(task -> {
+        final Thread thread = new Thread(task, "HytaleVR steps");
         thread.setDaemon(true);
         return thread;
     });
@@ -107,11 +107,11 @@ public final class HytaleVrPlugin extends JavaPlugin {
         }
         try {
             body.register();
-            bodyTimer.scheduleWithFixedDelay(this::releaseBody, 1, 1, TimeUnit.SECONDS);
+            getEntityStoreRegistry().registerSystem(new BodyPoser.Ticks(body, this::onBodyFailure));
         } catch (RuntimeException | LinkageError e) {
             onBodyFailure(e);
         }
-        bodyTimer.scheduleWithFixedDelay(this::releaseSteps, 1, 1, TimeUnit.SECONDS);
+        stepTimer.scheduleWithFixedDelay(this::releaseSteps, 1, 1, TimeUnit.SECONDS);
     }
 
     @Override
@@ -120,29 +120,13 @@ public final class HytaleVrPlugin extends JavaPlugin {
         if (strikeWatcher != null) PacketAdapters.deregisterInbound(strikeWatcher);
         if (bridge != null) bridge.close();
         files.shutdownNow();
-        bodyTimer.shutdownNow();
+        stepTimer.shutdownNow();
     }
 
     /** Other players see Hytale's own arm movements from then on. */
     private void onBodyFailure(Throwable e) {
         if (!bodyFailed) getLogger().at(Level.WARNING).withCause(e).log("Showing VR hands to other players is off");
         bodyFailed = true;
-    }
-
-    private void releaseBody() {
-        try {
-            final World world = body.staleWorld();
-            if (world == null) return;
-            world.execute(() -> {
-                try {
-                    body.releaseStale();
-                } catch (RuntimeException | LinkageError e) {
-                    onBodyFailure(e);
-                }
-            });
-        } catch (RuntimeException | LinkageError e) {
-            onBodyFailure(e);
-        }
     }
 
     /** Hytale's Auto Step-Up works as it always does from then on. */
@@ -284,15 +268,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
         if (line.startsWith("BODY ")) {
             final BodyMessage hands = bodyFailed ? null : BodyMessage.parse(line);
             final PlayerRef player = hands != null ? vrPlayer() : null;
-            final World world = player != null ? Universe.get().getWorld(player.getWorldUuid()) : null;
-            if (world == null) return;
-            world.execute(() -> {
-                try {
-                    body.handle(player, world, hands);
-                } catch (RuntimeException | LinkageError e) {
-                    onBodyFailure(e);
-                }
-            });
+            if (player != null) body.hear(player, hands);
             return;
         }
         // "STEP stick", "STEP room" or "STEP own": what Hytale may walk the VR player up onto (see StepGuard).

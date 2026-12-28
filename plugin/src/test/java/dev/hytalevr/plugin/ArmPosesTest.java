@@ -55,39 +55,22 @@ class ArmPosesTest {
             final double[] hand = {-0.6 + random.nextDouble() * 0.7, -0.7 + random.nextDouble() * 0.9,
                     0.15 + random.nextDouble() * 0.4};
             final double[] palm = ArmPoses.fromShoulder(hand);
-            final double[] posed = ArmPoses.ARMS.get(ArmPoses.nearestArm(palm, -1)).palm();
+            final double[] posed = ArmPoses.ARMS.get(ArmPoses.nearestArm(palm)).palm();
             off += ArmPoses.length(ArmPoses.add(palm, ArmPoses.scale(posed, -1))) / tries;
         }
-        assertTrue(off < 5, "off by " + off + " units");
+        assertTrue(off < 4.5, "off by " + off + " units");
     }
 
     @Test
     void theHandTurnsLikeTheRealOne() {
         // A straight arm ahead with the thumb up, like offering a handshake.
-        final int arm = ArmPoses.nearestArm(ArmPoses.fromShoulder(new double[] {-0.2, -0.26, 0.5}), -1);
+        final int arm = ArmPoses.nearestArm(ArmPoses.fromShoulder(new double[] {-0.2, -0.26, 0.5}));
         final double[] up = {0, 1, 0};
-        final int wrist = ArmPoses.nearestWrist(arm, AHEAD, up, -1);
+        final int wrist = ArmPoses.nearestWrist(ArmPoses.ARMS.get(arm).hand(), AHEAD, up, -1);
         final double[] hand = ArmPoses.multiply(ArmPoses.ARMS.get(arm).hand(), ArmPoses.WRISTS.get(wrist));
         final double close = Math.cos(Math.toRadians(25));
         assertTrue(ArmPoses.dot(ArmPoses.rotate(hand, DOWN), AHEAD) > close, "fingers ahead");
         assertTrue(ArmPoses.dot(ArmPoses.rotate(hand, AHEAD), up) > close, "thumb up");
-    }
-
-    @Test
-    void aStillHandDoesntFlicker() {
-        final double[] a = ArmPoses.ARMS.get(40).palm();
-        double[] b = null;
-        for (ArmPoses.Arm arm : ArmPoses.ARMS) {
-            final double apart = ArmPoses.length(ArmPoses.add(arm.palm(), ArmPoses.scale(a, -1)));
-            if (apart > 1 && apart < 12) b = arm.palm();
-        }
-        assertNotNull(b);
-        int now = 40;
-        for (double t : new double[] {0.48, 0.52, 0.49, 0.53}) {
-            now = ArmPoses.nearestArm(ArmPoses.add(ArmPoses.scale(a, 1 - t), ArmPoses.scale(b, t)), now);
-            assertEquals(40, now);
-        }
-        assertTrue(ArmPoses.nearestArm(b, now) != 40);
     }
 
     @Test
@@ -100,20 +83,22 @@ class ArmPosesTest {
 
     @Test
     void readsBodyLines() {
-        final BodyMessage both = BodyMessage.parse("BODY 3 0 0 -1 -0.2 -0.3 -0.4 0 0 -2 0 1 0 0.2 -0.3 -0.4 0 0 -1 0 1 0");
+        final BodyMessage both = BodyMessage.parse("BODY 3 0 0 -1 0 0 -1 0 2 0 -0.2 -0.3 -0.4 0 0 -2 0 1 0 0.2 -0.3 -0.4 0 0 -1 0 1 0");
         assertNotNull(both);
+        assertArrayEquals(new double[] {0, 1, 0}, both.top(), 1e-9);
         assertArrayEquals(new double[] {-0.2, -0.3, -0.4}, both.left().palm(), 1e-9);
         assertArrayEquals(new double[] {0, 0, -1}, both.left().fingers(), 1e-9);
         assertArrayEquals(new double[] {0.2, -0.3, -0.4}, both.right().palm(), 1e-9);
         // An untracked hand is sent as zeros.
-        final BodyMessage right = BodyMessage.parse("BODY 2 0 0 -1 0 0 0 0 0 0 0 0 0 0.2 -0.3 -0.4 0 0 -1 0 1 0");
+        final BodyMessage right = BodyMessage.parse("BODY 2 0 0 -1 0 0 -1 0 1 0 0 0 0 0 0 0 0 0 0 0.2 -0.3 -0.4 0 0 -1 0 1 0");
         assertNotNull(right);
         assertNull(right.left());
         assertNotNull(right.right());
-        assertNotNull(BodyMessage.parse("BODY 0 0 0 -1" + " 0".repeat(18)));
-        assertNull(BodyMessage.parse("BODY 1 0 0 -1" + " 0".repeat(18)));
+        assertNotNull(BodyMessage.parse("BODY 0 0 0 -1 0 0 -1 0 1 0" + " 0".repeat(18)));
+        assertNull(BodyMessage.parse("BODY 1 0 0 -1 0 0 -1 0 1 0" + " 0".repeat(18)));
+        assertNull(BodyMessage.parse("BODY 0 0 0 -1 0 0 0 0 1 0" + " 0".repeat(18)));
         assertNull(BodyMessage.parse("BODY 3 0 0 -1"));
-        assertNull(BodyMessage.parse("BODY 1 0 0 -1 nan" + " 0".repeat(17)));
-        assertNull(BodyMessage.parse("BODY 1 0 0 -1 9 0 0 0 0 -1 0 1 0" + " 0".repeat(9)));
+        assertNull(BodyMessage.parse("BODY 1 0 0 -1 0 0 -1 0 1 0 nan" + " 0".repeat(17)));
+        assertNull(BodyMessage.parse("BODY 1 0 0 -1 0 0 -1 0 1 0 9 0 0 0 0 -1 0 1 0" + " 0".repeat(9)));
     }
 }

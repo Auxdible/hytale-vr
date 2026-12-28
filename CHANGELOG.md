@@ -9,6 +9,14 @@
   with the whole HUD. Not tried in a headset yet.
 - Health and stamina on your wrist are long bars like on Hytale's own HUD, with
   the numbers on them. Not tried in a headset yet.
+- Other players see your head and arms move more like yours. Your character's
+  head follows the headset now, tilt included. Before, it followed Hytale's
+  camera, which also turns to whatever your hand points at, so it twitched. Your
+  body stays steady through Hytale's own attack, hurt and running movements,
+  the left arm no longer drops for a moment after each attack, looking up or
+  down with a weapon no longer swings your arms along, and arms move more evenly
+  from pose to pose. Needs the mod and server plugin of this same build. Not
+  tried in the game yet.
 - Everything the mod draws itself looks like Hytale's own interface now: the
   panels and signs at benches, the backpack, the ammo count, the wrist display,
   the map's hints, the radial menus and the VR menu. Fonts, frames, buttons and
@@ -17,6 +25,18 @@
 - Going back is easier to find. At a bench its sign hangs lower, near your
   hands, and shows the button that does the same: B. The backpack has a CLOSE
   sign, and the VR menu a Back button and a cross. Not tried in a headset yet.
+- Walking in your room keeps your character much closer under your head. It
+  starts after you've moved 12 cm instead of 22, holds Hytale's Walk key for the
+  pace of real steps, and lets go early enough to stop where you do instead of
+  running past and back. In a simulation of Hytale's walking it stays 4 to 8 cm
+  off on a walk, where it was 12 to 25 before. It also stops
+  walking in place against a wall you've stepped through. Not tried in a headset yet.
+- After walking in your room, turning with the stick turns you on the spot.
+  Before, it swung you around the place where you had started or last recentered,
+  and your view hopped every 2 blocks you walked.
+- Letting go of the stick, being knocked back and riding carry your view along
+  until your character stops. Before, the view stopped at once and your character
+  ran on and came back. Not tried in a headset yet.
 - A boat you row keeps its size. Hiding Hytale's oars also shrank the boat to
   half in your own game, so you floated outside it and couldn't take the oars.
   Not tried in the game yet.
@@ -141,7 +161,7 @@
 - Other players see your arms move: wave, point or hold something up, and your
   character does it too. They need no mod. It works in worlds your own PC hosts,
   so friends who join you see you; in a world someone else hosts, they don't yet.
-  Your left wrist and a tilted head aren't shown. "Other players see your arms
+  Your left wrist isn't shown. "Other players see your arms
   move" (VR menu) turns it off. Needs the server plugin. Not tried in the game yet.
 - Use blocks by grabbing them: squeeze either grip with your hand at a door,
   chest, bench, lamp or a lever that does something, and it's used, whatever you
