@@ -286,6 +286,40 @@ private:
     float yaw_ = 0;
 };
 
+// Getting out of a boat: the jump button, which does nothing else in one, held
+// for a moment. The grips are for the oars there.
+struct GetOut {
+    static constexpr float kHold = 0.4f;  // seconds
+
+    bool taken = false;  // this press is the boat's: it doesn't jump, once you're out either
+    float held = 0;
+
+    // Returns whether to get out now.
+    bool step(bool aboard, bool down, float dt) {
+        const bool pressed = down && !was_down_;
+        was_down_ = down;
+        if (!down) taken = false, held = 0;
+        if (!aboard) held = 0;
+        if (aboard && pressed) taken = true, waiting_ = true;
+        if (!aboard || !taken || !waiting_) return false;
+        held += dt;
+        if (held < kHold) return false;
+        waiting_ = false;
+        return true;
+    }
+
+private:
+    bool was_down_ = false, waiting_ = false;
+};
+
+// In a boat your head stays over your seat: this far from it you can lean.
+// off: from the seat to your head, level. Returns where your head may be.
+inline Vec3 lean_from_seat(Vec3 off) {
+    constexpr float kLean = 0.5f;
+    const float far = std::hypot(off.x, off.z);
+    return far > kLean ? off * (kLean / far) : off;
+}
+
 // Finds the boat you're in among the bodies Hytale drew, whose places are from
 // its camera: a matrix that shrinks to a boat's size, under you.
 inline bool is_own_boat(const Mat4& body) {

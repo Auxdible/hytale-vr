@@ -492,6 +492,7 @@ KeyBlend g_glide_keys;
 bool carried_by_hands() {
     return g_climb.moving() || g_climb.swim || g_gliding || (g_leapt_at && GetTickCount64() - g_leapt_at < 700);
 }
+bool g_take_seat = false;  // you just got onto something: your head goes over the seat
 bool jump_settling() { return GetTickCount64() < g_jump_settles_at; }
 
 // Both hands on a weapon or tool (see two_hand_grip).
@@ -598,6 +599,12 @@ void poll_plugin(const Settings& s) {
             if (state.mounted != g_mounted) logf(state.mounted ? "Plugin: riding" : "Plugin: not riding");
             if (state.gliding != g_gliding) logf(state.gliding ? "Plugin: gliding" : "Plugin: not gliding");
             g_held_kind = state.kind;
+            if (state.mounted != g_mounted) {
+                // Hytale puts you in the seat, or beside what you rode, within a few
+                // frames; the view goes along instead of staying where you stood.
+                g_jump_settles_at = GetTickCount64() + 400;
+                g_take_seat = state.mounted;
+            }
             g_mounted = state.mounted;
             g_gliding = state.gliding;
             g_shield_ready = state.shield;
@@ -2025,6 +2032,9 @@ struct BoatPlace {
     bool have_camera = false;
 } g_boat;
 uint64_t g_oars_told_at = 0;
+GetOut g_get_out;
+uint64_t g_boarded_at = 0;
+bool in_boat() { return g_plugin_connected && g_mounted && (g_held.boat || g_held.passenger); }
 float g_oar_buzz[2] = {};
 
 // The boat's own space (see Rowing) in standing space.
@@ -2137,6 +2147,8 @@ void controls(const FrameContext& context, float dt) {
     g_view.dot = false;
     g_motion = 0;
     follow_boat(s, dt);
+    if (!in_boat()) g_boarded_at = 0;
+    else if (!g_boarded_at) g_boarded_at = GetTickCount64();
     if (!g_actions.ready) return;
     if (g_hurt > 0) {
         if (s.damage_buzz && s.controller_input)
@@ -2203,7 +2215,7 @@ void controls(const FrameContext& context, float dt) {
         craft_by_hand(s, down, for_hammer, playing && !g_gliding && !g_climb.moving(), dt);
         for (int hand = 0; hand < 2; ++hand) at_rest[hand] = at_rest[hand] && !g_anvil.gripped[hand];
         const bool usable[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
-        grab_blocks(s, down, usable, playing && !using_item && !g_gliding && !g_climb.moving());
+        grab_blocks(s, down, usable, playing && !using_item && !g_gliding && !g_climb.moving() && !in_boat());
         for (int hand = 0; hand < 2; ++hand)
             at_rest[hand] = at_rest[hand] && !g_hands_on.holding[hand] && !g_hands_on.touching(hand);
         grab_off_body(s, down, at_rest, playing && !using_item && !g_gliding && !g_climb.moving(), dt);
@@ -2974,7 +2986,14 @@ void controls(const FrameContext& context, float dt) {
         const int hand = s.left_handed ? 0 : 1;
         haptic(s, hand, 0.02f, 160.0f, 0.4f);
     }
-    input::key(s.key_jump, play && jump_button.down && !chord.modifier && !on_map);
+    const bool jump_down = play && jump_button.down && !chord.modifier && !on_map;
+    static int get_out_frames = 0;
+    if (g_get_out.step(in_boat() && !pointer_mode, jump_down, dt)) {
+        logf("Boat: getting out");
+        haptic(s, 1, 0.06f, 110.0f, 0.7f);
+        get_out_frames = 4;
+    }
+    input::key(s.key_jump, jump_down && !g_get_out.taken);
     // In menus (chests, furnaces) the right grip holds Shift, for shift-clicks.
     const bool shift = play && pointer_mode && boolean(g_actions.hotbar_next).down && !g_hands_on.holding[1];
     const Pressed sprint_button = boolean(move_click);
@@ -2992,7 +3011,8 @@ void controls(const FrameContext& context, float dt) {
         input::key(s.key_sprint, sprint);
         input::key(225, shift);
     }
-    g_crouch_key = play && (crouch_grip || g_crouch.down) && !g_stand_to_eat;
+    // A grip that misses an oar doesn't crouch.
+    g_crouch_key = play && ((crouch_grip && !in_boat()) || g_crouch.down) && !g_stand_to_eat;
     input::key(s.key_crouch, g_crouch_key);
     // A light push walks slowly, and so does your character after your own steps
     // in your room, where that keeps closest to you.
@@ -3006,8 +3026,11 @@ void controls(const FrameContext& context, float dt) {
     input::key(41 /* Escape */, play && back_button.down && !g_back_taken && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
     // mounts and dismounts): on a tap, or held on its own.
-    // So does either grip at the block itself (see HandsOn).
-    input::key(s.key_interact, play && !pointer_mode && (chord.interact || interact));
+    // So does either grip at the block itself (see HandsOn). In a boat this key
+    // gets you out, so a grip that misses an oar mustn't press it (see GetOut).
+    const bool use = in_boat() ? get_out_frames > 0 : chord.interact || interact;
+    input::key(s.key_interact, play && !pointer_mode && use);
+    if (get_out_frames > 0) --get_out_frames;
     // A hotbar slot touched last frame: tap its number key.
     if (g_touch.key) {
         input::key(g_touch.key, play && g_touch.press_frames > 0);
@@ -4049,6 +4072,32 @@ void show_oars(const Settings& s) {
     }
 }
 
+// How to get out, over the bow. Call after show_anvil, which starts these lists.
+void show_way_out(const Settings& s) {
+    if (!in_boat() || !g_boat.found || !g_hmd_valid || !g_context.game_relative || g_context.menu_open) return;
+    // Out of the way while you row or go somewhere, except at first.
+    const bool new_here = GetTickCount64() - g_boarded_at < 8000;
+    const bool busy = g_rowing.oar_of(0) >= 0 || g_rowing.oar_of(1) >= 0 || std::fabs(g_boat.speed) > 1;
+    const bool holding = g_get_out.taken;
+    if (busy && !new_here && !holding) return;
+    static AmmoPicture pictures[2];
+    static uint64_t serials[2] = {};
+    AmmoPicture& picture = pictures[holding];
+    if (!serials[holding]) {
+        picture = draw_sign("Hold to get out", holding ? SignLook::Over : SignLook::Plain, "A");
+        serials[holding] = (1ull << 40) + g_item_mesh_serial++;  // unlike the anvil's and the backpack's
+    }
+    if (picture.width <= 0 || picture.height <= 0) return;
+    const Mat4 boat = boat_in_room(s);
+    const float high = 0.09f / std::max(s.world_scale, 0.1f);
+    LooseLabel label;
+    label.model = label_place(transform_point(boat, {0, 0.95f, 1.5f}), transform_direction(boat, {0, 0, 1}),
+                              {high * static_cast<float>(picture.width) / static_cast<float>(picture.height), high, 1}, g_view.eye);
+    label.picture = &picture;
+    label.serial = serials[holding];
+    g_view.loose_labels.push_back(label);
+}
+
 // Your hands close around the oars they hold, with nothing else in them.
 void hold_oars(const Settings& s, stereo::EyeSetup& setup) {
     if (!g_boat.found) return;
@@ -4559,6 +4608,18 @@ void prepare_world(const Settings& s, bool showed_world) {
         g_room_steps = {};
         g_walker.reset();
     }
+    if (g_mounted && have_engine) {
+        // In a boat or on a mount the view hangs from the seat. You can lean, not walk out of it.
+        const Mat4 turn = rotation_y(g_yaw_offset);
+        const Vec3 head = position_of(g_hmd);
+        const Vec3 off = transform_direction(turn, head - g_neutral) * s.world_scale + g_body_offset;
+        const Vec3 kept = g_take_seat ? Vec3{} : lean_from_seat({off.x, 0, off.z});
+        const Vec3 room = transform_direction(rotation_y(-g_yaw_offset), kept) * (1.0f / std::max(s.world_scale, 0.1f));
+        g_neutral.x = head.x - room.x;
+        g_neutral.z = head.z - room.z;
+        g_body_offset = {};
+        g_take_seat = false;
+    }
     g_turned_yaw = g_yaw_offset;
     // A jump carries it too, however many frames Hytale takes over it.
     const bool lock = walk && !g_room_steps.pushed && !jump_settling();
@@ -4630,7 +4691,7 @@ void prepare_world(const Settings& s, bool showed_world) {
     {
         const float drop = g_neutral.y - head_y;  // meters below standing
         const bool can = s.real_crouch && !s.seated && have_engine && g_context.game_relative && !g_context.menu_open &&
-                         !g_stand_to_eat;
+                         !g_stand_to_eat && !in_boat();
         const float engine_y = engine_position.y;
         if (!g_crouch.down && can && drop > s.crouch_depth) {
             g_crouch.down = true;
@@ -5016,6 +5077,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         show_pack(settings);
         show_gear(settings);
         show_oars(settings);
+        show_way_out(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.
             Scene::HandDepth depth;

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Rowing takes you along with the boat. The view stayed fixed in your room while
+  the oars moved the boat, and you fell behind out of it. You now sit in the seat
+  as you get in, and can lean up to half a block from it. Not tried in a headset
+  yet.
+- Hold A for a moment to get out of a boat; a sign over the bow says so. A grip
+  that misses an oar no longer throws you out or crouches. Not tried in a
+  headset yet.
 - Other players see your head and arms move more like yours. Your character's
   head follows the headset now, tilt included. Before, it followed Hytale's
   camera, which also turns to whatever your hand points at, so it twitched. Your
@@ -55,8 +62,7 @@
   stop it. An easy pace is Hytale's normal speed; row harder and it goes up to
   its sprint speed, or click the sprint stick to make each stroke count for more.
   The stick still steers whenever your hands are off the oars, and they row by
-  themselves then. In a boat, get out with a tap of the right grip away from the
-  oars. Everyone else sees Hytale's own rowing. Needs the server plugin, the same
+  themselves then. Everyone else sees Hytale's own rowing. Needs the server plugin, the same
   version as the mod. Not tried in a headset yet.
 - Your view turns along with the boat you're in, also as a passenger. Before, the
   boat turned underneath you and you ended up sitting sideways in it. "Turn along

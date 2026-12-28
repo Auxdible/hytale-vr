@@ -479,7 +479,7 @@ void tab_controls(Settings& s) {
         {swap ? "Right stick" : "Left stick", "Move (a light push walks slowly), click to sprint"},
         {swap ? "Right stick click in menus" : "Left stick click in menus", "Keyboard, for the text box you clicked"},
         {swap ? "Left stick" : "Right stick", "Turn (in the world), look, or scroll in menus"},
-        {"A", "Jump"},
+        {"A", "Jump. In a boat, hold it to get out"},
         {"B", "Back (Esc)"},
         {"X", s.backpack ? "Tap: your backpack. Hold: Hytale's inventory" : "Inventory"},
         {"Y", "Tap: this VR menu. Hold: chat, map, drop and more"},

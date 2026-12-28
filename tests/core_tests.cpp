@@ -1999,6 +1999,30 @@ struct Rower {
     }
 };
 
+void test_leaving_a_boat() {
+    using namespace hvr;
+    const float dt = 1 / 72.0f;
+    GetOut out;
+    const auto hold = [&](bool aboard, bool down, float seconds) {
+        int times = 0;
+        for (float t = 0; t < seconds; t += dt) times += out.step(aboard, down, dt);
+        return times;
+    };
+    check(hold(false, true, 0.2f) == 0 && !out.taken, "on land the button jumps");
+    check(hold(true, true, 1) == 0 && !out.taken, "held since before you got in, it doesn't get you out");
+    hold(true, false, 0.1f);
+    check(hold(true, true, 0.2f) == 0 && out.taken, "a tap in a boat does nothing");
+    hold(true, false, 0.1f);
+    check(hold(true, true, 2) == 1, "holding it gets you out, once");
+    check(hold(false, true, 0.5f) == 0 && out.taken, "and doesn't jump until it's let go");
+    hold(false, false, 0.1f);
+    hold(false, true, 0.1f);
+    check(!out.taken, "then it jumps again");
+
+    check(length(lean_from_seat({0.2f, 0, 0.3f}) - Vec3{0.2f, 0, 0.3f}) < 1e-5f, "you can lean in a boat");
+    check(std::fabs(length(lean_from_seat({3, 0, -4})) - 0.5f) < 1e-4f, "but not leave the seat");
+}
+
 void test_rowing() {
     using namespace hvr;
     const float dt = 1 / 72.0f;
@@ -3752,6 +3776,7 @@ int main() {
     test_teleport();
     test_hand_moves();
     test_glider();
+    test_leaving_a_boat();
     test_rowing();
     test_comfort();
     test_window_fit();

@@ -36,6 +36,7 @@ shader mods do, and adds an in-game VR menu.
 - **Row boats with real oars.** Take them with your grips and row: each oar
   pushes its own side, and rowing harder goes up to sprint speed. Your view turns
   with the boat (needs the server plugin). The stick still steers, too.
+  Hold A to get out.
 - **Other players see you move.** Nod, wave, point or hold something up in a
   world your PC hosts, and everyone there sees your character do it, without any
   mod on their side (needs the server plugin). Your left wrist isn't shown, slow
