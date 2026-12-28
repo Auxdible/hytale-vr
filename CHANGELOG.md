@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Walking up to a workbench, chest or anything else you can use no longer puts
+  you on top of it. That was Hytale's Auto Step-Up, which now leaves those out,
+  and with "Walk when you move in your room" on it takes a push of the stick to be
+  walked up any block. Jump to get up on purpose. "Stay off benches and chests"
+  (Interactions tab) turns it off. Needs the server plugin of this same build. Not
+  tried in the game yet.
 - Your inventory is a backpack. Tap X, or squeeze a grip at the small of your
   back, and it stands open in front of you with everything in it as real things
   in pockets: the hotbar in front, the bag's rows behind it, Hytale's backpack

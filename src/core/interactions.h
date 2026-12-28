@@ -41,6 +41,10 @@ inline constexpr Interaction kInteractions[] = {
     {"Moving", "Walk when you move in your room",
      "Your character steps to where your head is, so leaning and walking around work. Not while Seated is on.",
      &Settings::room_walk, nullptr, 0, false},
+    {"Moving", "Stay off benches and chests",
+     "Walking up to one leaves you standing at it, and moving in your room never lifts you onto a block. Jump to get up. "
+     "Off, Hytale walks you up onto anything a block high.",
+     &Settings::stay_off_benches},
 
     {"Blocks and crafting", "Use blocks by grabbing them",
      "Squeeze either grip with your hand at a door, chest, bench or lever to use it, or at a plant to pick it. Your hand "

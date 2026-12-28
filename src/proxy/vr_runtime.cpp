@@ -915,6 +915,27 @@ void send_body(const Settings& s) {
     plugin().send_line(format_body_message(hands, look_axes, numbers));
 }
 
+// Tells the plugin what Hytale may walk you up onto: with the stick anything
+// but what you came to use, and after your head in your room nothing. The
+// plugin looks around you each time and gives up without hearing this.
+void send_steps(const Settings& s) {
+    static uint64_t sent = 0;
+    static const char* last = "";
+    const uint64_t tick = GetTickCount64();
+    if (!plugin().connected()) {
+        last = "";
+        return;
+    }
+    const char* how = !s.stay_off_benches || !g_world_frame ? "own"
+                      : s.room_walk && !s.seated && !g_stick_moving ? "room"
+                                                                    : "stick";
+    const bool changed = std::strcmp(how, last) != 0;
+    if (!changed && (tick - sent < 100 || std::strcmp(how, "own") == 0)) return;
+    if (!plugin().send_line(std::string("STEP ") + how + "\n")) return;
+    sent = tick;
+    last = how;
+}
+
 // A palm from the head's neutral position, in world units and Hytale's axes.
 Vec3 palm_offset(const Settings& s, int hand) {
     const Vec3 palm = position_of(g_view.hands[hand].pose * translation(kPalm));
@@ -4632,6 +4653,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
     prepare_world(settings, world.stereo);
     send_head(settings);
     send_body(settings);
+    send_steps(settings);
     LARGE_INTEGER ready;
     QueryPerformanceCounter(&ready);
     g_ready_ms = ms_between(now, ready);

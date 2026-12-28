@@ -167,6 +167,11 @@ chests and benches can't be held, so the right grip still opens them. "Climb
 with your hands" and "Swim with your arms" (Interactions tab) limit climbing to ladders
 and vines, or turn either off.
 
+Walking up to a bench or chest leaves you standing at it; jump to get up on it.
+Moving in your room doesn't lift you onto blocks either, but a push of the stick
+walks you up them as in Hytale. That needs the server plugin too. "Stay off
+benches and chests" (Interactions tab) turns it off.
+
 Each of these moves of your hands and body has its own switch in the VR menu's
 Interactions tab: climbing, swimming, using blocks by hand, making weapons at the
 anvil, grabbing items off your body, eating at your mouth, throwing, catching,
