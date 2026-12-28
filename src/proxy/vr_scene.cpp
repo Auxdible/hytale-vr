@@ -764,9 +764,9 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
             }
             glr.glUniform4f(u_color_, 1, 1, 1, 1);
         }
-        if (front && scene.hud_without_hotbar) {
-            // The HUD around the hotbar: under it, over it and to its sides.
-            const float* r = scene.hotbar_uv;
+        if (front && scene.hud_cut) {
+            // The HUD around that piece: under it, over it and to its sides.
+            const float* r = scene.hud_cut_uv;
             const float right = r[0] + r[2], top = r[1] + r[3];
             for (const auto& [u0, v0, u1, v1] : {std::array{0.0f, 0.0f, 1.0f, r[1]}, std::array{0.0f, top, 1.0f, 1.0f},
                                                  std::array{0.0f, r[1], r[0], top}, std::array{right, r[1], 1.0f, top}}) {

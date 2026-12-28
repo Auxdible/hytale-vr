@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The HUD in front of you is whole again: the hotbar and health bar show there
+  too, while the hotbar is on your hand. "Bottom of the HUD in front of you" (VR
+  menu, World tab) can show the health bar without the hotbar, or neither. This
+  replaces "Leave the hotbar off the HUD in front of you", and everyone starts
+  with the whole HUD. Not tried in a headset yet.
+- Health and stamina on your wrist are long bars like on Hytale's own HUD, with
+  the numbers on them. Not tried in a headset yet.
 - Everything the mod draws itself looks like Hytale's own interface now: the
   panels and signs at benches, the backpack, the ammo count, the wrist display,
   the map's hints, the radial menus and the VR menu. Fonts, frames, buttons and
@@ -151,9 +158,6 @@
   is low. The hotbar over that hand makes way meanwhile. "Health, stamina and
   time on your wrist" (VR menu) turns it off or sizes it. Needs the server
   plugin. Not tried in a headset yet.
-- The hotbar and health bar are no longer on the HUD in front of you as well when
-  they're on your hand. "Leave the hotbar off the HUD in front of you" (VR menu)
-  turns that off.
 - Throwing goes by your arm: hold the trigger, throw, and let go. A spear, bomb,
   kunai, dart or stone leaves your hand, the way and as fast as the hand moved,
   where it used to start at your eyes and always fly as hard. Spears no longer

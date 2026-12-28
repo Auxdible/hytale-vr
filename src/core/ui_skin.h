@@ -97,8 +97,8 @@ public:
     // One of Hytale's pictures stretched there, its corners kept as they are:
     // border_x and border_y units of it on each side. False without the file.
     bool patch(const std::string& name, float x, float y, float w, float h, float border_x = 0, float border_y = 0);
-    // The left part of a bar's picture, cut off at w of all.
-    bool bar(const std::string& name, float x, float y, float w, float h, float all);
+    // The left part of a bar's picture, cut off at w of all, its ends kept as border_x says.
+    bool bar(const std::string& name, float x, float y, float w, float h, float all, float border_x = 0);
     // Only the shape of a picture, in one color.
     bool shape(const std::string& name, float x, float y, float w, float h, Color color);
     // y is the middle of its capital letters. outline: how far a dark edge reaches around them.

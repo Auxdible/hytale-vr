@@ -16,7 +16,7 @@ namespace hvr {
 
 // What it says, in the steps it's drawn in, so it's only drawn again when that changes.
 struct WristFace {
-    static constexpr int kBar = 28;  // steps in a full bar
+    static constexpr int kBar = 56;  // steps in a full bar
     int health = -1, stamina = -1;   // numbers, or -1 when the plugin doesn't say
     int health_bar = 0, stamina_bar = 0;
     int minutes = -1;                // since midnight, in tens
@@ -47,17 +47,17 @@ inline std::string clock_text(int minutes) {
            (hour < 12 ? " AM" : " PM");
 }
 
-// On Hytale's own bars: its heart, its stamina's bolt, and a sun or moon beside the time.
+// Hytale's own bars as on its HUD: the heart before a long health bar, and the
+// thinner stamina bar with its bolt. The numbers stand on them.
 inline AmmoPicture draw_wrist(const WristFace& face) {
     using ui::Color;
     if (face.empty()) return {};
-    constexpr float kPad = 13, kIcon = 28, kBar = 96, kGap = 7, kRow = 32, kSize = 24, kScale = 2;
+    constexpr float kPad = 12, kIcon = 30, kGap = 5, kRow = 34, kSize = 24, kNumber = 22, kScale = 2;
     const std::string health = std::to_string(face.health), stamina = std::to_string(face.stamina);
-    const auto width_of = [](const std::string& text) { return ui::text_width(text, ui::Font::Bold, kSize); };
-    // As wide as three digits whatever they are, so it doesn't twitch.
-    const float digits = std::max({width_of("000"), face.health >= 0 ? width_of(health) : 0, face.stamina >= 0 ? width_of(stamina) : 0});
+    const auto width_of = [](const std::string& text) { return ui::text_width(text, ui::Font::Bold, kNumber); };
+    constexpr float kLong = 176;  // a bar
     const int rows = (face.health >= 0) + (face.stamina >= 0) + (face.minutes >= 0);
-    const float wide = 2 * kPad + kIcon + kBar + 2 * kGap + digits, high = 2 * kPad - 6 + static_cast<float>(rows) * kRow;
+    const float wide = 2 * kPad + kIcon + kGap + kLong, high = 2 * kPad - 6 + static_cast<float>(rows) * kRow;
     ui::Canvas canvas(wide, high, kScale);
     canvas.frame(0, 0, wide, high, {ui::kPanel.r, ui::kPanel.g, ui::kPanel.b, 240}, face.low() ? Color{255, 84, 60} : ui::kButtonEdge, 2.5f, 7);
 
@@ -67,21 +67,24 @@ inline AmmoPicture draw_wrist(const WristFace& face) {
         const float middle = kPad + 0.5f * kIcon;
         if (!canvas.patch(name, middle - 0.5f * size, at - 0.5f * size, size, size)) canvas.disc(middle, at, 8, plain);
     };
-    const auto level = [&](int filled, const std::string& number, const char* back, const char* full, float thick, Color plain) {
-        const float part = kBar * static_cast<float>(filled) / WristFace::kBar;
-        if (!canvas.patch(back, bar - 2, at - 0.5f * thick - 2, kBar + 4, thick + 4, 10, 0))
-            canvas.fill(bar - 2, at - 0.5f * thick - 2, kBar + 4, thick + 4, ui::kDark);
-        if (part > 0 && !canvas.bar(full, bar, at - 0.5f * thick, part, thick, kBar)) canvas.fill(bar, at - 0.5f * thick, part, thick, plain);
-        canvas.text(number, wide - kPad - width_of(number), at, ui::Font::Bold, kSize, ui::kWhite);
+    // rim: how far the bar's back shows around it; ends: units of its picture that aren't stretched.
+    const auto level = [&](int filled, const std::string& number, const char* back, const char* full, float thick, float rim, float ends, Color plain) {
+        const float all = kLong - 2 * rim, part = all * static_cast<float>(filled) / WristFace::kBar;
+        // Hytale's back lets the world through; on our dark panel it takes two to stand out.
+        const auto behind = [&] { return canvas.patch(back, bar, at - 0.5f * thick, kLong, thick, ends, 0); };
+        if (!behind() || !behind()) canvas.fill(bar, at - 0.5f * thick, kLong, thick, ui::kDark);
+        if (part > 0 && !canvas.bar(full, bar + rim, at - 0.5f * thick + rim, part, thick - 2 * rim, all, ends))
+            canvas.fill(bar + rim, at - 0.5f * thick + rim, part, thick - 2 * rim, plain);
+        canvas.text(number, bar + 0.5f * (kLong - width_of(number)), at, ui::Font::Bold, kNumber, ui::kWhite, 2);
         at += kRow;
     };
     if (face.health >= 0) {
-        icon("InGame/Hud/Health/HealthIcon", 26, {216, 61, 61});
-        level(face.health_bar, health, "InGame/Hud/Health/HealthBackground", "InGame/Hud/Health/HealthBarFill", 14, {216, 61, 61});
+        icon("InGame/Hud/Health/HealthIcon", 30, {216, 61, 61});
+        level(face.health_bar, health, "InGame/Hud/Health/HealthBackground", "InGame/Hud/Health/HealthBarFill", 22, 2.5f, 12, {216, 61, 61});
     }
     if (face.stamina >= 0) {
-        icon("InGame/Pages/Inventory/CharacterPanelStatIconStamina", 46, {228, 175, 74});
-        level(face.stamina_bar, stamina, "InGame/Hud/Stamina/StaminaBackground", "InGame/Hud/Stamina/StaminaBar", 11, {228, 175, 74});
+        icon("InGame/Pages/Inventory/CharacterPanelStatIconStamina", 48, {228, 175, 74});
+        level(face.stamina_bar, stamina, "InGame/Hud/Stamina/StaminaBackground", "InGame/Hud/Stamina/StaminaBar", 15, 2.5f, 8, {228, 175, 74});
     }
     if (face.minutes >= 0) {
         // Hytale's sun is up for 60% of the day, around noon.

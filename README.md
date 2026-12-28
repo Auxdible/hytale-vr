@@ -151,8 +151,8 @@ Without the server plugin nothing shows, and the places hold hotbar slots 1 to 4
 right shoulder, left shoulder, right side, left side.
 
 The wrist display needs the server plugin on the world. The hotbar on your hand has
-Hytale's health bar with it, so both are left off the HUD in front of you. "Leave
-the hotbar off the HUD in front of you" (World tab) brings them back there.
+Hytale's health bar with it. The HUD in front of you shows both as well; "Bottom of
+the HUD in front of you" (World tab) can leave out the hotbar, or both.
 
 Bows, crossbows and guns show how many shots are left beside your hand: the
 arrows loaded in a crossbow ("3/6"), or the arrows on you for a weapon that

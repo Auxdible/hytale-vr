@@ -364,7 +364,10 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Streak behind swings and trigger attacks", &s.swing_trail);
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
-        changed |= ImGui::Checkbox("Leave the hotbar off the HUD in front of you", &s.hotbar_off_hud);
+        ImGui::TextUnformatted("Bottom of the HUD in front of you, while you play:");
+        changed |= ImGui::RadioButton("Show it all", &s.hud_bottom, 0);
+        changed |= ImGui::RadioButton("Health bar, no hotbar", &s.hud_bottom, 1);
+        changed |= ImGui::RadioButton("Neither", &s.hud_bottom, 2);
         bool moved = slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
         moved |= slider("Hotbar height above your hand", &s.hotbar_height, 0.03f, 0.35f, "%.2f m");
         hint("It's hidden while this menu is open, and shows for a moment when you change it.");

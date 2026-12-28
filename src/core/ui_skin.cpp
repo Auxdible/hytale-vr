@@ -153,8 +153,8 @@ bool Canvas::patch(const std::string& name, float x, float y, float w, float h, 
     return stretch(name, x, y, w, h, border_x, border_y, w);
 }
 
-bool Canvas::bar(const std::string& name, float x, float y, float w, float h, float all) {
-    return stretch(name, x, y, w, h, 0, 0, all);
+bool Canvas::bar(const std::string& name, float x, float y, float w, float h, float all, float border_x) {
+    return stretch(name, x, y, w, h, border_x, 0, all);
 }
 
 bool Canvas::shape(const std::string& name, float x, float y, float w, float h, Color color) {

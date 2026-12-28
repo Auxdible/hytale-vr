@@ -2422,7 +2422,7 @@ void test_wrist() {
     const HeldState held = parse_held("weapon+hp42.30/100.00+stamina7.5/10.0+time875");
     const WristFace face = wrist_face(held);
     check(face.health == 43 && face.stamina == 8 && face.minutes == 870 && !face.empty(), "the plugin's numbers reach the wrist");
-    check(face.stamina_bar == 21 && !face.low(), "and fill the bars");
+    check(face.stamina_bar == 42 && !face.low(), "and fill the bars");
     check(wrist_face(parse_held("weapon+hp0.20/100.00")).health == 1 && wrist_face(parse_held("weapon+hp20.00/100.00")).low(),
           "the last bit of health still shows, in red");
     check(wrist_face(parse_held("weapon")).empty() && wrist_face(parse_held("weapon+stamina/10+hp/+time")).empty() &&
@@ -2431,7 +2431,7 @@ void test_wrist() {
     const AmmoPicture full = draw_wrist(face), old = draw_wrist(wrist_face(parse_held("weapon+hp10.00/100.00")));
     check(full.width == old.width && full.height > old.height && full.rgba.size() == static_cast<size_t>(full.width * full.height * 4),
           "it's only as tall as what it knows");
-    check(draw_wrist(wrist_face(parse_held("weapon+hp5000/5000"))).width > full.width, "a big number has room");
+    check(draw_wrist(wrist_face(parse_held("weapon+hp5000/5000"))).width == full.width, "a big number doesn't change its size");
 
     // Your head looking ahead and down, level with x to the right.
     const Mat4 head = translation({0, 1.6f, 0}) * rotation_x(-0.9f);
@@ -2471,8 +2471,14 @@ void test_wrist() {
     check(!in_the_way(bar(controller + Vec3{0, 0.13f, -0.3f}), place, eye) &&
               !in_the_way(bar(controller + Vec3{0.4f, 0.13f, 0}), place, eye), "further off it doesn't");
     check(!in_the_way(bar(eye + Vec3{0, 0.1f, 0.1f}), place, eye), "nor behind you");
-    const Settings saved = parse_settings("wrist_display = false\nhotbar_off_hud = false\nwrist_width = 9\n");
-    check(!saved.wrist_display && !saved.hotbar_off_hud && near(saved.wrist_width, 0.2f), "its settings are kept");
+    const Settings saved = parse_settings("wrist_display = false\nhud_bottom = 1\nwrist_width = 9\n");
+    check(!saved.wrist_display && saved.hud_bottom == 1 && near(saved.wrist_width, 0.2f), "its settings are kept");
+    check(parse_settings("hotbar_off_hud = true\n").hud_bottom == 0 && parse_settings("hud_bottom = 7\n").hud_bottom == 2,
+          "the whole HUD shows unless you say otherwise");
+    // Without the hotbar alone, the cut ends between its slots and the health bar.
+    const Settings d;
+    const float cut = 1080 * (1 - d.hotbar_bottom + kHotbarPart * (d.hotbar_bottom - d.hotbar_top));
+    check(cut > 114 && cut < 116, "the health bar stays whole");
 }
 
 void test_ammo() {

@@ -3191,7 +3191,7 @@ void place_hotbar(const Settings& s) {
     g_show_hotbar = g_context.menu_open ? std::fmax(g_show_hotbar - g_frame_dt, 0.0f) : 0.0f;
     const bool playing = g_context.game_relative && !g_context.menu_open;
     g_view.hotbar = s.hotbar_on_hand && hand.valid && (playing || g_show_hotbar > 0);
-    g_view.hud_without_hotbar = g_view.hotbar && s.hotbar_off_hud && playing;
+    g_view.hud_cut = g_view.hotbar && s.hud_bottom != 0 && playing;
     if (g_pack_open) g_view.hotbar = false;  // the pack has its own
     if (!g_view.hotbar) {
         g_touch.finger = {};
@@ -3204,6 +3204,8 @@ void place_hotbar(const Settings& s) {
     g_view.hotbar_uv[1] = v0;
     g_view.hotbar_uv[2] = u1 - u0;
     g_view.hotbar_uv[3] = v1 - v0;
+    std::copy(g_view.hotbar_uv, g_view.hotbar_uv + 4, g_view.hud_cut_uv);
+    if (s.hud_bottom == 1) g_view.hud_cut_uv[3] *= kHotbarPart;
     const float window_aspect = g_context.render_aspect > 0
                                     ? g_context.render_aspect
                                     : 16.0f / 9.0f;
