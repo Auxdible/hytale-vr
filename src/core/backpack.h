@@ -466,11 +466,11 @@ inline Mat4 in_pocket(const blocky::Bounds& mesh, float size) {
 }
 
 // The bag under the pockets, from its mesh to the pack's frame. Hytale's
-// packs are modeled on a back, straps ahead: here the straps are away from you.
+// packs are modeled with their front, the flap and pockets, toward +z: toward you.
 inline Mat4 bag_under(const blocky::Bounds& mesh, float size) {
     const Vec3 e = mesh.extent(), middle = mesh.center();
     const float k = 0.40f * size / std::max({e.x, e.y, 1e-3f});
-    return translation({0, -0.05f * size, -0.05f * size}) * rotation_y(3.14159265f) * scale({k, k, k}) *
+    return translation({0, -0.05f * size, -0.05f * size}) * scale({k, k, k}) *
            translation(Vec3{-middle.x, -mesh.high.y, -middle.z});
 }
 
