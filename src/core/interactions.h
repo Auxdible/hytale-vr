@@ -47,7 +47,7 @@ inline constexpr Interaction kInteractions[] = {
      "lights up there.",
      &Settings::grab_blocks},
     {"Blocks and crafting", "Make weapons by hand at the anvil",
-     "Squeeze the right grip looking at the Blacksmith's Anvil, touch a metal and then a weapon of those that float up, "
+     "Squeeze the right grip looking at the Blacksmith's Anvil, grip a metal and then a weapon of those that float up, "
      "hold a grip for a hammer and strike the bar. Off, or with a second squeeze: the bench's own menu.",
      &Settings::hand_craft},
     {"Blocks and crafting", "Use and place where your hand points",

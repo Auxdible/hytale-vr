@@ -20,6 +20,7 @@
 
 #include "../core/action_aim.h"
 #include "../core/anvil.h"
+#include "../core/anvil_panel.h"
 #include "../core/backpack.h"
 #include "../core/bow_draw.h"
 #include "../core/crossbow_string.h"
@@ -493,7 +494,7 @@ int g_guard_hand = 1;          // whose weapon or shield last moved
 // Weapons made by hand at the anvil (see Anvil).
 Anvil g_anvil;
 struct AnvilPlace {
-    bool there = false, metal = false, stock = false;
+    bool there = false, metal = false;
     uint64_t heard = 0;
     Vec3 at, front, along;  // in Hytale's world, where its camera is too
 } g_anvil_place;
@@ -510,7 +511,6 @@ void take_anvil(const AnvilSpot& spot) {
     g_craft_asks.pop_front();
     g_anvil_place.heard = GetTickCount64();
     g_anvil_place.metal = spot.metal;
-    g_anvil_place.stock = spot.metal || spot.stock;
     const bool new_one = spot.there && !g_anvil_place.there;
     g_anvil_place.there = spot.there;
     if (!spot.there) return;
@@ -635,7 +635,7 @@ void poll_plugin(const Settings& s) {
             continue;
         }
         if (g_anvil.take(line)) {
-            if (line.rfind("WORK item", 0) != 0 && line.rfind("WORK missing", 0) != 0)
+            if (line.rfind("WORK item", 0) != 0 && line.rfind("WORK name", 0) != 0 && line.rfind("WORK part", 0) != 0)
                 logf("Anvil: %s", line.substr(5, line.find('{') == std::string::npos ? line.size() : line.find('{') - 5).c_str());
             continue;
         }
@@ -1667,7 +1667,8 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
         return plugin().send_line(format_craft_message(++id, step, choice, look));
     };
     if (!s.hand_craft) {
-        if (g_anvil.stage != Anvil::Stage::Idle) tell("stop", 0);
+        // Told so once, the plugin lets Hytale's own menu open again.
+        if (g_anvil_place.there || g_anvil.stage != Anvil::Stage::Idle) tell("stop", 0);
         g_anvil.forget();
         g_anvil_place = {};
         g_anvil.gripped[0] = g_anvil.gripped[1] = false;
@@ -1691,7 +1692,6 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
     // Without an answer for a while it isn't there; a moment's silence isn't leaving it.
     in.eye = there ? transform_point(back, position_of(g_hmd)) : Vec3{};
     in.look = there ? normalize(transform_direction(back, transform_direction(g_hmd, {0, 0, -1}))) : Vec3{0, 0, -1};
-    in.stock = g_anvil_place.stock;
     for (int hand = 0; hand < 2; ++hand) {
         Anvil::Hand& h = in.hands[hand];
         h.grip = down[hand];
@@ -1713,18 +1713,20 @@ void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bo
         if (out.tapped[hand]) haptic(s, hand, 0.02f, 160.0f, 0.3f);
         if (out.touched[hand] || out.took[hand]) haptic(s, hand, 0.05f, 110.0f, 0.7f);
         if (out.refused[hand]) haptic(s, hand, 0.12f, 50.0f, 0.4f);
-        if (out.took[hand])
-            logf("Anvil: %s with the %s grip", g_anvil.holding[hand] ? "took the hammer" : "asked for metals",
-                 hand == 0 ? "left" : "right");
+        if (out.took[hand]) logf("Anvil: took the hammer with the %s grip", hand == 0 ? "left" : "right");
+        if (out.tapped[hand]) logf("Anvil: the hammer came down too slowly to count");
     }
     if (out.laid) haptic(s, item_hand(s), 0.05f, 110.0f, 0.7f);
     if (g_anvil.near_choice >= 0 && g_anvil.near_choice != near_before)
         for (int hand = 0; hand < 2; ++hand)
             if (in.hands[hand].valid &&
                 length(in.hands[hand].tip - Anvil::choice_at(g_anvil.near_choice, static_cast<int>(g_anvil.choices.size()),
-                                                             in.side)) < 0.3f)
+                                                             in.side)) < Anvil::kNear)
                 haptic(s, hand, 0.012f, 160.0f, 0.2f);
-    if (out.step) tell(out.step, out.choice);
+    if (out.step) {
+        logf("Anvil: asked to %s %d, %.1f blocks away", out.step, out.choice, length(in.eye));
+        tell(out.step, out.choice);
+    }
 }
 
 FistTrigger g_fist_trigger;
@@ -3874,6 +3876,7 @@ void show_anvil(const Settings& s) {
     };
     static std::map<std::string, Written> labels;
     static uint64_t label_serial = 1;
+    if (labels.size() > 300) labels.clear();
     g_view.loose.clear();
     g_view.loose_labels.clear();
     if (g_anvil.stage == Anvil::Stage::Idle) g_anvil_items.clear();
@@ -3903,25 +3906,57 @@ void show_anvil(const Settings& s) {
         label.serial = it->second.serial;
         g_view.loose_labels.push_back(label);
     };
+    const float middle = 0.4f * static_cast<float>(side);
     // What to do next stands at the anvil's front edge, or over it before you begin.
-    if (length(transform_point(inverse(frame), position_of(g_hmd))) < Anvil::kFar) {
-        const float middle = 0.4f * static_cast<float>(side);
-        if (g_anvil.stage == Anvil::Stage::Idle)
-            write(g_anvil.hint(g_anvil_place.stock), false, {middle, 0.45f, 0.1f}, 0.05f);
-        else
-            write(g_anvil.hint(true), false, {middle, 0.12f, 0.4f}, 0.04f);
-        if (g_anvil.offering()) write("GRIP AGAIN: MENU", false, {middle, 0.06f, 0.42f}, 0.028f);
+    if (g_anvil.stage == Anvil::Stage::Idle) {
+        if (length(transform_point(inverse(frame), position_of(g_hmd))) < 3) write(g_anvil.hint(), false, {middle, 0.45f, 0.1f}, 0.05f);
+        return;
     }
-    if (g_anvil.stage == Anvil::Stage::Idle) return;
+    write(g_anvil.hint(), false, {middle, 0.12f, 0.4f}, 0.036f);
+    if (g_anvil.offers_back()) write(g_anvil.back_sign(), false, Anvil::back_at(side), g_anvil.near_back ? 0.046f : 0.036f);
+    if (g_anvil.offers_upgrade())
+        write("GRIP HERE: UPGRADE", false, Anvil::upgrade_at(side), g_anvil.near_upgrade ? 0.046f : 0.036f);
+    // The anvil on the left, what the weapon takes on the right.
+    const auto panel = [&](const std::vector<PanelLine>& lines, bool right) {
+        if (lines.empty()) return;
+        const auto [it, made] = labels.try_emplace("panel " + panel_key(lines));
+        if (made) it->second = {draw_panel(lines), label_serial++};
+        const PanelSize size = panel_size(lines);
+        const float pixel = 0.0045f;  // blocks a letter's pixel
+        const float meters = 1 / std::max(s.world_scale, 0.1f);
+        LooseLabel label;
+        const Vec3 at = transform_point(frame, Anvil::panel_at(right, side));
+        const Mat4 turned = label_place(at, transform_direction(frame, {0, 0, -1}), {1, 1, 1}, g_view.eye);
+        label.model = turned * scale(Vec3{static_cast<float>(size.columns), static_cast<float>(size.rows), 0} * (pixel * meters) + Vec3{0, 0, 1});
+        label.picture = &it->second.picture;
+        label.serial = it->second.serial;
+        g_view.loose_labels.push_back(label);
+        for (size_t i = 0; i < lines.size(); ++i) {
+            const DrawnItem* item = lines[i].item.empty() ? nullptr : drawn_item(g_anvil_items, s, lines[i].item);
+            if (!item) continue;
+            const Vec3 on = panel_icon(size, static_cast<int>(i)) * (pixel * meters) + Vec3{0, 0, 0.012f * meters};
+            LooseItem loose;
+            view_item(*item, turned * translation(on) * scale({meters, meters, 0.3f * meters}) * stand_at(item->bounds, {}, 0.045f), loose.view);
+            loose.light = std::fmax(1.0f, 0.55f / std::fmax(g_light, 0.05f));
+            g_view.loose.push_back(loose);
+        }
+    };
+    panel(bench_lines(g_anvil.bench), false);
+    panel(parts_lines(g_anvil), true);
     using Bounds = blocky::Bounds;
     const float unit = item_unit(s) * std::max(s.world_scale, 0.1f);
     const float done = g_anvil.stage == Anvil::Stage::Done ? g_anvil.done_for : -1;
     // It takes the shape of a blade as you go, and glows for a moment at each blow.
     if (done < 0 && g_anvil.bar_down()) {
+        // Dark when it's one you have too little of to make anything.
+        const bool none = g_anvil.stage == Anvil::Stage::Choosing &&
+                          std::none_of(g_anvil.choices.begin(), g_anvil.choices.end(), [](const AnvilChoice& c) { return c.can; });
         const float flash = std::clamp(1 - g_anvil.since_blow / 0.35f, 0.0f, 1.0f);
         show(g_anvil.bar, [&](const Bounds& b) { return lie_on_anvil(b, unit, g_anvil.progress()); },
-             1.0f + 0.4f * g_anvil.progress() + 0.8f * flash);
+             (1.0f + 0.4f * g_anvil.progress() + 0.8f * flash) * (none ? 0.3f : 1.0f));
     }
+    if (g_anvil.upgrading && done < 0)
+        write(std::to_string(g_anvil.blows) + "/" + std::to_string(g_anvil.needed), false, Anvil::picked_at(side));
     const int count = static_cast<int>(g_anvil.choices.size());
     if (g_anvil.offering()) {
         const float size = g_anvil.stage == Anvil::Stage::Metals ? 0.18f : 0.3f;
@@ -3929,13 +3964,12 @@ void show_anvil(const Settings& s) {
             const AnvilChoice& choice = g_anvil.choices[static_cast<size_t>(i)];
             const Vec3 at = Anvil::choice_at(i, count, side);
             const bool close = g_anvil.near_choice == i;
-            show(choice.item, [&](const Bounds& b) { return stand_at(b, at, size, close && choice.can ? 1.2f : 1.0f); },
-                 choice.can ? (close ? 1.35f : 1.0f) : 0.25f);
-            if (choice.can) continue;
-            const Vec3 under = at + Vec3{0, -0.2f, 0.02f};
-            const bool pictured = !choice.missing.empty();
-            show(choice.missing, [&](const Bounds& b) { return stand_at(b, under + Vec3{-0.07f, 0, 0}, 0.08f); }, 1.0f);
-            write(choice.label(), true, under + Vec3{pictured ? 0.05f : 0.0f, 0, 0});
+            const bool plain = choice.can || g_anvil.stage == Anvil::Stage::Metals;
+            show(choice.item, [&](const Bounds& b) { return stand_at(b, at, size, close ? 1.2f : 1.0f); },
+                 (choice.can ? 1.0f : 0.3f) * (close ? 1.35f : 1.0f));
+            const std::vector<std::string> name = wrap_name(choice.name, 10);
+            for (size_t row = 0; row < name.size(); ++row)
+                write(name[row], !plain, at + Vec3{0, -0.18f - 0.03f * static_cast<float>(row), 0.04f}, close ? 0.034f : 0.028f);
         }
     } else if (g_anvil.picked >= 0 && g_anvil.picked < count) {
         const std::string& made = g_anvil.choices[static_cast<size_t>(g_anvil.picked)].item;

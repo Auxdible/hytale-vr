@@ -17,6 +17,7 @@
 #include "../src/core/backpack.h"
 #include "../src/core/body_grab.h"
 #include "../src/core/anvil.h"
+#include "../src/core/anvil_panel.h"
 #include "../src/core/hands_on.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
@@ -891,7 +892,7 @@ void test_anvil() {
         for (int i = 0; i < count; ++i) {
             const Vec3 a = Anvil::choice_at(i, count, 1);
             reachable = reachable && a.y > 0.4f && a.y < 1.0f && std::fabs(a.x - 0.4f) < 0.7f;
-            for (int j = 0; j < i; ++j) apart = apart && length(a - Anvil::choice_at(j, count, 1)) > 2 * Anvil::kTouch;
+            for (int j = 0; j < i; ++j) apart = apart && length(a - Anvil::choice_at(j, count, 1)) > 0.26f;
         }
         check(apart && reachable, "the weapons float clear of each other, within reach");
     }
@@ -910,26 +911,57 @@ void test_anvil() {
     check(anvil.take("WORK lay 2 {\"id\":\"bar\"}") && anvil.stage == Anvil::Stage::Choosing && anvil.bar == "{\"id\":\"bar\"}",
           "the plugin answers with what it makes");
     anvil.take("WORK hammer {h}");
-    anvil.take("WORK item 0 3 1 0 0 0 {a b}");
-    anvil.take("WORK item 1 4 0 2 0 0 {b}");
-    anvil.take("WORK missing 1 {m}");
+    anvil.take("WORK bench 1 3 2 0 Blacksmith's Anvil");
+    anvil.take("WORK part -1 5 20 Iron Ingot\t{iron}");
+    anvil.take("WORK item 0 3 1 0 {a b}");
+    anvil.take("WORK name 0 Iron Sword");
+    anvil.take("WORK part 0 6 2 Iron Ingot\t{iron}");
+    anvil.take("WORK item 1 4 0 2 {b}");
+    anvil.take("WORK name 1 Iron Battleaxe");
+    anvil.take("WORK part 1 0 3 Any Wood\t{log}");
     check(anvil.choices.size() == 2 && anvil.choices[0].can && anvil.choices[0].blows == 3 && anvil.choices[0].item == "{a b}" &&
-              anvil.choices[1].missing == "{m}" && anvil.choices[1].label() == "LEVEL 2",
-          "a weapon at a time");
-    AnvilChoice dear;
-    dear.have = 1, dear.need = 6;
-    check(dear.label() == "1/6", "or how much of what's missing you have");
+              anvil.choices[0].name == "Iron Sword" && anvil.choices[1].lock == 2 && anvil.choices[1].parts.size() == 1 &&
+              anvil.choices[1].parts[0].name == "Any Wood" && anvil.choices[1].parts[0].item == "{log}",
+          "a weapon at a time, with its name and what it takes");
+    check(anvil.bench.name == "Blacksmith's Anvil" && anvil.bench.most == 3 && anvil.bench.parts.size() == 1 && !anvil.bench.can,
+          "and the anvil itself");
+    {
+        const std::vector<PanelLine> left = bench_lines(anvil.bench);
+        check(left.size() == 5 && left[0].text == "BLACKSMITH'S ANVIL" && left[2].count == "2" && left[4].count == "5/20" &&
+                  left[4].ink == PanelLine::Bad,
+              "the panel on the left tells its tier, chests and what the next tier needs");
+        check(parts_lines(anvil)[1].text == "REACH FOR A WEAPON", "the one on the right waits for a weapon");
+        const AmmoPicture picture = draw_panel(left);
+        const PanelSize size = panel_size(left);
+        check(picture.width == size.columns * 4 && picture.height == size.rows * 4 &&
+                  picture.rgba.size() == static_cast<size_t>(picture.width * picture.height * 4),
+              "a panel is drawn as big as its lines need");
+        check(panel_icon(size, 0).y > panel_icon(size, 1).y && panel_icon(size, 4).y > -0.5f * static_cast<float>(size.rows),
+              "an item stands at its own line");
+        const std::vector<std::string> name = wrap_name("Iron Long Battleaxe", 10);
+        check(name.size() == 2 && name[0] == "IRON LONG" && name[1] == "BATTLEAXE", "a long name takes more lines");
+    }
+    const auto grip = [&] {
+        right.grip = false, anvil.step(in);
+        right.grip = true;
+        const Anvil::Out out = anvil.step(in);
+        right.grip = false;
+        return out;
+    };
+    right.palm = {0.4f, 0.6f, 0.3f};
     right.tip = Anvil::choice_at(1, 2, 1);
     Anvil::Out out = anvil.step(in);
-    check(!out.step && !out.refused[1], "a hand that was there when they came up picks nothing");
-    right.tip = {0, 1.4f, 0};
-    anvil.step(in);
-    right.tip = Anvil::choice_at(1, 2, 1);
-    out = anvil.step(in);
-    check(out.refused[1] && !out.step && anvil.near_choice == 1, "one you can't make only buzzes");
+    check(!out.step && anvil.near_choice == 1 && parts_lines(anvil)[1].count == "0/3", "reaching for one shows what it takes");
+    check(parts_lines(anvil).back().text == "NEEDS ANVIL TIER 2", "and why you can't make it");
+    out = grip();
+    check(out.refused[1] && !out.step && anvil.gripped[1], "gripping one you can't make only buzzes");
+    right.tip = {0.4f, 0.2f, 0.4f}, right.palm = {0.4f, 0.1f, 0.4f};
+    out = grip();
+    check(out.refused[1] && !out.step && anvil.gripped[1], "a grip at the anvil away from them does nothing else either");
     right.tip = Anvil::choice_at(0, 2, 1);
-    out = anvil.step(in);
-    check(is(out, "pick") && out.choice == 0 && out.touched[1], "touching one you can picks it");
+    check(!anvil.step(in).step, "touching one isn't picking it");
+    out = grip();
+    check(is(out, "pick") && out.choice == 0 && out.touched[1], "gripping it is");
     anvil.take("WORK picked 0");
     check(anvil.stage == Anvil::Stage::Hammering && anvil.needed == 3, "then it's hammered");
 
@@ -959,8 +991,8 @@ void test_anvil() {
     check(!swing({0, 0.6f, 0}, 0.2f).step, "lifting it isn't");
     out = swing({0, 0.05f, 0}, 2.0f);
     check(!out.step && out.tapped[0], "nor is resting it there");
-    swing({0.8f, 0.6f, 0}, 0.3f);
-    check(!swing({0.8f, 0.05f, 0}, 0.15f).step, "nor striking beside it");
+    swing({0.9f, 0.6f, 0}, 0.3f);
+    check(!swing({0.9f, 0.05f, 0}, 0.15f).step, "nor striking beside it");
     swing({0, 0.7f, 0}, 0.3f);
     check(is(swing({0, 0.05f, 0}, 0.011f), "blow"), "the fastest swing still lands");
     anvil.take("WORK blow 2 3");
@@ -985,54 +1017,70 @@ void test_anvil() {
     right.palm = {0, 0.1f, 0};
     check(is(anvil.step(in), "lay"), "lifted and touched to it again it is");
     anvil.take("WORK lay 1 {bar}");
-    in.eye = {0, 0.6f, 3};
+    in.eye = {0, 0.6f, 3.5f};
+    check(!anvil.step(in).step && anvil.bar_down(), "a few steps back it waits for you");
+    in.eye = {0, 0.6f, 6};
     check(is(anvil.step(in), "stop") && !anvil.bar_down(), "walking off gives it up");
     in.eye = {0, 0.6f, 0.6f};
     Anvil own;
     own.take("WORK lay 1 {bar}");
-    own.take("WORK item 0 3 1 0 0 0 {a}");
+    own.take("WORK item 0 3 1 0 {a}");
     own.take("WORK picked 0");
     right.metal = false, right.hammer = true, left.grip = false;
     own.step(in);
     check(own.claims(1) && !own.claims(0), "a hammer of your own needs no grip");
 
     // Without a bar in hand, a grip at the anvil begins.
-    check(parse_anvil("ANVIL 6 5 0.5 -0.6 -1 0 0 1 1 0 0", spot) && spot.stock && !spot.metal, "there's metal in your bag");
     Anvil bare;
     Anvil::In at;
     at.can = true, at.dt = 0.011f, at.eye = {0.4f, 0.6f, 1.5f};
-    at.look = normalize(Vec3{0, -0.6f, -1.5f});
-    Anvil::Hand& hand = at.hands[1];
-    hand.valid = hand.free = hand.grip = true;
-    hand.palm = hand.tip = hand.head = {0.7f, -0.3f, 1.4f};
-    check(!bare.step(at).step && !bare.gripped[1], "a grip there without any opens Hytale's menu as ever");
-    const auto squeeze = [&](Anvil& a) {
-        hand.grip = false, a.step(at);
-        hand.grip = true;
-        return a.step(at);
-    };
-    at.stock = true;
     at.look = {0, 0, 1};
-    check(!squeeze(bare).step && !bare.gripped[1], "nor one meant for something else");
-    at.look = normalize(Vec3{0, -0.6f, -1.5f});
-    check(is(squeeze(bare), "open") && bare.gripped[1] && !bare.bar_down(), "looking at it, the right grip begins");
-    check(!squeeze(bare).step && bare.gripped[1], "once, and a second squeeze meanwhile opens nothing");
-    bare.take("WORK metals 2");
-    bare.take("WORK item 0 1 1 0 0 0 {copper}");
-    bare.take("WORK item 1 1 1 0 0 0 {iron}");
-    check(bare.stage == Anvil::Stage::Metals && !bare.bar_down() && bare.choices[1].item == "{iron}", "the metals come up");
-    check(!squeeze(bare).step && !bare.gripped[1], "a grip away from them opens Hytale's menu");
-    hand.palm = hand.tip = Anvil::choice_at(1, 2, 1) + Vec3{0.1f, 0.12f, 0};
-    out = squeeze(bare);
-    check(is(out, "pick") && out.choice == 1 && bare.gripped[1], "a grip at one picks it, like touching it");
-    bare.take("WORK lay 1 {iron}");
-    bare.take("WORK item 0 3 1 0 0 0 {sword}");
-    check(bare.stage == Anvil::Stage::Choosing && bare.bar_down(), "then it's as if you'd laid it down");
-    bare.take("WORK picked 0");
+    Anvil::Hand& hand = at.hands[1];
+    hand.valid = hand.free = true;
     hand.palm = hand.tip = hand.head = {0.7f, -0.3f, 1.4f};
-    check(squeeze(bare).took[1] && bare.holding[1], "the right grip takes the hammer wherever you look at the anvil from");
-    for (const char* text : {"GRIP TO FORGE", "BRING METAL BARS", "TOUCH A METAL", "TOUCH A WEAPON", "HIT THE BAR",
-                             "HOLD GRIP FOR HAMMER", "GRIP AGAIN: MENU"})
+    const auto squeeze = [&](float wait = 1.1f) {
+        hand.grip = false;
+        for (float t = 0; t < wait; t += at.dt) bare.step(at);
+        hand.grip = true;
+        return bare.step(at);
+    };
+    check(!squeeze().step && !bare.gripped[1], "a grip meant for something else is left alone");
+    at.look = normalize(Vec3{0, -0.6f, -1.5f});
+    check(is(squeeze(), "open") && bare.gripped[1] && !bare.bar_down(), "looking at the anvil, the right grip begins");
+    check(!squeeze(0.1f).step && bare.gripped[1], "once, till the plugin has had time to answer");
+    bare.take("WORK bench 1 3 0 1 Anvil");
+    bare.take("WORK part -1 20 20 Iron Ingot\t{iron}");
+    bare.take("WORK metals 3");
+    bare.take("WORK item 0 1 1 0 {copper}");
+    bare.take("WORK item 1 1 0 0 {iron}");
+    bare.take("WORK item 2 1 1 0 {bow}");
+    check(bare.stage == Anvil::Stage::Metals && !bare.bar_down() && bare.choices[1].item == "{iron}", "the metals come up");
+    check(!squeeze().step && bare.gripped[1], "and no grip there opens Hytale's menu");
+    hand.palm = hand.tip = Anvil::choice_at(1, 3, 1) + Vec3{0.1f, 0.05f, 0};
+    out = squeeze();
+    check(is(out, "pick") && out.choice == 1, "a metal you have none of shows its weapons too");
+    bare.take("WORK lay 1 {}");
+    bare.take("WORK item 0 3 1 0 {crude}");
+    bare.take("WORK part 0 9 4 Stick\t{stick}");
+    check(bare.stage == Anvil::Stage::Choosing && bare.bar_down() && bare.bar.empty(), "some are made without metal");
+    hand.palm = hand.tip = Anvil::back_at(1);
+    out = squeeze();
+    check(is(out, "back") && bare.near_back, "the sign on the left goes back");
+    bare.take("WORK picked 0");
+    check(bare.bar == "{stick}", "what it's made of lies there instead of a bar");
+    hand.palm = hand.tip = hand.head = {0.7f, -0.3f, 1.4f};
+    check(squeeze().took[1] && bare.holding[1], "the right grip takes the hammer wherever you look at the anvil from");
+    bare.take("WORK metals 1");
+    hand.palm = hand.tip = Anvil::upgrade_at(1);
+    check(is(squeeze(), "upgrade") && bare.near_upgrade, "with enough for it, the anvil can be made better");
+    bare.take("WORK upgrade 3");
+    check(bare.stage == Anvil::Stage::Hammering && bare.upgrading && bare.needed == 3 && bare.bar == "{iron}" &&
+              parts_lines(bare)[0].text == "TIER 2",
+          "by hammering too");
+    bare.take("WORK done -1");
+    check(bare.stage == Anvil::Stage::Done, "till it's done");
+    for (const char* text : {"GRIP TO FORGE", "REACH FOR A METAL AND GRIP IT", "HIT THE BAR", "HOLD GRIP FOR THE HAMMER",
+                             "GRIP HERE: UPGRADE", "GRIP HERE: WEAPONS", "IRON INGOT (12)", "BLACKSMITH'S 0/3"})
         for (const char* c = text; *c; ++c) check(glyph(*c) != nullptr, "every letter of the anvil's signs can be written");
 
     blocky::Bounds bounds;

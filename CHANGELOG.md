@@ -41,16 +41,18 @@
   the map with the trigger. The buttons are written along the top of the map;
   "Button hints on the map" (VR menu) hides them. Not tried in a headset yet.
 - Make weapons by hand at the Blacksmith's Anvil: squeeze the right grip while
-  looking at it, and the metals you have float over it. Touch one and it lies on
-  the anvil, with the weapons it makes floating above; or touch the anvil with a
-  bar from your hand. Touch a weapon, hold a grip for a hammer (or bring your own
-  builder's hammer), and strike the bar: one blow for each second Hytale would
-  take. A sign at the anvil says what to do next. The materials, from your bag or
-  chests nearby, are only used on the last blow, so walking off loses nothing.
-  Dark weapons show what you're short of, or the level the anvil needs. Recipes,
-  costs and levels are Hytale's own. Its menu opens when you have no bars, or
-  with a second squeeze away from the floating things. "Make weapons by hand at
-  the anvil" (VR menu) turns it off. Needs the server plugin.
+  looking at it, and the metals it works float over it with their names. Grip one
+  and it lies on the anvil, with the weapons it makes floating above; or touch the
+  anvil with a bar from your hand. Reach for a weapon and what it takes shows on a
+  panel on the right, with how much you have. Grip it, hold a grip for a hammer
+  (or bring your own builder's hammer), and strike the bar: one blow for each
+  second Hytale would take. A panel on the left tells the anvil's tier, the chests
+  nearby and what the next tier needs, and with enough for it, you make the anvil
+  better by hammering too. The materials, from your bag or chests nearby, are only
+  used on the last blow, so walking off loses nothing. Recipes, costs and levels
+  are Hytale's own. Its menu for the anvil stays shut meanwhile; "Make weapons by
+  hand at the anvil" (VR menu, Interactions) turns all this off and brings it
+  back. Needs the server plugin. The panels haven't been tried in a headset yet.
 - Items that floated beside or above your hand are held now. Skewers, roasted
   corn, a candy cane and meat on the bone are held by their stick or bone, and
   trapdoors, shelves, signs, helmets, armor and the like touch the hand. All of
