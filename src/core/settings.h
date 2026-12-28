@@ -85,6 +85,7 @@ struct Settings {
     float wrist_width = 0.11f;      // meters
     float hotbar_width = 0.25f;     // meters
     float hotbar_height = 0.13f;    // its middle above the controller, meters
+    bool touch_hotbar = true;       // your other hand's fingertip picks a slot of it
     float hotbar_left = 0.2604f;     // where the hotbar is in Hytale's HUD, as fractions of the window
     float hotbar_right = 0.69f;
     float hotbar_top = 0.843f;
@@ -175,7 +176,9 @@ struct Settings {
     bool crossbow_floor_reload = true;
     // So does your other hand on the yellow spot over its stock.
     bool crossbow_touch_reload = true;
-    // A spyglass raised to your eye zooms by this much (1 = off), as Hytale's zoom does.
+    bool eat_by_hand = true;      // food brought to your mouth is eaten (needs the plugin); the use trigger always eats
+    // A spyglass raised to your eye zooms by this much, as Hytale's zoom does.
+    bool raise_spyglass = true;
     float spyglass_zoom = 4.0f;
 
     // Menu

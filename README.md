@@ -125,7 +125,7 @@ puts it back.
 | Right stick click | Recenter |
 
 Your hotbar's first melee weapon, first shooting weapon and first two tools
-hang on your body by themselves. "Grab items off your body" (World tab of the
+hang on your body by themselves. "Grab items off your body" (Interactions tab of the
 VR menu) turns that off, or picks a hotbar slot for each place. If the hips are too
 high or low for you, "Hips below your eyes" moves them. Without the server
 plugin nobody says what's in your hotbar, so they hold slots 1 to 4: right
@@ -144,14 +144,20 @@ reloads it too.
 
 A bow shoots as hard as you pulled it, the moment you let go. That needs the
 server plugin on the world. Without it, or with "Bows are ready as fast as you
-pull" (World tab) off, a full shot leaves once Hytale has counted its own 1.2
+pull" (Interactions tab) off, a full shot leaves once Hytale has counted its own 1.2
 seconds, even if you let go sooner.
 
 Climbing and arm strokes need the server plugin on the world, and don't work on
 servers without it. Your hand lights up a little at a block it can hold. Doors,
 chests and benches can't be held, so the right grip still opens them. "Climb
-with your hands" and "Swim with your arms" (World tab) limit climbing to ladders
+with your hands" and "Swim with your arms" (Interactions tab) limit climbing to ladders
 and vines, or turn either off.
+
+Each of these moves of your hands and body has its own switch in the VR menu's
+Interactions tab: climbing, swimming, using blocks by hand, making weapons at the
+anvil, grabbing items off your body, eating at your mouth, throwing, catching,
+parrying and the rest. "All off" leaves the buttons, "Back to normal" sets them as
+a new install has them.
 
 With "Swap the sticks" (Controls tab), the left and right stick trade places in
 this list, clicks and the right grip's pick and rotate included. "Left-handed"

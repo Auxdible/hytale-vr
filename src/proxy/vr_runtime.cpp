@@ -2060,7 +2060,7 @@ void controls(const FrameContext& context, float dt) {
     // Food held up to your mouth is eaten: Hytale's use, held while it's
     // there, with your character standing so it isn't placed (see FoodUse).
     float mouth_distance = -1;
-    if (in_world && g_view.hands[holder].valid && g_hmd_valid) {
+    if (s.eat_by_hand && in_world && g_view.hands[holder].valid && g_hmd_valid) {
         const Vec3 mouth = transform_point(g_hmd, {0, -0.09f, -0.06f});
         mouth_distance = g_morsel.distance(g_view.hands[holder].pose, mouth);
         if (mouth_distance < 0)
@@ -2084,7 +2084,7 @@ void controls(const FrameContext& context, float dt) {
     // A spyglass raised to your eye: the view zooms through a round lens,
     // and Hytale's own spyglass use (which reveals map markers) is held.
     bool scoping = false;
-    if (in_world && g_held_kind == "spyglass" && g_view.hands[holder].valid && g_hmd_valid && s.spyglass_zoom > 1.01f) {
+    if (in_world && g_held_kind == "spyglass" && g_view.hands[holder].valid && g_hmd_valid && s.raise_spyglass) {
         const Vec3 local =
             transform_point(inverse_rigid(g_hmd), position_of(g_view.hands[holder].pose * translation(kPalm)));
         // Within a hand's width of the eye, in front of the face.
@@ -2638,7 +2638,7 @@ void place_hotbar(const Settings& s) {
     const int finger_hand = s.left_handed ? 0 : 1;
     const HandView& finger = g_view.hands[finger_hand];
     int slot = -1;
-    if (finger.valid && playing) {
+    if (s.touch_hotbar && finger.valid && playing) {
         const Vec3 local = transform_point(inverse(g_view.hotbar_model), position_of(finger.pose));
         if (on_hotbar(local.x, local.y, local.z)) slot = hotbar_slot(local.x + 0.5f);
         // The off hand's only shows what's in it. Hands brush past it all the

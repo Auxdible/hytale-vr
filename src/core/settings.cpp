@@ -49,6 +49,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("wrist_width", s.wrist_width);
     visit("hotbar_width", s.hotbar_width);
     visit("hotbar_height", s.hotbar_height);
+    visit("touch_hotbar", s.touch_hotbar);
     visit("hotbar_left", s.hotbar_left);
     visit("hotbar_right", s.hotbar_right);
     visit("hotbar_top", s.hotbar_top);
@@ -132,6 +133,8 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("quick_bow", s.quick_bow);
     visit("crossbow_floor_reload", s.crossbow_floor_reload);
     visit("crossbow_touch_reload", s.crossbow_touch_reload);
+    visit("eat_by_hand", s.eat_by_hand);
+    visit("raise_spyglass", s.raise_spyglass);
     visit("spyglass_zoom", s.spyglass_zoom);
     visit("menu_key", s.menu_key);
     visit("menu_scale", s.menu_scale);
@@ -212,7 +215,7 @@ void clamp(Settings& s) {
     s.haptics = std::clamp(s.haptics, 0.0f, 1.5f);
     s.deadzone = std::clamp(s.deadzone, 0.0f, 0.6f);
     s.menu_scale = std::clamp(s.menu_scale, 0.6f, 2.0f);
-    s.spyglass_zoom = std::clamp(s.spyglass_zoom, 1.0f, 8.0f);
+    s.spyglass_zoom = std::clamp(s.spyglass_zoom, 1.5f, 8.0f);
     s.key_jump = clamp_key(s.key_jump, defaults.key_jump);
     s.key_sprint = clamp_key(s.key_sprint, defaults.key_sprint);
     s.key_crouch = clamp_key(s.key_crouch, defaults.key_crouch);
@@ -259,6 +262,8 @@ Settings parse_settings(const std::string& text) {
     // Hands were twice too big: settings saved before that changed get half
     // the size they had.
     if (!has_hand_scale && old_hand_size > 0) s.arm_size = old_hand_size * 0.5f;
+    // A zoom of 1 was how the spyglass at your eye was turned off.
+    if (s.spyglass_zoom <= 1.01f) s.raise_spyglass = false, s.spyglass_zoom = Settings{}.spyglass_zoom;
     // The hotbar's piece of the HUD used to leave out the off hand's slot and the
     // top of the hearts. Where it wasn't changed by hand it takes the new place,
     // with the slots as big as they were.
