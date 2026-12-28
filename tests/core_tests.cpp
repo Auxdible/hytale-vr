@@ -1627,6 +1627,19 @@ void test_item_models() {
         const held::HeldItem lump =
             make_item("item", attachment("R-Attachment", {0, 0, 0}, box_part("Lump", {40, 0, 0}, {0, 0, 0}, {16, 16, 16})));
         check(lump.rests && near(posed(lump).center().x, 0) && near(posed(lump).low.y, lump.fist_top), "anything else stands on it");
+        const held::HeldItem fish =
+            make_item("item", attachment("R-Attachment", {0, 0, 0},
+                                         box_part("Body", {0, 20, 0}, {0, 0, 0}, {4, 6, 20}) + "," +
+                                             box_part("Tail", {0, 20, -12}, {0, 0, 0}, {2, 14, 4})));
+        check(fish.rests && near(posed(fish).center().z, -2), "a fish lies on it, not by its tail");
+        // Sheets face along any axis: this one is a stick only from the side.
+        const std::string sheet = R"({"name": "Stick", "position": {"x": 14, "y": 0, "z": -1},
+            "orientation": {"x": 0, "y": 0, "z": 0, "w": 1}, "shape": {"type": "quad", "offset": {"x": 0, "y": 0, "z": 0},
+            "stretch": {"x": 1, "y": 1, "z": 1}, "visible": true, "settings": {"size": {"x": 40, "y": 44}, "normal": "+X"},
+            "textureLayout": {"front": {"offset": {"x": 0, "y": 0}, "mirror": {"x": false, "y": false}, "angle": 0}}},
+            "children": []})";
+        const held::HeldItem banner = make_item("item", attachment("R-Attachment", {0, 0, 0}, sheet));
+        check(near(posed(banner).center().x, 0) && banner.rests, "a sheet seen edge on isn't a stick");
         const held::HeldItem axe =
             make_item("tool", attachment("R-Attachment", {0, 0, 0}, box_part("Handle", {0, 10, 0}, {0, 0, 0}, {4, 60, 4})));
         check(length(axe.regrip) < 0.01f, "what's already in the hand stays");

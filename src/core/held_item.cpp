@@ -39,11 +39,18 @@ bool triple(const json& list, Vec3& out) {
 bool contains(const std::string& text, const char* word) { return text.find(word) != std::string::npos; }
 bool is_attachment(const Part& part) { return part.parent < 0 && contains(part.name, "-Attachment"); }
 
+// How far a part reaches along its own axes. A sheet has no thickness, along
+// whichever axis it faces.
+Vec3 reach_of(const Part& part) {
+    const float x = part.size.x * part.stretch.x, y = part.size.y * part.stretch.y;
+    if (part.shape != Part::Shape::Quad) return {x, y, part.size.z * part.stretch.z};
+    return part.normal_axis == 'X' ? Vec3{0, y, x} : part.normal_axis == 'Y' ? Vec3{x, 0, y} : Vec3{x, y, 0};
+}
+
 // A part's box after m, as bounds along the axes.
 Bounds part_bounds(const Part& part, const Mat4& m) {
     Bounds b;
-    const Vec3 h{part.size.x * part.stretch.x * 0.5f, part.size.y * part.stretch.y * 0.5f,
-                 part.shape == Part::Shape::Quad ? 0.0f : part.size.z * part.stretch.z * 0.5f};
+    const Vec3 h = reach_of(part) * 0.5f;
     for (int c = 0; c < 8; ++c)
         b.add(transform_point(m, part.offset + Vec3{c & 1 ? h.x : -h.x, c & 2 ? h.y : -h.y, c & 4 ? h.z : -h.z}));
     return b;
@@ -84,13 +91,15 @@ std::vector<Bounds> shown_parts(const HeldItem& item, const std::vector<Mat4>& f
         if (!part.visible || !(part.shape == Part::Shape::Box || (sheets && sheet))) continue;
         Part cell = part;
         const float n = static_cast<float>(cells);
-        const Vec3 whole{part.size.x * part.stretch.x, part.size.y * part.stretch.y, sheet ? 0 : part.size.z * part.stretch.z};
+        const Vec3 whole = reach_of(part);
         cell.size = part.size * (1 / n);
         const auto at = [&](int c, float size) { return ((static_cast<float>(c) + 0.5f) / n - 0.5f) * size; };
         for (int x = 0; x < cells; ++x)
             for (int y = 0; y < cells; ++y)
-                for (int z = 0; z < (sheet ? 1 : cells); ++z) {
-                    cell.offset = part.offset + Vec3{at(x, whole.x), at(y, whole.y), sheet ? 0 : at(z, whole.z)};
+                for (int z = 0; z < cells; ++z) {
+                    // Once through a sheet is enough.
+                    if (sheet && (part.normal_axis == 'X' ? x : part.normal_axis == 'Y' ? y : z) > 0) continue;
+                    cell.offset = part.offset + Vec3{at(x, whole.x), at(y, whole.y), at(z, whole.z)};
                     all.push_back(part_bounds(cell, item.hold * frames[i]));
                 }
     }
@@ -117,6 +126,9 @@ const Bounds* stem_of(const std::vector<Bounds>& parts, const Fist& f) {
     for (const Bounds& b : parts) {
         const float long_enough = std::max({1.5f * thick(b), 0.35f * height, 0.8f * tall});
         if (thick(b) > thickest || b.extent().y < long_enough || b.low.y > all.low.y + 0.25f * height) continue;
+        // It holds the rest up, so it isn't at one end. That's a fish's tail.
+        const Vec3 off = b.center() - all.center();
+        if (std::fabs(off.x) > 0.35f * all.extent().x || std::fabs(off.z) > 0.35f * all.extent().z) continue;
         // Nothing wider where the hand goes. A bone's knob may be just under it.
         for (const Bounds& other : parts)
             if (thick(other) > thickest && std::min(other.high.y, b.low.y + tall) - std::max(other.low.y, b.low.y) > 0.4f * tall)
@@ -177,9 +189,9 @@ Bounds biggest(const HeldItem& item, const std::vector<Mat4>& frames) {
     for (size_t i = 0; i < item.model.parts.size(); ++i) {
         const Part& part = item.model.parts[i];
         if (part.shape == Part::Shape::None || !part.visible) continue;
-        const Vec3 e{std::fabs(part.size.x * part.stretch.x), std::fabs(part.size.y * part.stretch.y),
-                     part.shape == Part::Shape::Quad ? 0.1f : std::fabs(part.size.z * part.stretch.z)};
-        if (e.x * e.y * e.z > most) most = e.x * e.y * e.z, best = part_bounds(part, item.hold * frames[i]);
+        const Vec3 e = reach_of(part);
+        const float volume = std::max(std::fabs(e.x), 0.1f) * std::max(std::fabs(e.y), 0.1f) * std::max(std::fabs(e.z), 0.1f);
+        if (volume > most) most = volume, best = part_bounds(part, item.hold * frames[i]);
     }
     return best;
 }
