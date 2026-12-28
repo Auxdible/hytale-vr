@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A boat you row keeps its size. Hiding Hytale's oars also shrank the boat to
+  half in your own game, so you floated outside it and couldn't take the oars.
+  Not tried in the game yet.
 - Your other hand can hold a pickaxe or axe right under your main hand, also
   when its handle ends there: crude and copper ones, copper clubs and more. The
   handle slides up a little until both hands fit, and back when you let go. If

@@ -2018,7 +2018,10 @@ void follow_boat(const Settings& s, float dt) {
         if (!aboard) g_boat = {};
         return;
     }
-    if (!was && !g_boat.seen) logf("Boat: found the one you're in");
+    if (!was && !g_boat.seen) {
+        const Vec3 at = position_of(g_boat.body);
+        logf("Boat: found the one you're in, at %.2f %.2f %.2f from Hytale's camera", at.x, at.y, at.z);
+    }
     g_boat.seen = GetTickCount64();
     Vec3 bow = transform_direction(g_boat.body, {0, 0, 1});
     bow.y = 0;
@@ -2062,6 +2065,8 @@ void row_boat(const Settings& s, const bool down[2], const bool free[2], bool ca
         if (g_row.took[hand]) {
             haptic(s, hand, 0.05f, 110.0f, 0.7f);
             logf("Rowing: took the %s oar with the %s hand", oar == 0 ? "left" : "right", hand == 0 ? "left" : "right");
+        } else if (g_row.missed[hand] > 0 && g_row.missed[hand] < 1) {
+            logf("Rowing: the %s hand closed %.2f blocks from the nearest oar", hand == 0 ? "left" : "right", g_row.missed[hand]);
         } else if (g_rowing.reach(hand) >= 0 && reached[hand] < 0) {
             haptic(s, hand, 0.012f, 160.0f, 0.2f);
         }
