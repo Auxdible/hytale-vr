@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Make weapons by hand at the Blacksmith's Anvil: touch it with a metal bar and
+  the bar lies on it, with the weapons that metal makes floating above. Touch one,
+  squeeze a grip at the anvil for a hammer (or bring your own builder's hammer),
+  and strike the bar: one blow for each second Hytale would take. The materials,
+  from your bag or chests nearby, are only used on the last blow, so walking off
+  loses nothing. Dark weapons show what you're short of, or the level the anvil
+  needs. Recipes, costs and levels are Hytale's own, and a tap of the right grip
+  still opens its menu for everything else. "Make weapons by hand at the anvil"
+  (VR menu) turns it off. Needs the server plugin. Not tried in the game yet.
 - Other players see your arms move: wave, point or hold something up, and your
   character does it too. They need no mod. It works in worlds your own PC hosts,
   so friends who join you see you; in a world someone else hosts, they don't yet.

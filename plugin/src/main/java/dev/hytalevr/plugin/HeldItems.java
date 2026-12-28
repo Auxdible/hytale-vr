@@ -100,6 +100,20 @@ final class HeldItems {
         return described.json(look);
     }
 
+    /** Items that lie about rather than being held, by id: without how a player moves with them. */
+    private static final Map<String, Described> LOOSE = new ConcurrentHashMap<>();
+
+    /** The JSON for an item that isn't in a hand. Must run on a world thread. */
+    static String describeLoose(Item item) {
+        final BlockType block = blockOf(item);
+        Described described = LOOSE.get(item.getId());
+        if (described == null || described.item != item || described.block != block) {
+            described = new Described(item, block, null, SwingHandler.heldKind(new ItemStack(item.getId())));
+            LOOSE.put(item.getId(), described);
+        }
+        return described.json(null);
+    }
+
     private static float statValue(ItemRules.Look look, EntityStatMap stats, MovementStatesComponent movement) {
         // GlidingActive follows the player's gliding by regenerating 1 up or
         // down every 0.1 s: the movement itself says so at once.

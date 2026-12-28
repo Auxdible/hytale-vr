@@ -479,6 +479,10 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Use blocks by grabbing them", &s.grab_blocks);
     hint("Squeeze either grip with your hand at a door, chest, bench or lever to use it, or at a plant to pick it. Your "
          "hand lights up there. Needs the server plugin.");
+    changed |= ImGui::Checkbox("Make weapons by hand at the anvil", &s.hand_craft);
+    hint("Hold a metal bar and touch the Blacksmith's Anvil with it, touch the weapon you want of those that float up, "
+         "then squeeze a grip at the anvil for a hammer and strike the bar. Off, or for anything else: the bench's own "
+         "menu. Needs the server plugin.");
     changed |= ImGui::Checkbox("Grab items off your body", &s.body_grab);
     if (s.body_grab) {
         hint("Squeeze the grip with a hand behind your shoulder to take out what hangs there. At your hip, squeeze and "

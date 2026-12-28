@@ -121,6 +121,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("throw_by_hand", s.throw_by_hand);
     visit("throw_strength", s.throw_strength);
     visit("grab_blocks", s.grab_blocks);
+    visit("hand_craft", s.hand_craft);
     visit("catch_thrown", s.catch_thrown);
     visit("parry", s.parry);
     visit("show_hands_to_others", s.show_hands_to_others);

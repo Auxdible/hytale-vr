@@ -34,4 +34,8 @@ Ready state(int slot);
 // drawn hand in item units.
 std::shared_ptr<const Loaded> held(int slot, float fist_unit);
 
+// An item that lies about rather than being in a hand, by its description:
+// null until it's loaded, or if it can't be. Ask again each frame until it's there.
+std::shared_ptr<const Loaded> loose(const std::string& json, float fist_unit);
+
 }  // namespace hvr::items

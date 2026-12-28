@@ -12,12 +12,14 @@
 #include <cstring>
 #include <deque>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "../core/action_aim.h"
+#include "../core/anvil.h"
 #include "../core/bow_draw.h"
 #include "../core/crossbow_string.h"
 #include "../core/comfort.h"
@@ -461,6 +463,39 @@ bool g_throw_refused = false;  // the plugin couldn't throw this one: leave it t
 CatchHand g_catch[2];
 int g_guard_hand = 1;          // whose weapon or shield last moved
 
+// Weapons made by hand at the anvil (see Anvil).
+Anvil g_anvil;
+struct AnvilPlace {
+    bool there = false, metal = false;
+    uint64_t heard = 0;
+    Vec3 at, front, along;  // in Hytale's world, where its camera is too
+} g_anvil_place;
+struct CraftAsk {
+    int id;
+    Vec3 camera;  // where Hytale's camera was
+};
+std::deque<CraftAsk> g_craft_asks;
+
+void take_anvil(const AnvilSpot& spot) {
+    while (!g_craft_asks.empty() && g_craft_asks.front().id < spot.id) g_craft_asks.pop_front();
+    if (g_craft_asks.empty() || g_craft_asks.front().id != spot.id) return;
+    const Vec3 asked = g_craft_asks.front().camera;
+    g_craft_asks.pop_front();
+    g_anvil_place.heard = GetTickCount64();
+    g_anvil_place.metal = spot.metal;
+    const bool new_one = spot.there && !g_anvil_place.there;
+    g_anvil_place.there = spot.there;
+    if (!spot.there) return;
+    Mat4 view;
+    Vec3 look, camera;
+    const Vec3 at = asked + spot.at;
+    // While you walk, the server's idea of where you are trails the camera, and
+    // the anvil would slide about. It doesn't move, so what's known stays.
+    const bool still = stereo::engine_camera(view, look, camera) && length(camera - asked) < 0.02f;
+    if (!still && !new_one && length(at - g_anvil_place.at) < 0.6f) return;
+    g_anvil_place.at = at, g_anvil_place.front = spot.front, g_anvil_place.along = spot.along;
+}
+
 void poll_plugin(const Settings& s) {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
@@ -549,6 +584,15 @@ void poll_plugin(const Settings& s) {
             continue;
         }
         if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar)) continue;
+        if (AnvilSpot spot; parse_anvil(line, spot)) {
+            take_anvil(spot);
+            continue;
+        }
+        if (g_anvil.take(line)) {
+            if (line.rfind("WORK item", 0) != 0 && line.rfind("WORK missing", 0) != 0)
+                logf("Anvil: %s", line.substr(5, line.find('{') == std::string::npos ? line.size() : line.find('{') - 5).c_str());
+            continue;
+        }
         if (UseAnswer use; parse_use(line, use)) {
             g_hands_on.take(use, GetTickCount64());
             continue;
@@ -640,6 +684,7 @@ void poll_plugin(const Settings& s) {
         g_teleport.forget_plugin(), g_arcs_asked.clear();
         g_climb.forget_plugin(), g_strokes = {};
         g_hands_on.forget_plugin();
+        if (was) g_anvil.forget(), g_anvil_place = {}, g_craft_asks.clear();
         g_offhand = {};
         g_hotbar = {};
     }
@@ -1381,6 +1426,90 @@ void grab_blocks(const Settings& s, const bool down[2], const bool free[2], bool
     plugin().send_line(format_use_message(++id, hands, look, palms));
 }
 
+// The anvil's frame in standing space, blocks to meters. False when there's none near.
+bool anvil_in_room(const Settings& s, Mat4& frame, int& side) {
+    Mat4 engine_view;
+    Vec3 look, engine_position;
+    if (!g_anvil_place.there || GetTickCount64() - g_anvil_place.heard > 2000 ||
+        !stereo::engine_camera(engine_view, look, engine_position))
+        return false;
+    const float meters = 1 / std::max(s.world_scale, 0.1f);
+    frame = translation(g_neutral) * rotation_y(-g_yaw_offset) * scale({meters, meters, meters}) *
+            translation((engine_position + stereo::view_offset()) * -1.0f) *
+            anvil_frame(g_anvil_place.at, g_anvil_place.front, g_anvil_place.along, side);
+    return true;
+}
+
+// Where a hammer's head is, or would be, in a hand, standing space.
+Vec3 hammer_head(const Settings& s, int hand);
+bool holds_hammer(int hand);
+
+// Making weapons at the anvil. free: whether that grip has nothing else to
+// take hold of. playing: in the world, not in a menu.
+void craft_by_hand(const Settings& s, const bool down[2], const bool free[2], bool playing, float dt) {
+    static uint64_t asked = 0;
+    static int id = 0;
+    const uint64_t now = GetTickCount64();
+    const auto tell = [&](const char* step, int choice) {
+        HandRay ray;
+        float look[3];
+        if (!plugin_axes(s, g_neutral, {0, 0, -1}, ray, look)) return false;
+        return plugin().send_line(format_craft_message(++id, step, choice, look));
+    };
+    if (!s.hand_craft) {
+        if (g_anvil.stage != Anvil::Stage::Idle) tell("stop", 0);
+        g_anvil.forget();
+        g_anvil_place = {};
+        g_anvil.gripped[0] = g_anvil.gripped[1] = false;
+        return;
+    }
+    if (now - asked > (g_anvil_place.there ? 120u : 300u)) {
+        Mat4 view;
+        Vec3 look, camera;
+        if (stereo::engine_camera(view, look, camera) && tell("look", 0)) {
+            asked = now;
+            if (g_craft_asks.size() >= 16) g_craft_asks.pop_front();
+            g_craft_asks.push_back({id, camera});
+        }
+    }
+    Anvil::In in;
+    Mat4 frame;
+    in.dt = dt;
+    const bool there = g_plugin_connected && g_hmd_valid && anvil_in_room(s, frame, in.side);
+    in.can = there && playing;
+    const Mat4 back = there ? inverse(frame) : Mat4{};
+    // Without an answer for a while it isn't there; a moment's silence isn't leaving it.
+    in.eye = there ? transform_point(back, position_of(g_hmd)) : Vec3{};
+    for (int hand = 0; hand < 2; ++hand) {
+        Anvil::Hand& h = in.hands[hand];
+        h.grip = down[hand], h.free = free[hand];
+        h.valid = there && g_view.hands[hand].valid;
+        if (!h.valid) continue;
+        h.metal = g_anvil_place.metal && hand == item_hand(s);
+        h.hammer = holds_hammer(hand);
+        h.palm = transform_point(back, hand_point(s, hand));
+        h.tip = transform_point(back, position_of(g_view.hands[hand].pose));
+        h.head = transform_point(back, hammer_head(s, hand));
+    }
+    const int near_before = g_anvil.near_choice;
+    const Anvil::Out out = g_anvil.step(in);
+    for (int hand = 0; hand < 2; ++hand) {
+        if (out.struck[hand]) haptic(s, hand, 0.09f, 90.0f, 1.0f);
+        if (out.tapped[hand]) haptic(s, hand, 0.02f, 160.0f, 0.3f);
+        if (out.touched[hand] || out.took[hand]) haptic(s, hand, 0.05f, 110.0f, 0.7f);
+        if (out.refused[hand]) haptic(s, hand, 0.12f, 50.0f, 0.4f);
+        if (out.took[hand]) logf("Anvil: took the hammer in the %s hand", hand == 0 ? "left" : "right");
+    }
+    if (out.laid) haptic(s, item_hand(s), 0.05f, 110.0f, 0.7f);
+    if (g_anvil.near_choice >= 0 && g_anvil.near_choice != near_before)
+        for (int hand = 0; hand < 2; ++hand)
+            if (in.hands[hand].valid &&
+                length(in.hands[hand].tip - Anvil::choice_at(g_anvil.near_choice, static_cast<int>(g_anvil.choices.size()),
+                                                             in.side)) < 0.3f)
+                haptic(s, hand, 0.012f, 160.0f, 0.2f);
+    if (out.step) tell(out.step, out.choice);
+}
+
 // Throwing what's in your hand yourself (see ThrowArm). The plugin starts the
 // projectile there; Hytale's button isn't pressed at all.
 ThrowArm g_throw_arm;
@@ -1538,6 +1667,10 @@ void controls(const FrameContext& context, float dt) {
         bool at_rest[2] = {free[0] && !g_climb.grip[0], free[1] && !g_climb.grip[1]};
         const bool using_item = boolean(g_actions.primary).down || boolean(g_actions.secondary).down || g_two_hands ||
                                 g_bow.nocked || g_bow.drawn;
+        const bool for_hammer[2] = {at_rest[0] && !g_body.holding[0] && !g_hands_on.holding[0],
+                                    at_rest[1] && !g_body.holding[1] && !g_hands_on.holding[1]};
+        craft_by_hand(s, down, for_hammer, playing && !g_gliding && !g_climb.moving(), dt);
+        for (int hand = 0; hand < 2; ++hand) at_rest[hand] = at_rest[hand] && !g_anvil.gripped[hand];
         const bool usable[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
         grab_blocks(s, down, usable, playing && !using_item && !g_gliding && !g_climb.moving());
         for (int hand = 0; hand < 2; ++hand)
@@ -1546,15 +1679,15 @@ void controls(const FrameContext& context, float dt) {
         const bool may_catch[2] = {at_rest[0] && !g_body.holding[0], at_rest[1] && !g_body.holding[1]};
         catch_thrown(s, down, may_catch, playing && !g_gliding, dt);
         const bool may_hold[2] = {
-            free[0] && !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0],
-            free[1] && !g_body.holding[1] && !g_catch[1].caught && !g_hands_on.holding[1]};
+            free[0] && !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0] && !g_anvil.gripped[0],
+            free[1] && !g_body.holding[1] && !g_catch[1].caught && !g_hands_on.holding[1] && !g_anvil.gripped[1]};
         move_by_hands(s, down, may_hold, playing, dt);
     }
     const bool crouch_grip = boolean(g_actions.crouch).down && !(grabbing && free_hand == 0) && !g_climb.grip[0] &&
-                             !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0];
+                             !g_body.holding[0] && !g_catch[0].caught && !g_hands_on.holding[0] && !g_anvil.gripped[0];
     const bool right_grip = boolean(g_actions.hotbar_next).down && !(grabbing && free_hand == 1) &&
                             !g_climb.grip[1] && !g_body.holding[1] && !g_catch[1].caught &&
-                            !g_hands_on.holding[1];
+                            !g_hands_on.holding[1] && !g_anvil.gripped[1];
     const bool chord_grip = chord_world && right_grip;
     if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
 
@@ -1749,6 +1882,11 @@ void controls(const FrameContext& context, float dt) {
                 speed = 0;
             // Nor is pulling something off your body, until that hand slows down.
             if (g_drawn_for[hand] < 0.5f) {
+                g_swing.armed[hand] = g_swing.pending[hand] = false;
+                speed = std::fmax(speed, s.swing_speed * 0.5f);
+            }
+            // A hammer at the anvil works the bar; it doesn't hit the bench.
+            if (g_anvil.claims(hand)) {
                 g_swing.armed[hand] = g_swing.pending[hand] = false;
                 speed = std::fmax(speed, s.swing_speed * 0.5f);
             }
@@ -3141,6 +3279,154 @@ void draw_items(const Settings& s, stereo::EyeSetup& setup, int main) {
     close_fist(s, off, palm, around, item.fist);
 }
 
+// --- At the anvil ---
+
+// The item axes of something held upright in a hand, as take_items has them, standing space.
+Mat4 upright_in(const Settings& s, int hand) {
+    const float degrees = 3.14159265f / 180.0f;
+    return g_view.hands[hand].pose * translation(kPalm) * translation(hold_point(s, hand)) *
+           rotation_x(-(30.0f + s.grip_tilt) * degrees) * rotation_y(s.grip_turn * degrees + 3.14159265f);
+}
+
+bool holds_hammer(int hand) {
+    const auto& held = g_items[hand].loaded;
+    return held && g_items[hand].main && held->item.info.id.rfind("Tool_Hammer", 0) == 0;
+}
+
+Vec3 hammer_head(const Settings& s, int hand) {
+    const auto held = holds_hammer(hand) ? g_items[hand].loaded : items::loose(g_anvil.hammer, fist_unit(s));
+    const float reach = held ? held->item.reach * item_unit(s) : 0.35f;
+    return transform_point(upright_in(s, hand), {0, reach * 0.9f, 0});
+}
+
+// An item at the anvil, as it's drawn. Nothing on it moves, so its mesh is made once.
+struct AnvilItem {
+    std::shared_ptr<const items::Loaded> loaded;
+    std::vector<blocky::Vertex> mesh;
+    blocky::Bounds bounds;
+    uint64_t serial = 0;
+};
+
+std::map<std::string, AnvilItem> g_anvil_items;  // by description, while there's something on the anvil
+
+const AnvilItem* anvil_item(const Settings& s, const std::string& json) {
+    AnvilItem& item = g_anvil_items[json];
+    // Kept here once it's loaded, so it stays whatever else comes and goes.
+    if (item.loaded && std::fabs(item.loaded->fist_unit - fist_unit(s)) < 0.01f * fist_unit(s)) return &item;
+    const auto loaded = items::loose(json, fist_unit(s));
+    if (!loaded) return nullptr;
+    item.loaded = loaded;
+    held::pose_item(loaded->item, held::ItemState{}, item.mesh);
+    item.bounds = blocky::bounds_of(item.mesh);
+    item.serial = g_item_mesh_serial++;
+    return &item;
+}
+
+void view_item(const AnvilItem& item, const Mat4& model, ItemView& view) {
+    view.shown = true;
+    view.model = model;
+    view.mesh = &item.mesh;
+    view.mesh_serial = item.serial;
+    view.rgba = item.loaded->item.rgba.data();
+    view.width = item.loaded->item.width, view.height = item.loaded->item.height;
+    view.texture_serial = item.loaded->serial;
+}
+
+// The bar you laid down is out of your hand, and the anvil's hammer is in it.
+void hold_at_anvil(const Settings& s, stereo::EyeSetup& setup, int main) {
+    if (g_anvil.bar_down() && g_anvil_place.metal && setup.hytale_hand) {
+        g_view.items[main].shown = g_view.hands[main].placed = false;
+        setup.own_item[main] = true;  // so Hytale doesn't draw it there either
+    }
+    for (int hand = 0; hand < 2; ++hand) {
+        if (!g_anvil.holding[hand] || !g_view.hands[hand].valid) continue;
+        const AnvilItem* hammer = anvil_item(s, g_anvil.hammer);
+        if (!hammer) continue;
+        const float unit = item_unit(s);
+        const Mat4 axes = upright_in(s, hand);
+        view_item(*hammer, axes * edited_hold(s, grip_edit(s.item_grips, item_fix_key(hammer->loaded->item.info.id))) *
+                               scale({unit, unit, unit}),
+                  g_view.items[hand]);
+        close_fist(s, hand, g_view.hands[hand].pose * translation(kPalm), axes, hammer->loaded->item.fist);
+    }
+}
+
+// The bar on the anvil, and the weapons over it. Call once the frame's camera is known.
+void show_anvil(const Settings& s) {
+    struct Written {
+        AmmoPicture picture;
+        uint64_t serial;
+    };
+    static std::map<std::string, Written> labels;
+    static uint64_t label_serial = 1;
+    g_view.loose.clear();
+    g_view.loose_labels.clear();
+    if (g_anvil.stage == Anvil::Stage::Idle) g_anvil_items.clear();
+    Mat4 frame;
+    int side = 1;
+    if (!g_anvil.bar_down() || !g_context.game_relative || g_context.menu_open || !g_hmd_valid ||
+        !anvil_in_room(s, frame, side))
+        return;
+    const auto show = [&](const std::string& json, const auto& place, float light) {
+        const AnvilItem* item = json.empty() ? nullptr : anvil_item(s, json);
+        if (!item) return;
+        LooseItem loose;
+        view_item(*item, frame * place(item->bounds), loose.view);
+        loose.light = light;
+        g_view.loose.push_back(loose);
+    };
+    const auto write = [&](const std::string& text, bool bad, Vec3 at) {
+        if (text.empty()) return;
+        const auto [it, made] = labels.try_emplace(text + (bad ? "!" : ""));
+        if (made) it->second = {draw_ammo(text, bad), label_serial++};
+        const AmmoPicture& picture = it->second.picture;
+        const float height = 0.035f;
+        const float width = height * static_cast<float>(picture.width) / static_cast<float>(std::max(picture.height, 1));
+        LooseLabel label;
+        label.model = label_place(transform_point(frame, at), transform_direction(frame, {0, 0, -1}), {width, height, 1},
+                                  g_view.eye);
+        label.picture = &picture;
+        label.serial = it->second.serial;
+        g_view.loose_labels.push_back(label);
+    };
+    using Bounds = blocky::Bounds;
+    const float unit = item_unit(s) * std::max(s.world_scale, 0.1f);
+    const float done = g_anvil.stage == Anvil::Stage::Done ? g_anvil.done_for : -1;
+    // It takes the shape of a blade as you go, and glows for a moment at each blow.
+    if (done < 0) {
+        const float flash = std::clamp(1 - g_anvil.since_blow / 0.35f, 0.0f, 1.0f);
+        show(g_anvil.bar, [&](const Bounds& b) { return lie_on_anvil(b, unit, g_anvil.progress()); },
+             1.0f + 0.4f * g_anvil.progress() + 0.8f * flash);
+    }
+    const int count = static_cast<int>(g_anvil.choices.size());
+    if (g_anvil.stage == Anvil::Stage::Choosing) {
+        for (int i = 0; i < count; ++i) {
+            const AnvilChoice& choice = g_anvil.choices[static_cast<size_t>(i)];
+            const Vec3 at = Anvil::choice_at(i, count, side);
+            const bool close = g_anvil.near_choice == i;
+            show(choice.item, [&](const Bounds& b) { return stand_at(b, at, 0.3f, close && choice.can ? 1.2f : 1.0f); },
+                 choice.can ? (close ? 1.35f : 1.0f) : 0.25f);
+            if (choice.can) continue;
+            const Vec3 under = at + Vec3{0, -0.2f, 0.02f};
+            const bool pictured = !choice.missing.empty();
+            show(choice.missing, [&](const Bounds& b) { return stand_at(b, under + Vec3{-0.07f, 0, 0}, 0.08f); }, 1.0f);
+            write(choice.label(), true, under + Vec3{pictured ? 0.05f : 0.0f, 0, 0});
+        }
+    } else if (g_anvil.picked >= 0 && g_anvil.picked < count) {
+        const std::string& made = g_anvil.choices[static_cast<size_t>(g_anvil.picked)].item;
+        if (done < 0) {
+            const Vec3 at = Anvil::picked_at(side);
+            show(made, [&](const Bounds& b) { return stand_at(b, at, 0.3f); }, 0.8f);
+            write(std::to_string(g_anvil.blows) + "/" + std::to_string(g_anvil.needed), false, at + Vec3{0, -0.2f, 0.02f});
+        } else {
+            // Finished, it rises off the anvil and is gone into your bag.
+            const float t = std::clamp(done / Anvil::kDoneFor, 0.0f, 1.0f);
+            const float size = std::max(0.55f * std::fmin(1.0f, (1 - t) * 5), 0.001f);
+            show(made, [&](const Bounds& b) { return stand_at(b, {0, 0.3f + 0.35f * t, 0.1f}, size); }, 1.8f - 0.8f * t);
+        }
+    }
+}
+
 // An open glider overhead, a bar in each hand. False when there's none to
 // draw, and Hytale's own drawing shows it.
 bool draw_glider(const Settings& s) {
@@ -3499,6 +3785,7 @@ void prepare_world(const Settings& s, bool showed_world) {
         else if (g_climb.touch & (1 << hand)) g_view.hands[hand].glow = std::fmax(g_view.hands[hand].glow, 0.3f);
     }
     if (!g_gliding) draw_items(s, setup, grip_hand);
+    hold_at_anvil(s, setup, grip_hand);
     find_food(s, setup, grip_hand);
     // Where the item is drawn in each hand, for swings to follow its blade.
     for (int hand = 0; hand < 2; ++hand) {
@@ -3724,6 +4011,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         if (g_view.target)
             g_view.target_point = origin + direction * (g_aim_distance / std::max(settings.world_scale, 0.1f));
         show_arc(settings);
+        show_anvil(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.
             Scene::HandDepth depth;
@@ -3756,6 +4044,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         g_view.light = 1;
         g_view.target = g_view.arc = g_view.ammo = g_view.reload_label = g_view.wrist = false;
         g_view.grip_area = g_view.reload_area = 0;
+        g_view.loose.clear(), g_view.loose_labels.clear();
         g_view.trails[0].clear(), g_view.trails[1].clear(), g_view.strike.clear();
         for (int hand = 0; hand < 2; ++hand) g_view.hands[hand].placed = g_view.items[hand].shown = false;
         g_scene.capture_window(pixels_w, pixels_h, stereo::virtual_backbuffer());

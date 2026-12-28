@@ -103,6 +103,8 @@ puts it back.
 | Either grip, with that hand behind a shoulder | Take out what hangs there: your sword over the right one, a bow, gun or staff over the left. The same grab again puts it back and takes out what you held before |
 | Right grip at a hip, then pull your hand away | Take out a tool, the first in your hotbar at the right hip and the next at the left. Again to put it back |
 | Either grip, with that hand at a door, chest, bench, lamp or plant | Use it, or pick the plant. Your hand lights up there |
+| A metal bar in your hand, touched to the Blacksmith's Anvil | Lay it down and pick a weapon by touching it |
+| Either grip at the anvil, once you've picked | Hold a hammer while you squeeze; strike the bar until it's done |
 | Right grip (tap) | Interact (F) with what you look at: benches, doors, chests, mount and dismount (Shift in menus) |
 | Right grip + A / B / X / Y | Hytale's Ability 1 / 2 / 3 / 4 (signature moves, runes, crossbow reload) |
 | Right grip + right stick click | Pick block (middle click) |

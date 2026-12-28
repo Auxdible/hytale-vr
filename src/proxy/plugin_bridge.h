@@ -48,6 +48,8 @@ std::string format_move_message(int id, int climb, int hold, int hands, const fl
 std::string format_throw_message(int id, const HandRay& ray, float power, bool pointed, const float look[3]);
 // Asks what your hands could use: "USE id hands" (1 left + 2 right), look, and
 // the left and right palms. Answered "USE id hands" and the way to look for each.
+// A step of crafting at the anvil: "look", "lay", "pick" (choice), "blow" or "stop".
+std::string format_craft_message(int id, const char* step, int choice, const float look[3]);
 std::string format_use_message(int id, int hands, const float look[3], const float palms[2][3]);
 // A hand closing on something flying: "CATCH hand px py pz" and look. Answered
 // "CATCH hand caught hand|bag <item>", or why it wasn't.

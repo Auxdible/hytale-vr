@@ -302,7 +302,9 @@ void Scene::destroy() {
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
     items_[0] = items_[1] = ItemBuffers{};
+    loose_items_.clear();
     ammo_label_ = reload_label_ = wrist_label_ = Label{};
+    loose_labels_.clear();
     trail_vao_ = trail_vbo_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
@@ -420,10 +422,8 @@ static void upload_rgba(int width, int height, const uint8_t* rgba) {
 
 // The item in a hand, from its own model. Its mesh is sent again only when
 // it moved (a bow being drawn), once for both eyes.
-void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
-    const ItemView& item = scene.items[side];
+void Scene::draw_item(ItemBuffers& b, const ItemView& item, float light, const Mat4& vp) {
     if (!item.shown || !item.mesh || item.mesh->empty() || !item.rgba) return;
-    ItemBuffers& b = items_[side];
     GLint texture = 0;
     glr.glGetIntegerv(gl::TEXTURE_BINDING_2D, &texture);
     if (!b.vao) {
@@ -456,7 +456,7 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
         glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(item.mesh->size() * sizeof(blocky::Vertex)),
                          item.mesh->data(), 0x88E0 /* STREAM_DRAW */);
     }
-    glr.glUniform1f(u_light_, scene.light);
+    glr.glUniform1f(u_light_, light);
     draw(0, b.count, vp, item.model, 8, nullptr);
     glr.glBindVertexArray(vao_);
     glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
@@ -525,10 +525,13 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     glr.glDepthMask(1);
     glr.glEnable(gl::BLEND);
     glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    if (loose_items_.size() < scene.loose.size()) loose_items_.resize(scene.loose.size());
+    for (size_t i = 0; i < scene.loose.size(); ++i)
+        draw_item(loose_items_[i], scene.loose[i].view, scene.light * scene.loose[i].light, vp);
     for (int side = 0; side < 2; ++side) {
         const HandView& hand = scene.hands[side];
         if (!hand.valid) continue;
-        draw_item(side, vp, scene);
+        draw_item(items_[side], scene.items[side], scene.light, vp);
         const Mat4 palm = hand.placed ? hand.palm : hand.pose * translation(kPalm);
         // Lit up when it can take hold of a handle, brighter while it does.
         const float glow = 1.0f + 0.9f * hand.glow;
@@ -809,6 +812,11 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         draw_hands(shared ? depth->view_projection : vp, scene, shared);
         draw_trails(shared ? depth->view_projection : vp, scene);
         const Mat4& labels = shared ? depth->view_projection : vp;
+        if (loose_labels_.size() < scene.loose_labels.size()) loose_labels_.resize(scene.loose_labels.size());
+        for (size_t i = 0; i < scene.loose_labels.size(); ++i) {
+            const LooseLabel& l = scene.loose_labels[i];
+            draw_label(loose_labels_[i], labels, l.model, l.picture, l.serial);
+        }
         if (scene.ammo) draw_label(ammo_label_, labels, scene.ammo_model, scene.ammo_picture, scene.ammo_serial);
         if (scene.wrist) draw_label(wrist_label_, labels, scene.wrist_model, scene.wrist_picture, scene.wrist_serial);
         if (scene.reload_label) draw_label(reload_label_, labels, scene.reload_label_model, scene.reload_picture, 1);

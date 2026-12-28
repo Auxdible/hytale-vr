@@ -13,6 +13,7 @@
 #include "../src/core/gaze_cull.h"
 #include "../src/core/guard_pose.h"
 #include "../src/core/body_grab.h"
+#include "../src/core/anvil.h"
 #include "../src/core/hands_on.h"
 #include "../src/core/hotbar.h"
 #include "../src/core/offhand.h"
@@ -744,6 +745,138 @@ void test_morsel() {
     check(near(food.distance(hand, {0.3f, 1.6f, -0.3f}), 0.05f), "beside it");
     // Turned over with the hand.
     check(near(food.distance(hand * rotation_x(3.14159265f), {0.2f, 1.4f, -0.3f}), 0), "it turns with your hand");
+}
+
+void test_anvil() {
+    using namespace hvr;
+    AnvilSpot spot;
+    check(parse_anvil("ANVIL 4 3 0.5 -0.6 -1 0 0 1 1 0 0", spot) && spot.id == 4 && spot.there && spot.metal &&
+              near(spot.at.y, -0.6f),
+          "the plugin says where the anvil is, and that you hold metal for it");
+    check(parse_anvil("ANVIL 5 0 0 0 0 0 0 0 0 0 0", spot) && !spot.there && !spot.metal, "or that there's none");
+    check(!parse_anvil("ANVIL 5 1 0 0", spot), "a cut line isn't an answer");
+    int side = 0;
+    const Mat4 frame = anvil_frame({1, 2, 3}, {0, 0, -1}, {1, 0, 0}, side);
+    check(side == -1 && near(transform_point(frame, {0, 1, 2}).z, 1.0f) && near(transform_point(frame, {0, 1, 2}).y, 3.0f),
+          "its frame faces the side you stand on, and knows where the forge is");
+    for (int count : {5, 8, 10}) {
+        bool apart = true, reachable = true;
+        for (int i = 0; i < count; ++i) {
+            const Vec3 a = Anvil::choice_at(i, count, 1);
+            reachable = reachable && a.y > 0.4f && a.y < 1.0f && std::fabs(a.x - 0.4f) < 0.7f;
+            for (int j = 0; j < i; ++j) apart = apart && length(a - Anvil::choice_at(j, count, 1)) > 2 * Anvil::kTouch;
+        }
+        check(apart && reachable, "the weapons float clear of each other, within reach");
+    }
+
+    Anvil anvil;
+    Anvil::In in;
+    in.can = true, in.dt = 0.011f, in.eye = {0.2f, 0.6f, 0.7f};
+    Anvil::Hand& right = in.hands[1];
+    right.valid = right.free = right.metal = true;
+    right.palm = right.tip = right.head = {0, 0.6f, 0.4f};
+    const auto is = [](const Anvil::Out& out, const char* step) { return out.step && std::string(out.step) == step; };
+    check(!anvil.step(in).step, "a bar in the air does nothing");
+    right.palm = right.tip = {0, 0.1f, 0};
+    check(is(anvil.step(in), "lay") && anvil.bar_down(), "touching the anvil with it lays it down");
+    check(!anvil.step(in).step, "once");
+    check(anvil.take("WORK lay 2 {\"id\":\"bar\"}") && anvil.stage == Anvil::Stage::Choosing && anvil.bar == "{\"id\":\"bar\"}",
+          "the plugin answers with what it makes");
+    anvil.take("WORK hammer {h}");
+    anvil.take("WORK item 0 3 1 0 0 0 {a b}");
+    anvil.take("WORK item 1 4 0 2 0 0 {b}");
+    anvil.take("WORK missing 1 {m}");
+    check(anvil.choices.size() == 2 && anvil.choices[0].can && anvil.choices[0].blows == 3 && anvil.choices[0].item == "{a b}" &&
+              anvil.choices[1].missing == "{m}" && anvil.choices[1].label() == "LEVEL 2",
+          "a weapon at a time");
+    AnvilChoice dear;
+    dear.have = 1, dear.need = 6;
+    check(dear.label() == "1/6", "or how much of what's missing you have");
+    right.tip = Anvil::choice_at(1, 2, 1);
+    Anvil::Out out = anvil.step(in);
+    check(!out.step && !out.refused[1], "a hand that was there when they came up picks nothing");
+    right.tip = {0, 1.4f, 0};
+    anvil.step(in);
+    right.tip = Anvil::choice_at(1, 2, 1);
+    out = anvil.step(in);
+    check(out.refused[1] && !out.step && anvil.near_choice == 1, "one you can't make only buzzes");
+    right.tip = Anvil::choice_at(0, 2, 1);
+    out = anvil.step(in);
+    check(is(out, "pick") && out.choice == 0 && out.touched[1], "touching one you can picks it");
+    anvil.take("WORK picked 0");
+    check(anvil.stage == Anvil::Stage::Hammering && anvil.needed == 3, "then it's hammered");
+
+    // The empty left hand takes the anvil's hammer.
+    Anvil::Hand& left = in.hands[0];
+    left.valid = left.free = true;
+    left.palm = {0, 0.4f, 0.3f}, left.head = left.tip = {0, 0.7f, 0.1f};
+    right.palm = right.tip = right.head = {0.9f, 0.9f, 0.9f};
+    anvil.step(in);
+    check(!anvil.claims(0), "not before it grips");
+    left.grip = true;
+    check(anvil.step(in).took[0] && anvil.holding[0] && anvil.claims(0) && !anvil.claims(1), "a grip there takes the hammer");
+    const auto swing = [&](Vec3 to, float seconds) {
+        const Vec3 from = left.head;
+        const int steps = std::max(1, static_cast<int>(seconds / in.dt));
+        Anvil::Out all;
+        for (int i = 1; i <= steps; ++i) {
+            left.head = from + (to - from) * (static_cast<float>(i) / static_cast<float>(steps));
+            const Anvil::Out one = anvil.step(in);
+            if (one.step) all.step = one.step;
+            all.struck[0] = all.struck[0] || one.struck[0], all.tapped[0] = all.tapped[0] || one.tapped[0];
+        }
+        return all;
+    };
+    out = swing({0, 0.05f, 0}, 0.15f);
+    check(is(out, "blow") && out.struck[0], "bringing it down on the bar is a blow");
+    check(!swing({0, 0.6f, 0}, 0.2f).step, "lifting it isn't");
+    out = swing({0, 0.05f, 0}, 2.0f);
+    check(!out.step && out.tapped[0], "nor is resting it there");
+    swing({0.8f, 0.6f, 0}, 0.3f);
+    check(!swing({0.8f, 0.05f, 0}, 0.15f).step, "nor striking beside it");
+    swing({0, 0.7f, 0}, 0.3f);
+    check(is(swing({0, 0.05f, 0}, 0.011f), "blow"), "the fastest swing still lands");
+    anvil.take("WORK blow 2 3");
+    check(near(anvil.progress(), 2.0f / 3.0f), "the plugin counts them");
+    in.can = false;
+    check(!anvil.step(in).step && anvil.stage == Anvil::Stage::Hammering && !anvil.holding[0] && anvil.gripped[0],
+          "opening a menu loses nothing, and the grip that held it does nothing else");
+    in.can = true;
+    anvil.step(in);
+    check(!anvil.holding[0], "it's taken again with a new squeeze");
+    left.grip = false;
+    anvil.step(in);
+    left.grip = true;
+    check(anvil.step(in).took[0], "like the first time");
+    anvil.take("WORK done 0");
+    check(anvil.stage == Anvil::Stage::Done && anvil.claims(0), "the last blow finishes it");
+    right.metal = true, right.palm = {0, 0.1f, 0};
+    for (int i = 0; i < 200; ++i) anvil.step(in);
+    check(anvil.stage == Anvil::Stage::Idle && anvil.gripped[0], "a bar still lying there isn't laid down again");
+    right.palm = {0, 0.9f, 0};
+    anvil.step(in);
+    right.palm = {0, 0.1f, 0};
+    check(is(anvil.step(in), "lay"), "lifted and touched to it again it is");
+    anvil.take("WORK lay 1 {bar}");
+    in.eye = {0, 0.6f, 3};
+    check(is(anvil.step(in), "stop") && !anvil.bar_down(), "walking off gives it up");
+    in.eye = {0, 0.6f, 0.6f};
+    Anvil own;
+    own.take("WORK lay 1 {bar}");
+    own.take("WORK item 0 3 1 0 0 0 {a}");
+    own.take("WORK picked 0");
+    right.metal = false, right.hammer = true, left.grip = false;
+    own.step(in);
+    check(own.claims(1) && !own.claims(0), "a hammer of your own needs no grip");
+
+    blocky::Bounds bounds;
+    bounds.add({-1, 0, -10}), bounds.add({1, 40, 10});
+    const Mat4 stood = stand_at(bounds, {1, 2, 3}, 0.4f);
+    check(near(transform_point(stood, {0, 40, 0}).y, 2.2f) && std::fabs(transform_point(stood, {0, 20, 10}).x - 1) > 0.09f,
+          "a weapon stands with its broad side to you, sized to fit");
+    const Mat4 lying = lie_on_anvil(bounds, 0.01f, 1);
+    check(near(transform_point(lying, {0, 0, 0}).y, 0) && transform_point(lying, {0, 40, 0}).y < 0.3f,
+          "a hammered bar lies on the anvil, flatter than it was");
 }
 
 void test_hands_on() {
@@ -2476,6 +2609,7 @@ int main() {
     test_window_fit();
     test_food_use();
     test_morsel();
+    test_anvil();
     test_hands_on();
     test_held_moves();
     test_ability4_binding();

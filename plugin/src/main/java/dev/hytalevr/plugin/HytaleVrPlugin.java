@@ -47,6 +47,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     /** The mod that last asked where its hand aims, which only the one in the world does. */
     private volatile BridgeServer.Client playing;
     private volatile boolean bowFailed;
+    private final AnvilCraft anvil = new AnvilCraft();
     private final BodyPoser body = new BodyPoser();
     private volatile boolean bodyFailed;
     /** Gives a VR player's arms back to Hytale when the mod goes quiet. */
@@ -317,6 +318,15 @@ public final class HytaleVrPlugin extends JavaPlugin {
             onWorld(client, "USE " + use.id() + " ", (player, world) -> HandUse.handle(player, world, use));
             return;
         }
+        if (line.startsWith("CRAFT ")) {
+            final CraftMessage craft = CraftMessage.parse(line);
+            if (craft == null) return;
+            onWorld(null, "", (player, world) -> {
+                anvil.handle(player, world, craft, client::send);
+                return "";
+            });
+            return;
+        }
         if (line.startsWith("GUARD ")) {
             final GuardMessage guard = GuardMessage.parse(line);
             if (guard == null) return;
@@ -367,7 +377,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
                 result = move.make(player, world);
             } catch (RuntimeException | LinkageError e) {
                 // Another Hytale version may lack something this needs. Some come many times a second, so say it once.
-                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching, parrying or grabbing blocks failed");
+                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching, parrying, crafting or grabbing blocks failed");
                 moveFailed = true;
                 result = "error";
             }

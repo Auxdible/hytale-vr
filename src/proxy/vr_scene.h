@@ -41,6 +41,18 @@ struct ItemView {
     uint64_t texture_serial = 0;                         // changes with the texture
 };
 
+// An item of its own in the world, not in a hand.
+struct LooseItem {
+    ItemView view;
+    float light = 1;  // times the light on the hands
+};
+// A few letters floating in the world.
+struct LooseLabel {
+    Mat4 model;
+    const AmmoPicture* picture = nullptr;
+    uint64_t serial = 0;  // changes with the picture
+};
+
 struct SceneView {
     Screen screen;
     bool sheet = false;  // the screen is a map held in a hand: paper around and behind it
@@ -48,6 +60,8 @@ struct SceneView {
     Vec3 eye;
     HandView hands[2];
     ItemView items[2];  // in the left and right hand
+    std::vector<LooseItem> loose;  // what's on the anvil and floats over it
+    std::vector<LooseLabel> loose_labels;
     bool dot = false;
     float dot_u = 0, dot_v = 0;
     // A piece of the HUD (the hotbar) on a small panel, in the world view.
@@ -152,18 +166,20 @@ private:
     GLuint arm_vao_ = 0, arm_vbo_ = 0, arm_texture_ = 0;
     const void* arm_model_ = nullptr;  // the character model on the GPU
     int arm_first_[2] = {}, arm_count_[2] = {}, arm_hand_[2] = {};  // arm_hand_: where the hand starts
-    void draw_item(int side, const Mat4& vp, const SceneView& scene);
     struct ItemBuffers {
         GLuint vao = 0, vbo = 0, texture = 0;
         uint64_t mesh = 0, image = 0;  // the serials of what's on the GPU
         int count = 0;
     } items_[2];
+    std::vector<ItemBuffers> loose_items_;  // as many as were ever shown at once
+    void draw_item(ItemBuffers& buffers, const ItemView& item, float light, const Mat4& vp);
     void draw_trails(const Mat4& vp, const SceneView& scene);
     GLuint trail_vao_ = 0, trail_vbo_ = 0;
     struct Label {
         GLuint texture = 0;
         uint64_t image = 0;  // the serial of what's on the GPU
     } ammo_label_, reload_label_, wrist_label_;
+    std::vector<Label> loose_labels_;
     void draw_label(Label& label, const Mat4& vp, const Mat4& model, const AmmoPicture* picture, uint64_t serial);
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
