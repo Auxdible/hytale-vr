@@ -25,6 +25,7 @@ struct GripEdit {
     Vec3 second_at;         // where
     float second_longer = 0;
     Vec3 spot;              // a bow's string, or where a crossbow is reloaded
+    bool regripped = true;  // made since items are brought to the hand (HeldItem::regrip)
 
     bool second_moved() const { return length(second_at) > 0.01f || second_longer > 0.01f; }
     bool empty() const {
@@ -34,7 +35,8 @@ struct GripEdit {
 };
 
 // Settings::item_grips: "item:numbers" pairs separated by commas, an item by
-// its number in item_fixes, the numbers separated by slashes.
+// its number in item_fixes, the numbers separated by slashes. The 13th came
+// with HeldItem::regrip: 1 on every edit made since.
 inline GripEdit grip_edit(const std::string& edits, int item) {
     GripEdit edit;
     const std::string key = std::to_string(item) + ":";
@@ -45,7 +47,7 @@ inline GripEdit grip_edit(const std::string& edits, int item) {
         ++at;
     }
     if (at >= edits.size()) return edit;
-    float v[12] = {};
+    float v[13] = {};
     const char* p = edits.c_str() + at + key.size();
     for (float& out : v) {
         char* end = nullptr;
@@ -61,6 +63,7 @@ inline GripEdit grip_edit(const std::string& edits, int item) {
     edit.second_at = {v[5], v[6], v[7]};
     edit.second_longer = std::max(v[8], 0.0f);
     edit.spot = {v[9], v[10], v[11]};
+    edit.regripped = v[12] > 0.5f;
     return edit;
 }
 
@@ -75,13 +78,22 @@ inline void set_grip_edit(std::string& edits, int item, const GripEdit& edit) {
         at = end + 1;
     }
     if (!edit.empty()) {
-        char text[256];
-        std::snprintf(text, sizeof(text), "%.1f/%.1f/%.1f/%.1f/%d/%.1f/%.1f/%.1f/%.1f/%.1f/%.1f/%.1f", edit.grip.x,
+        char text[288];
+        std::snprintf(text, sizeof(text), "%.1f/%.1f/%.1f/%.1f/%d/%.1f/%.1f/%.1f/%.1f/%.1f/%.1f/%.1f/%d", edit.grip.x,
                       edit.grip.y, edit.grip.z, edit.tilt, edit.second, edit.second_at.x, edit.second_at.y,
-                      edit.second_at.z, edit.second_longer, edit.spot.x, edit.spot.y, edit.spot.z);
+                      edit.second_at.z, edit.second_longer, edit.spot.x, edit.spot.y, edit.spot.z,
+                      edit.regripped ? 1 : 0);
         kept += (kept.empty() ? "" : ",") + key + text;
     }
     edits = kept;
+}
+
+// An edit from before items were brought to the hand, made to fit how they are
+// now: where you put an item, it stays. regrip: how far it was brought, cm.
+inline GripEdit keep_place(GripEdit edit, Vec3 regrip) {
+    if (!edit.regripped && length(edit.grip) > 0.01f) edit.grip = edit.grip + regrip;
+    edit.regripped = true;
+    return edit;
 }
 
 // The nearest point to p on the line from a to b.

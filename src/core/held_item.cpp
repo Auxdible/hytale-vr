@@ -39,11 +39,18 @@ bool triple(const json& list, Vec3& out) {
 bool contains(const std::string& text, const char* word) { return text.find(word) != std::string::npos; }
 bool is_attachment(const Part& part) { return part.parent < 0 && contains(part.name, "-Attachment"); }
 
+// How far a part reaches along its own axes. A sheet has no thickness, along
+// whichever axis it faces.
+Vec3 reach_of(const Part& part) {
+    const float x = part.size.x * part.stretch.x, y = part.size.y * part.stretch.y;
+    if (part.shape != Part::Shape::Quad) return {x, y, part.size.z * part.stretch.z};
+    return part.normal_axis == 'X' ? Vec3{0, y, x} : part.normal_axis == 'Y' ? Vec3{x, 0, y} : Vec3{x, y, 0};
+}
+
 // A part's box after m, as bounds along the axes.
 Bounds part_bounds(const Part& part, const Mat4& m) {
     Bounds b;
-    const Vec3 h{part.size.x * part.stretch.x * 0.5f, part.size.y * part.stretch.y * 0.5f,
-                 part.shape == Part::Shape::Quad ? 0.0f : part.size.z * part.stretch.z * 0.5f};
+    const Vec3 h = reach_of(part) * 0.5f;
     for (int c = 0; c < 8; ++c)
         b.add(transform_point(m, part.offset + Vec3{c & 1 ? h.x : -h.x, c & 2 ? h.y : -h.y, c & 4 ? h.z : -h.z}));
     return b;
@@ -73,7 +80,134 @@ void each_part(const HeldItem& item, const std::vector<Mat4>& frames, Each each)
     }
 }
 
+// The boxes you can see, and with sheets the thin ones too (a skewer's stick is
+// one, but so are leaves and cloth). Each is cut in cells per side, as the
+// bounds of a whole slanted box reach well past it.
+std::vector<Bounds> shown_parts(const HeldItem& item, const std::vector<Mat4>& frames, bool sheets, int cells) {
+    std::vector<Bounds> all;
+    for (size_t i = 0; i < item.model.parts.size(); ++i) {
+        const Part& part = item.model.parts[i];
+        const bool sheet = part.shape == Part::Shape::Quad;
+        if (!part.visible || !(part.shape == Part::Shape::Box || (sheets && sheet))) continue;
+        Part cell = part;
+        const float n = static_cast<float>(cells);
+        const Vec3 whole = reach_of(part);
+        cell.size = part.size * (1 / n);
+        const auto at = [&](int c, float size) { return ((static_cast<float>(c) + 0.5f) / n - 0.5f) * size; };
+        for (int x = 0; x < cells; ++x)
+            for (int y = 0; y < cells; ++y)
+                for (int z = 0; z < cells; ++z) {
+                    // Once through a sheet is enough.
+                    if (sheet && (part.normal_axis == 'X' ? x : part.normal_axis == 'Y' ? y : z) > 0) continue;
+                    cell.offset = part.offset + Vec3{at(x, whole.x), at(y, whole.y), at(z, whole.z)};
+                    all.push_back(part_bounds(cell, item.hold * frames[i]));
+                }
+    }
+    return all;
+}
+
 void shift(Mat4& m, Vec3 by) { m = translation(by) * m; }
+
+// How far apart two spans are, or below 0 how far they overlap.
+float apart(float low, float high, float other_low, float other_high) {
+    return std::max(low - other_high, other_low - high);
+}
+
+// The stick, bone or stem at the bottom of an item, to hold it by: null
+// without one that a fist fits around.
+const Bounds* stem_of(const std::vector<Bounds>& parts, const Fist& f) {
+    // A fist closes around no more (see HeldItem::fist).
+    const float thickest = std::min(14.0f, 1.6f * (f.high.x - f.low.x)), tall = f.high.y - f.low.y;
+    const auto thick = [](const Bounds& b) { return std::max(b.extent().x, b.extent().z); };
+    Bounds all;
+    for (const Bounds& b : parts) all.add(b.low), all.add(b.high);
+    const float height = all.extent().y;
+    const Bounds* best = nullptr;
+    for (const Bounds& b : parts) {
+        const float long_enough = std::max({1.5f * thick(b), 0.35f * height, 0.8f * tall});
+        if (thick(b) > thickest || b.extent().y < long_enough || b.low.y > all.low.y + 0.25f * height) continue;
+        // It holds the rest up, so it isn't at one end. That's a fish's tail.
+        const Vec3 off = b.center() - all.center();
+        if (std::fabs(off.x) > 0.35f * all.extent().x || std::fabs(off.z) > 0.35f * all.extent().z) continue;
+        // Nothing wider where the hand goes. A bone's knob may be just under it.
+        for (const Bounds& other : parts)
+            if (thick(other) > thickest && std::min(other.high.y, b.low.y + tall) - std::max(other.low.y, b.low.y) > 0.4f * tall)
+                return nullptr;
+        // Two apart are legs, or a bunch.
+        if (best && (std::fabs(best->center().x - b.center().x) > 0.5f * thickest ||
+                     std::fabs(best->center().z - b.center().z) > 0.5f * thickest))
+            return nullptr;
+        if (!best || b.extent().y > best->extent().y) best = &b;
+    }
+    return best;
+}
+
+// Whether the hand is already closed around something it can hold.
+bool in_fist(const std::vector<Bounds>& parts, const Fist& f) {
+    const Vec3 m = (f.low + f.high) * 0.5f;
+    for (const Bounds& b : parts)
+        if (b.low.x < m.x && b.high.x > m.x && b.low.y < m.y && b.high.y > m.y && b.low.z < m.z + 1 && b.high.z > m.z - 1 &&
+            std::max(b.extent().x, b.extent().z) < 14)
+            return true;
+    return false;
+}
+
+// Where the stem goes in the fist: near its lower end, straight through.
+Vec3 stem_in_hand(const Bounds& stem, const Fist& f) {
+    const Vec3 middle = (f.low + f.high) * 0.5f, at = stem.center();
+    if (std::fabs(at.x - middle.x) < f.high.x - middle.x && std::fabs(at.z - middle.z) < f.high.z - middle.z &&
+        stem.low.y < middle.y && stem.high.y > middle.y)
+        return {};  // it already is
+    return {middle.x - at.x, f.low.y - 1.5f - stem.low.y, middle.z - at.z};
+}
+
+// How far an item has to move to reach the hand: down onto it, back against
+// it, or for a handle sideways. False when it's nowhere near.
+bool to_touch(const std::vector<Bounds>& cells, const Fist& f, bool handled, Vec3& by) {
+    constexpr float sliver = 0.75f, near_enough = 20;
+    const Vec3 middle = (f.low + f.high) * 0.5f;
+    by = {};
+    float up = 1e9f, ahead = 1e9f, side = 1e9f;
+    for (const Bounds& b : cells) {
+        const float x = apart(b.low.x, b.high.x, f.low.x, f.high.x), y = apart(b.low.y, b.high.y, f.low.y, f.high.y),
+                    z = apart(b.low.z, b.high.z, f.low.z, f.high.z);
+        if (x < sliver && y < sliver && z < sliver) return true;  // in the hand or against it
+        if (x < -sliver && z < -sliver && b.low.y > middle.y) up = std::min(up, y);
+        if (x < -sliver && y < -sliver && b.low.z > middle.z) ahead = std::min(ahead, z);
+        if (y < -sliver && z < -sliver && x < std::fabs(side)) side = b.low.x > middle.x ? x : -x;
+    }
+    if (handled && std::fabs(side) < std::min({up, ahead, near_enough})) by = {-side, 0, 0};
+    else if (up <= ahead && up < near_enough) by = {0, -up, 0};
+    else if (ahead < near_enough) by = {0, 0, -ahead};
+    else return false;
+    return true;
+}
+
+Bounds biggest(const HeldItem& item, const std::vector<Mat4>& frames) {
+    Bounds best;
+    float most = -1;
+    for (size_t i = 0; i < item.model.parts.size(); ++i) {
+        const Part& part = item.model.parts[i];
+        if (part.shape == Part::Shape::None || !part.visible) continue;
+        const Vec3 e = reach_of(part);
+        const float volume = std::max(std::fabs(e.x), 0.1f) * std::max(std::fabs(e.y), 0.1f) * std::max(std::fabs(e.z), 0.1f);
+        if (volume > most) most = volume, best = part_bounds(part, item.hold * frames[i]);
+    }
+    return best;
+}
+
+// Stands an item on the hand by its biggest part.
+Vec3 on_hand(const Bounds& big, const std::vector<Bounds>& cells, const Fist& f) {
+    const Vec3 middle = (f.low + f.high) * 0.5f;
+    Vec3 by{middle.x - big.center().x, 0, middle.z - big.center().z};
+    float low = big.high.y;
+    for (const Bounds& b : cells)
+        if (apart(b.low.x + by.x, b.high.x + by.x, f.low.x, f.high.x) < 0 &&
+            apart(b.low.z + by.z, b.high.z + by.z, f.low.z, f.high.z) < 0)
+            low = std::min(low, b.low.y);
+    by.y = f.high.y - low;
+    return by;
+}
 
 void blend(Pose& pose, const Pose& to, float weight) {
     pose.resize(std::max(pose.size(), to.size()));
@@ -414,6 +548,30 @@ void HeldItem::settle(float fist_unit) {
             moved = true;
         }
         rests = moved;
+    }
+    // Some models' own grip leaves them in the air beside the hand: many foods,
+    // shelves, trapdoors and signs, and armor in separate pieces. In Hytale you
+    // hardly see it, but in VR nothing holds them.
+    regrip = {};
+    if (!info.vr.has_grip && info.vr.rest < 0 && !aimed && !bow && kind != "glider") {
+        const std::vector<Bounds> parts = shown_parts(*this, frames, true, 1);
+        const std::vector<Bounds> solid = shown_parts(*this, frames, false, 4), cells = shown_parts(*this, frames, true, 4);
+        const bool handle = handled && authored;
+        // Of blocks, only what's made to be carried as a light is held by its stick.
+        const Bounds* stem = !handle && (kind != "block" || left_grip) && !(authored && in_fist(parts, fist_at)) ? stem_of(parts, fist_at) : nullptr;
+        if (stem) {
+            regrip = stem_in_hand(*stem, fist_at);
+            rests = false;
+        } else if (!parts.empty()) {
+            bool found = (!handle && to_touch(solid, fist_at, false, regrip)) || to_touch(cells, fist_at, handle, regrip);
+            const Bounds big = biggest(*this, frames);
+            // Brought to the hand by a leaf or a corner, it's still beside it.
+            const float off = std::max(big.low.x, -big.high.x), most = length(regrip) > 0.01f ? 0 : 0.9f * fist_at.high.x;
+            if (!handle && kind != "block" && off > most) found = false;
+            if (!found) regrip = on_hand(big, solid.empty() ? cells : solid, fist_at);
+            if (!handle && length(regrip) > 0.01f) rests = true;
+        }
+        shift(hold, regrip);
     }
 
     bounds = measure();

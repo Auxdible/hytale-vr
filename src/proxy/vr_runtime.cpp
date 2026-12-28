@@ -2782,6 +2782,11 @@ Mat4 item_to_grip(const held::HeldItem& item) {
     return m;
 }
 
+// How far an item was brought to the hand, in centimeters as in a GripEdit.
+Vec3 regrip_cm(const Settings& s, const held::HeldItem& item) {
+    return item.regrip * (100.0f * item_unit(s) / std::max(s.item_size, 0.01f));
+}
+
 // Your change to how an item sits in your hand: its axes in the fist's.
 Mat4 edited_hold(const Settings& s, const GripEdit& edit) {
     return rotation_x(-edit.tilt * 3.14159265f / 180.0f) * translation(edit.grip * (-0.01f * s.item_size));
@@ -2815,7 +2820,7 @@ void take_items(const Settings& s, stereo::EyeSetup& setup, int main) {
         const float lean = (item.aimed || item.rests ? 0.0f : 30.0f) + s.grip_tilt;
         const Mat4 axes = setup.palm[hand] * translation(hold_point(s, hand)) * rotation_x(-lean * degrees) *
                           rotation_y(s.grip_turn * degrees + 3.14159265f);
-        in.edit = grip_edit(s.item_grips, item_fix_key(item.info.id));
+        in.edit = keep_place(grip_edit(s.item_grips, item_fix_key(item.info.id)), regrip_cm(s, item));
         setup.grip[hand] = axes * edited_hold(s, in.edit) * inverse_rigid(item_to_grip(item));
     }
     if (const auto& held = g_items[main].loaded) {
@@ -3344,10 +3349,10 @@ void hold_at_anvil(const Settings& s, stereo::EyeSetup& setup, int main) {
         if (!hammer) continue;
         const float unit = item_unit(s);
         const Mat4 axes = upright_in(s, hand);
-        view_item(*hammer, axes * edited_hold(s, grip_edit(s.item_grips, item_fix_key(hammer->loaded->item.info.id))) *
-                               scale({unit, unit, unit}),
-                  g_view.items[hand]);
-        close_fist(s, hand, g_view.hands[hand].pose * translation(kPalm), axes, hammer->loaded->item.fist);
+        const held::HeldItem& item = hammer->loaded->item;
+        const GripEdit edit = keep_place(grip_edit(s.item_grips, item_fix_key(item.info.id)), regrip_cm(s, item));
+        view_item(*hammer, axes * edited_hold(s, edit) * scale({unit, unit, unit}), g_view.items[hand]);
+        close_fist(s, hand, g_view.hands[hand].pose * translation(kPalm), axes, item.fist);
     }
 }
 
@@ -3902,7 +3907,8 @@ HeldGrips held_grips() {
     if (!p.known) return out;
     out.key = p.key;
     const Settings& s = *g_context.settings;
-    if (const auto& loaded = g_items[item_hand(s)].loaded) out.name = loaded->item.info.id;
+    if (const auto& loaded = g_items[item_hand(s)].loaded)
+        out.name = loaded->item.info.id, out.regrip = regrip_cm(s, loaded->item);
     const float to_cm = 100.0f / std::max(s.item_size, 0.01f);
     out.two_handed = p.takes_second;
     out.bow = g_held_kind == "bow", out.crossbow = g_held_kind == "crossbow";

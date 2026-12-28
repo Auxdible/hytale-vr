@@ -1742,6 +1742,41 @@ void test_item_models() {
         modded.settle(8.0f / 7.0f);
         check(!modded.rests && near(posed(modded).center().y, 0) && near(posed(modded).high.y, 16), "and is used");
     }
+    // A model's own grip can leave it beside the hand: then it's brought there.
+    {
+        const std::string skewer = box_part("Stick", {20, 0, -2}, {0, 0, 0}, {2, 44, 2}) + "," +
+                                   box_part("Meat", {20, 12, -2}, {0, 0, 0}, {16, 14, 16});
+        const held::HeldItem kebab = make_item("food", attachment("R-Attachment", {0, 0, 0}, skewer));
+        const blocky::Bounds b = posed(kebab);
+        check(!kebab.rests && near(b.center().x, 0) && std::fabs(b.center().z) < 2, "a skewer is held by its stick");
+        check(b.low.y < -7 && b.low.y > -12 && near(kebab.regrip.x, -20), "near its lower end");
+        const held::HeldItem trapdoor =
+            make_item("block", attachment("R-Attachment", {0, 0, 0}, box_part("Board", {0, 18, 0}, {0, 0, 0}, {32, 6, 32})));
+        check(trapdoor.rests && near(posed(trapdoor).low.y, trapdoor.fist_top) && near(trapdoor.regrip.x, 0),
+              "a board over the hand comes down on it");
+        const held::HeldItem sign =
+            make_item("block", attachment("R-Attachment", {0, 0, 0}, box_part("Board", {0, 0, 20}, {0, 0, 0}, {32, 24, 4})));
+        check(sign.regrip.z < -8 && near(posed(sign).center().y, 0), "one ahead of it comes back against it");
+        const held::HeldItem lump =
+            make_item("item", attachment("R-Attachment", {0, 0, 0}, box_part("Lump", {40, 0, 0}, {0, 0, 0}, {16, 16, 16})));
+        check(lump.rests && near(posed(lump).center().x, 0) && near(posed(lump).low.y, lump.fist_top), "anything else stands on it");
+        const held::HeldItem fish =
+            make_item("item", attachment("R-Attachment", {0, 0, 0},
+                                         box_part("Body", {0, 20, 0}, {0, 0, 0}, {4, 6, 20}) + "," +
+                                             box_part("Tail", {0, 20, -12}, {0, 0, 0}, {2, 14, 4})));
+        check(fish.rests && near(posed(fish).center().z, -2), "a fish lies on it, not by its tail");
+        // Sheets face along any axis: this one is a stick only from the side.
+        const std::string sheet = R"({"name": "Stick", "position": {"x": 14, "y": 0, "z": -1},
+            "orientation": {"x": 0, "y": 0, "z": 0, "w": 1}, "shape": {"type": "quad", "offset": {"x": 0, "y": 0, "z": 0},
+            "stretch": {"x": 1, "y": 1, "z": 1}, "visible": true, "settings": {"size": {"x": 40, "y": 44}, "normal": "+X"},
+            "textureLayout": {"front": {"offset": {"x": 0, "y": 0}, "mirror": {"x": false, "y": false}, "angle": 0}}},
+            "children": []})";
+        const held::HeldItem banner = make_item("item", attachment("R-Attachment", {0, 0, 0}, sheet));
+        check(near(posed(banner).center().x, 0) && banner.rests, "a sheet seen edge on isn't a stick");
+        const held::HeldItem axe =
+            make_item("tool", attachment("R-Attachment", {0, 0, 0}, box_part("Handle", {0, 10, 0}, {0, 0, 0}, {4, 60, 4})));
+        check(length(axe.regrip) < 0.01f, "what's already in the hand stays");
+    }
     // A plain block, from its faces.
     {
         held::HeldItem block;
@@ -1951,6 +1986,19 @@ void test_two_hands() {
         check(parse_settings(format_settings(s)).item_grips == edits, "and are saved");
         set_grip_edit(edits, 1234, GripEdit{});
         check(grip_edit(edits, 1234).empty() && !grip_edit(edits, 234).empty(), "putting one back leaves the rest");
+    }
+    // A grip moved before items were brought to the hand leaves the item where it was put.
+    {
+        const std::string old = "1157136539:25.8/-21.3/-2.0/0.0/0/0.0/0.0/0.0/0.0/0.0/0.0/0.0";
+        const GripEdit was = grip_edit(old, 1157136539), now = keep_place(was, {-26, 16, 1});
+        check(!was.regripped && near(now.grip.x, -0.2f) && near(now.grip.y, -5.3f) && near(now.grip.z, -1), "an old grip is carried over");
+        std::string edits = old;
+        set_grip_edit(edits, 1157136539, now);
+        const GripEdit again = keep_place(grip_edit(edits, 1157136539), {-26, 16, 1});
+        check(again.regripped && near(again.grip.x, -0.2f), "once");
+        GripEdit tilted;
+        tilted.tilt = 10, tilted.regripped = false;
+        check(near(keep_place(tilted, {-26, 16, 1}).grip.x, 0), "and one only tilted goes to the hand");
     }
     // The other hand goes under a gun's front, clear of its magazine.
     {

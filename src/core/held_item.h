@@ -76,6 +76,7 @@ struct HeldItem {
 
     // Set by settle():
     Mat4 hold;               // the model's axes to the hand's
+    Vec3 regrip;             // how far that moved it from where the model's own grip had it
     bool rests = false;      // sits on or against the hand instead of going through it
     bool aimed = false;      // pointed ahead (a crossbow or gun)
     bool bow = false;        // has a string to draw
