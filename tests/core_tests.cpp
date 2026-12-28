@@ -29,6 +29,7 @@
 #include "../src/core/trigger_attack.h"
 #include "../src/core/item_shape.h"
 #include "../src/core/light_fix.h"
+#include "../src/core/interactions.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
 #include "../src/core/text_entry.h"
@@ -2566,6 +2567,33 @@ void test_body_grab() {
     check(!s.body_grab && s.grab_hip == 9 && s.grab_other_hip == -1 && near(s.hip_drop, 0.9f), "settings stay in range");
 }
 
+void test_interactions() {
+    using namespace hvr;
+    const Settings fresh;
+    for (const Interaction& it : kInteractions) {
+        check((it.on != nullptr) != (it.choice != nullptr) && (it.on || it.choice_on > 0), "an interaction has one switch");
+        Settings s;
+        it.set(s, !it.get(fresh));
+        check(it.get(s) != it.get(fresh), "its switch turns");
+        check(it.get(parse_settings(format_settings(s))) == it.get(s), "and is saved");
+        int others = 0, same = 0;
+        for (const Interaction& other : kInteractions) {
+            others += &other != &it && other.get(s) != other.get(fresh);
+            same += std::string(other.label) == it.label;
+        }
+        check(others == 0 && same == 1, "without turning another");
+    }
+    Settings s;
+    s.climb_mode = 1;
+    set_all_interactions(s, false);
+    for (const Interaction& it : kInteractions) check(!it.get(s), "all off");
+    check(s.climb_mode == 0 && s.controller_input && s.wall_fade, "and nothing else with them");
+    reset_interactions(s);
+    check(format_settings(s) == format_settings(fresh), "back as a new install has them");
+    const Settings old = parse_settings("spyglass_zoom = 1\n");
+    check(!old.raise_spyglass && near(old.spyglass_zoom, 4.0f), "a spyglass turned off by its zoom stays off");
+}
+
 void test_throw_arm() {
     using namespace hvr;
     const float dt = 1.0f / 72;
@@ -2647,6 +2675,7 @@ void test_throw_arm() {
 
 int main() {
     test_throw_arm();
+    test_interactions();
     test_body_grab();
     test_guard();
     test_strings();

@@ -8,6 +8,14 @@
   empty, each trigger punches with its own hand. Drawing a bow, reaching over your
   shoulder, riding and gliding don't punch. "Hit with either fist"
   (Interactions tab) turns it off. Needs the server plugin. Not tried in the game yet.
+- A switch for everything you do with your hands and body, in one place: the VR
+  menu's new Interactions tab. It gathers those that were spread over the World
+  tab (climbing, swimming, using blocks by hand, the anvil, body grabs, throwing,
+  catching, parrying, reloading and more) and adds ones for eating and drinking
+  at your mouth, touching the hotbar, and raising a spyglass to your eye. "All
+  off" and "Back to normal" set them together, and those that wait for the server
+  plugin are marked while it isn't connected. What you had set stays as it was.
+  Not tried in a headset yet.
 - Make weapons by hand at the Blacksmith's Anvil: touch it with a metal bar and
   the bar lies on it, with the weapons that metal makes floating above. Touch one,
   squeeze a grip at the anvil for a hammer (or bring your own builder's hammer),
