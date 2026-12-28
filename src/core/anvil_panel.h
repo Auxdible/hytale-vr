@@ -4,13 +4,14 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "ammo_label.h"
 #include "anvil.h"
-#include "glyphs.h"
+#include "ui_skin.h"
 
 namespace hvr {
 
@@ -27,6 +28,13 @@ inline std::string upper_case(std::string text) {
     return text;
 }
 
+// The plugin's own words come in capitals: "METALS" as "metals".
+inline std::string lower_case(std::string text) {
+    for (char& c : text)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return text;
+}
+
 // A name in lines of about so many letters, never cutting a word.
 inline std::vector<std::string> wrap_name(const std::string& name, size_t most) {
     std::vector<std::string> lines;
@@ -37,7 +45,7 @@ inline std::vector<std::string> wrap_name(const std::string& name, size_t most) 
         else lines.push_back(word);
         word.clear();
     };
-    for (const char c : upper_case(name)) {
+    for (const char c : name) {
         if (c == ' ') put();
         else word += c;
     }
@@ -48,31 +56,31 @@ inline std::vector<std::string> wrap_name(const std::string& name, size_t most) 
 // times: how many of the thing they make.
 inline void add_parts(const std::vector<AnvilPart>& parts, std::vector<PanelLine>& lines, int times = 1) {
     for (const AnvilPart& part : parts)
-        lines.push_back({upper_case(part.name),
+        lines.push_back({part.name,
                          std::to_string(std::clamp(part.have, 0, 9999)) + "/" + std::to_string(std::clamp(part.need * times, 0, 9999)),
                          part.have >= part.need * times ? PanelLine::Good : PanelLine::Bad, part.item});
 }
 
 inline const char* strokes(Anvil::Motion motion) {
     switch (motion) {
-        case Anvil::Motion::Chop: return "CHOPS";
-        case Anvil::Motion::Shake: return "SHAKES";
-        case Anvil::Motion::Stir: return "HALF CIRCLES";
-        default: return "HAMMER BLOWS";
+        case Anvil::Motion::Chop: return "Chops";
+        case Anvil::Motion::Shake: return "Shakes";
+        case Anvil::Motion::Stir: return "Half circles";
+        default: return "Hammer blows";
     }
 }
 
 // percent: how far along what's in it is, at one that works by itself; -1 for nothing.
 inline std::vector<PanelLine> bench_lines(const AnvilBench& bench, int percent = -1) {
     std::vector<PanelLine> lines{{upper_case(bench.name), "", PanelLine::Title, ""},
-                                 {"TIER " + std::to_string(bench.tier), "", PanelLine::Plain, ""},
-                                 {"CHESTS NEARBY", std::to_string(std::max(bench.chests, 0)), PanelLine::Dim, ""}};
-    if (percent >= 0) lines.push_back({"WORKING", std::to_string(std::min(percent, 100)) + "%", PanelLine::Good, ""});
+                                 {"Tier " + std::to_string(bench.tier), "", PanelLine::Plain, ""},
+                                 {"Chests nearby", std::to_string(std::max(bench.chests, 0)), PanelLine::Dim, ""}};
+    if (percent >= 0) lines.push_back({"Working", std::to_string(std::min(percent, 100)) + "%", PanelLine::Good, ""});
     if (bench.tier >= bench.most) {
-        lines.push_back({"HIGHEST TIER", "", PanelLine::Dim, ""});
+        lines.push_back({"Highest tier", "", PanelLine::Dim, ""});
         return lines;
     }
-    lines.push_back({"TIER " + std::to_string(bench.tier + 1) + " NEEDS", "", PanelLine::Plain, ""});
+    lines.push_back({"Tier " + std::to_string(bench.tier + 1) + " needs", "", PanelLine::Plain, ""});
     add_parts(bench.parts, lines);
     return lines;
 }
@@ -86,16 +94,16 @@ inline std::vector<PanelLine> good_lines(const Anvil& anvil) {
     if (!good) return {};
     std::vector<PanelLine> lines{{upper_case(good->name), std::to_string(good->count), PanelLine::Title, ""}};
     switch (good->where()) {
-        case BenchGood::In: lines.push_back({"BEING WORKED ON", "", PanelLine::Dim, ""}); break;
-        case BenchGood::Fuel: lines.push_back({"FUEL IN THE FIRE", "", PanelLine::Dim, ""}); break;
-        case BenchGood::Out: lines.push_back({"DONE: LIFT IT OUT", "", PanelLine::Good, ""}); break;
-        case BenchGood::YourFuel: lines.push_back({"BURNS AS FUEL", "", PanelLine::Dim, ""}); break;
+        case BenchGood::In: lines.push_back({"Being worked on", "", PanelLine::Dim, ""}); break;
+        case BenchGood::Fuel: lines.push_back({"Fuel in the fire", "", PanelLine::Dim, ""}); break;
+        case BenchGood::Out: lines.push_back({"Done: lift it out", "", PanelLine::Good, ""}); break;
+        case BenchGood::YourFuel: lines.push_back({"Burns as fuel", "", PanelLine::Dim, ""}); break;
         case BenchGood::Yours:
-            if (good->too_good) lines.push_back({"NEEDS A HIGHER TIER", "", PanelLine::Bad, ""});
+            if (good->too_good) lines.push_back({"Needs a higher tier", "", PanelLine::Bad, ""});
             if (good->makes.empty()) break;
-            lines.push_back({std::to_string(good->each) + " MAKE", "", PanelLine::Plain, ""});
-            for (const AnvilPart& made : good->makes) lines.push_back({upper_case(made.name), std::to_string(made.need), PanelLine::Plain, made.item});
-            lines.push_back({"SECONDS", std::to_string(good->seconds), PanelLine::Dim, ""});
+            lines.push_back({std::to_string(good->each) + " make", "", PanelLine::Plain, ""});
+            for (const AnvilPart& made : good->makes) lines.push_back({made.name, std::to_string(made.need), PanelLine::Plain, made.item});
+            lines.push_back({"Seconds", std::to_string(good->seconds), PanelLine::Dim, ""});
             break;
     }
     return lines;
@@ -114,75 +122,78 @@ inline std::vector<PanelLine> parts_lines(const Anvil& anvil) {
     const int shown = anvil.picked >= 0 ? anvil.picked : anvil.looked_at;
     if (shown < 0 || shown >= static_cast<int>(anvil.choices.size())) {
         lines.push_back({"INGREDIENTS", "", PanelLine::Title, ""});
-        lines.push_back({"REACH FOR ONE", "", PanelLine::Dim, ""});
+        lines.push_back({"Reach for one", "", PanelLine::Dim, ""});
         return lines;
     }
     const AnvilChoice& choice = anvil.choices[static_cast<size_t>(shown)];
     lines.push_back({upper_case(choice.name), "", PanelLine::Title, ""});
     const bool making = anvil.picked >= 0;
     add_parts(choice.parts, lines, making ? anvil.amount : 1);
-    if (choice.lock < 0) lines.push_back({"RECIPE NOT DISCOVERED", "", PanelLine::Bad, ""});
-    else if (choice.lock > 0) lines.push_back({"NEEDS TIER " + std::to_string(choice.lock), "", PanelLine::Bad, ""});
+    if (choice.lock < 0) lines.push_back({"Recipe not discovered", "", PanelLine::Bad, ""});
+    else if (choice.lock > 0) lines.push_back({"Needs tier " + std::to_string(choice.lock), "", PanelLine::Bad, ""});
     else lines.push_back({strokes(anvil.motion), std::to_string(choice.blows), PanelLine::Dim, ""});
-    if (making && anvil.amount > 1) lines.push_back({"MAKING", std::to_string(anvil.amount), PanelLine::Plain, ""});
+    if (making && anvil.amount > 1) lines.push_back({"Making", std::to_string(anvil.amount), PanelLine::Plain, ""});
     return lines;
 }
 
-constexpr int kPanelLine = kGlyphRows + 5, kPanelEdge = 5, kPanelIcon = 13;  // in letters' own pixels
+// In Hytale's interface units: its container, with a dark header for the title.
+constexpr int kPanelLine = 26, kPanelEdge = 18, kPanelIcon = 28, kPanelHead = 38, kPanelScale = 2;
+constexpr float kPanelText = 20, kPanelTitle = 19;
 
 struct PanelSize {
     int columns = 0, rows = 0;
+    int titles = 0;  // how many lines stand in the header
+
+    // The middle of a line, down from the top.
+    float line_at(int line) const {
+        if (line < titles) return 0.5f * static_cast<float>(kPanelHead) + 3 + static_cast<float>(24 * line);
+        return static_cast<float>(head() + 10 + kPanelLine * (line - titles)) + 0.5f * kPanelLine;
+    }
+    int head() const { return titles ? kPanelHead + 24 * (titles - 1) : 8; }
 };
 
 inline PanelSize panel_size(const std::vector<PanelLine>& lines) {
-    PanelSize size{96, 2 * kPanelEdge + kPanelLine * static_cast<int>(lines.size())};
-    for (const PanelLine& line : lines)
-        size.columns = std::max(size.columns, 2 * kPanelEdge + (line.item.empty() ? 0 : kPanelIcon) + text_width(line.text) +
-                                                  (line.count.empty() ? 0 : 8 + text_width(line.count)));
+    PanelSize size{230, 0, 0};
+    while (size.titles < static_cast<int>(lines.size()) && lines[static_cast<size_t>(size.titles)].ink == PanelLine::Title) ++size.titles;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const PanelLine& line = lines[i];
+        const bool title = static_cast<int>(i) < size.titles;
+        const float wide = ui::text_width(line.text, title ? ui::Font::Title : ui::Font::Body, title ? kPanelTitle : kPanelText) +
+                           (line.count.empty() ? 0 : 20 + ui::text_width(line.count, ui::Font::Bold, kPanelText));
+        size.columns = std::max(size.columns, 2 * kPanelEdge + (line.item.empty() ? 0 : kPanelIcon) + static_cast<int>(std::ceil(wide)));
+    }
+    size.rows = size.head() + 10 + kPanelLine * (static_cast<int>(lines.size()) - size.titles) + 18;
     return size;
 }
 
-// Where a line's item goes on the panel's picture, from its middle, x right and y up, in letters' own pixels.
+// Where a line's item goes on the panel's picture, from its middle, x right and y up, in its units.
 inline Vec3 panel_icon(const PanelSize& size, int line) {
-    return {static_cast<float>(kPanelEdge) + 5 - 0.5f * static_cast<float>(size.columns),
-            0.5f * static_cast<float>(size.rows) - static_cast<float>(kPanelEdge + kPanelLine * line) - 0.5f * kPanelLine, 0};
+    return {static_cast<float>(kPanelEdge) + 11 - 0.5f * static_cast<float>(size.columns), 0.5f * static_cast<float>(size.rows) - size.line_at(line), 0};
 }
 
 inline AmmoPicture draw_panel(const std::vector<PanelLine>& lines) {
-    constexpr int kPixel = 4;
-    // Hytale's own colors for a panel, its text, and materials you have or lack.
-    constexpr uint8_t kBack[4] = {16, 24, 36, 225}, kEdge[4] = {70, 92, 120, 255};
-    constexpr uint8_t kInks[5][4] = {{204, 211, 221, 255}, {255, 255, 255, 255}, {150, 170, 175, 255}, {72, 209, 133, 255}, {235, 84, 84, 255}};
+    constexpr ui::Color kInks[5] = {ui::kText, ui::kTitleText, ui::kDimText, ui::kGood, ui::kBad};
     const PanelSize size = panel_size(lines);
-    AmmoPicture picture;
-    picture.width = size.columns * kPixel, picture.height = size.rows * kPixel;
-    picture.rgba.resize(static_cast<size_t>(picture.width * picture.height * 4));
-    // x from the left, y from the top; the picture's first row is its lowest.
-    const auto fill = [&](int x, int y, const uint8_t* ink) {
-        for (int py = 0; py < kPixel; ++py)
-            for (int px = 0; px < kPixel; ++px)
-                std::copy_n(ink, 4, &picture.rgba[static_cast<size_t>((((size.rows - 1 - y) * kPixel + py) * picture.width + x * kPixel + px) * 4)]);
-    };
-    for (int y = 0; y < size.rows; ++y)
-        for (int x = 0; x < size.columns; ++x)
-            fill(x, y, x == 0 || y == 0 || x == size.columns - 1 || y == size.rows - 1 ? kEdge : kBack);
-    const auto write = [&](const std::string& text, int left, int top, const uint8_t* ink) {
-        for (const char c : text) {
-            const Glyph* g = glyph(c);
-            if (!g) continue;
-            for (int y = 0; y < kGlyphRows; ++y)
-                for (int x = 0; x < g->width; ++x)
-                    if (g->rows[y] >> (g->width - 1 - x) & 1) fill(left + x, top + y, ink);
-            left += g->width + 1;
-        }
-    };
+    const float wide = static_cast<float>(size.columns), high = static_cast<float>(size.rows), head = static_cast<float>(size.head());
+    ui::Canvas canvas(wide, high, kPanelScale);
+    if (size.titles) {
+        if (!canvas.patch("Common/ContainerPatch", 0, head, wide, high - head, 23, 23))
+            canvas.frame(0, 0, wide, high, ui::kPanel, ui::kPanelEdge, 3, 6);
+        if (!canvas.patch("Common/ContainerHeader", 0, 0, wide, head, 50, 0)) canvas.fill(3, 3, wide - 6, head - 3, ui::kHeader, 3);
+    } else if (!canvas.patch("Common/ContainerFullPatch", 0, 0, wide, high, 23, 23)) {
+        canvas.frame(0, 0, wide, high, ui::kPanel, ui::kPanelEdge, 3, 6);
+    }
     for (size_t i = 0; i < lines.size(); ++i) {
         const PanelLine& line = lines[i];
-        const int top = kPanelEdge + kPanelLine * static_cast<int>(i) + 2;
-        write(line.text, kPanelEdge + (line.item.empty() ? 0 : kPanelIcon), top, kInks[line.ink]);
-        write(line.count, size.columns - kPanelEdge - text_width(line.count), top, kInks[line.ink]);
+        const bool title = static_cast<int>(i) < size.titles;
+        const float at = size.line_at(static_cast<int>(i)), left = static_cast<float>(kPanelEdge + (line.item.empty() ? 0 : kPanelIcon));
+        if (!line.item.empty()) canvas.fill(kPanelEdge - 4, at - 12, wide - 2 * kPanelEdge + 8, 24, {ui::kDark.r, ui::kDark.g, ui::kDark.b, 150}, 3);
+        canvas.text(line.text, left, at, title ? ui::Font::Title : ui::Font::Body, title ? kPanelTitle : kPanelText, kInks[line.ink]);
+        if (!line.count.empty())
+            canvas.text(line.count, wide - kPanelEdge - ui::text_width(line.count, ui::Font::Bold, kPanelText), at, ui::Font::Bold, kPanelText,
+                        title ? ui::kGoldText : kInks[line.ink]);
     }
-    return picture;
+    return canvas.label();
 }
 
 // Tells one panel's lines from another's.

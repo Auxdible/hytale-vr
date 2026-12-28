@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "ammo_label.h"
-#include "glyphs.h"
+#include "ui_skin.h"
 #include "vrmath.h"
 
 namespace hvr {
@@ -51,35 +51,17 @@ private:
 // The lines along the top of the sheet that say what does what: dark ink on
 // paper that stays as bright as the map does at night.
 inline AmmoPicture draw_map_hints(const std::vector<std::string>& lines) {
-    constexpr int kPixel = 4, kLine = kGlyphRows + 4;
-    constexpr uint8_t kInk[4] = {16, 8, 4, 255}, kPaper[4] = {184, 153, 107, 255};
-    AmmoPicture picture;
-    int columns = 0;
-    for (const std::string& line : lines) columns = std::max(columns, text_width(line));
-    if (!columns) return picture;
-    const int rows = kLine * static_cast<int>(lines.size());
-    picture.width = columns * kPixel;
-    picture.height = rows * kPixel;
-    picture.rgba.resize(static_cast<size_t>(picture.width * picture.height * 4));
-    for (size_t i = 0; i < picture.rgba.size(); i += 4) std::copy_n(kPaper, 4, &picture.rgba[i]);
-    for (size_t i = 0; i < lines.size(); ++i) {
-        int left = (columns - text_width(lines[i])) / 2;
-        for (char c : lines[i]) {
-            const Glyph* g = glyph(c);
-            if (!g) continue;
-            for (int y = 0; y < kGlyphRows; ++y)
-                for (int x = 0; x < g->width; ++x) {
-                    if (!(g->rows[y] >> (g->width - 1 - x) & 1)) continue;
-                    const int row = rows - 1 - (static_cast<int>(i) * kLine + 2 + y);
-                    for (int p = 0; p < kPixel * kPixel; ++p)
-                        std::copy_n(kInk, 4,
-                                    &picture.rgba[static_cast<size_t>(((row * kPixel + p / kPixel) * picture.width +
-                                                                       (left + x) * kPixel + p % kPixel) * 4)]);
-                }
-            left += g->width + 1;
-        }
-    }
-    return picture;
+    constexpr float kSize = 19, kLine = 26, kPad = 10;
+    constexpr ui::Color kInk{38, 24, 14}, kPaper{184, 153, 107};
+    float wide = 0;
+    for (const std::string& line : lines) wide = std::max(wide, ui::text_width(line, ui::Font::Bold, kSize));
+    if (wide <= 0) return {};
+    ui::Canvas canvas(wide + 2 * kPad, kLine * static_cast<float>(lines.size()) + 6, 2);
+    canvas.fill(-1, -1, wide + 2 * kPad + 2, kLine * static_cast<float>(lines.size()) + 8, kPaper);
+    for (size_t i = 0; i < lines.size(); ++i)
+        canvas.text(lines[i], kPad + 0.5f * (wide - ui::text_width(lines[i], ui::Font::Bold, kSize)),
+                    3 + kLine * (static_cast<float>(i) + 0.5f), ui::Font::Bold, kSize, kInk);
+    return canvas.label();
 }
 
 }  // namespace hvr

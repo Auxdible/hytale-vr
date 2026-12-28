@@ -15,7 +15,7 @@
 #include "ammo_label.h"
 #include "anvil.h"
 #include "anvil_panel.h"
-#include "glyphs.h"
+#include "ui_skin.h"
 #include "vrmath.h"
 
 namespace hvr {
@@ -77,7 +77,8 @@ struct Shelf {
 inline void add_text(const std::string& text, PanelLine::Ink ink, std::vector<PanelLine>& lines, size_t letters = 30, size_t most = 12) {
     for (size_t from = 0; from <= text.size();) {
         const size_t to = std::min(text.find('\t', from), text.size());
-        for (std::string& line : wrap_name(text.substr(from, to - from), letters)) {
+        const std::string one = text.substr(from, to - from);
+        for (std::string& line : wrap_name(ink == PanelLine::Title ? upper_case(one) : one, letters)) {
             if (lines.size() >= most) return;
             lines.push_back({std::move(line), "", ink, ""});
         }
@@ -91,7 +92,7 @@ template <class Look>
 std::vector<PanelLine> thing_lines(const ShelfThing& thing, const Look& look) {
     std::vector<PanelLine> lines;
     add_text(thing.name, PanelLine::Title, lines, 24);
-    if (thing.count > 1) lines.push_back({"MAKES", std::to_string(thing.count), PanelLine::Dim, ""});
+    if (thing.count > 1) lines.push_back({"Makes", std::to_string(thing.count), PanelLine::Dim, ""});
     for (const ShelfPart& part : thing.parts)
         add_parts({AnvilPart{part.name, look(part.key), part.have, part.need}}, lines);
     add_text(thing.why, thing.can ? PanelLine::Dim : PanelLine::Bad, lines);
@@ -103,6 +104,7 @@ std::vector<PanelLine> thing_lines(const ShelfThing& thing, const Look& look) {
 struct ShelfSign {
     int id = 0;
     std::string text;
+    std::string key;  // the controller's button that does the same, if one does
     Vec3 at;    // its middle
     Mat4 turn;  // +z out of it, toward you
     float wide = 0, high = 0;
@@ -110,11 +112,16 @@ struct ShelfSign {
 };
 
 enum class SignLook { Plain, On, Over };
-constexpr int kSignRows = kGlyphRows + 6;
 
-inline float sign_width(const std::string& text, float high) {
-    return high * static_cast<float>(text_width(text) + 8) / static_cast<float>(kSignRows);
+// As wide as its words, in the proportions of Hytale's buttons. key: see draw_sign.
+constexpr float kSignHigh = 44, kSignText = 25, kSignPad = 16, kSignKeyText = 17;
+inline float sign_key_width(const std::string& key) {
+    return key.empty() ? 0 : std::max(32.0f, ui::text_width(key, ui::Font::Bold, kSignKeyText) + 18);
 }
+inline float sign_units(const std::string& text, const std::string& key) {
+    return ui::text_width(upper_case(text), ui::Font::Bold, kSignText) + 2 * kSignPad + (key.empty() ? 0 : sign_key_width(key) + 4);
+}
+inline float sign_width(const std::string& text, float high, const std::string& key = "") { return high * sign_units(text, key) / kSignHigh; }
 
 struct SignSpot {
     int row = 0;
@@ -123,7 +130,8 @@ struct SignSpot {
 
 // Puts signs side by side in rows no wider than most, each row in the middle.
 // The first row is 0, the top one.
-inline std::vector<SignSpot> sign_rows(const std::vector<std::string>& texts, float high, float most) {
+// last_key: a controller's button shown on the last one.
+inline std::vector<SignSpot> sign_rows(const std::vector<std::string>& texts, float high, float most, const std::string& last_key = "") {
     const float gap = 0.25f * high;
     std::vector<SignSpot> spots;
     size_t first = 0;
@@ -135,7 +143,7 @@ inline std::vector<SignSpot> sign_rows(const std::vector<std::string>& texts, fl
     int row = 0;
     for (const std::string& text : texts) {
         SignSpot spot;
-        spot.wide = sign_width(text, high), spot.high = high;
+        spot.wide = sign_width(text, high, spots.size() + 1 == texts.size() ? last_key : ""), spot.high = high;
         if (spot.wide > most) spot.high *= most / spot.wide, spot.wide = most;
         if (x > 0 && x + spot.wide > most + 1e-4f) center(spots.size()), ++row;
         spot.row = row, spot.x = x + 0.5f * spot.wide;
@@ -161,34 +169,28 @@ inline int sign_at(const std::vector<ShelfSign>& signs, Vec3 tip, float size = 1
     return best;
 }
 
-// A sign's board and its words, one texture pixel a letter's own times four.
-inline AmmoPicture draw_sign(const std::string& text, SignLook look) {
-    constexpr int kPixel = 4;
-    constexpr uint8_t kBoard[3][4] = {{74, 48, 30, 255}, {198, 146, 58, 255}, {128, 86, 52, 255}};
-    constexpr uint8_t kRim[3][4] = {{116, 76, 46, 255}, {250, 214, 130, 255}, {238, 206, 150, 255}};
-    constexpr uint8_t kInk[3][4] = {{230, 214, 190, 255}, {42, 26, 14, 255}, {255, 255, 255, 255}};
-    const int style = static_cast<int>(look), columns = text_width(text) + 8;
-    AmmoPicture picture;
-    picture.width = columns * kPixel, picture.height = kSignRows * kPixel;
-    picture.rgba.resize(static_cast<size_t>(picture.width * picture.height * 4));
-    const auto fill = [&](int x, int y, const uint8_t* ink) {
-        for (int py = 0; py < kPixel; ++py)
-            for (int px = 0; px < kPixel; ++px)
-                std::copy_n(ink, 4, &picture.rgba[static_cast<size_t>((((kSignRows - 1 - y) * kPixel + py) * picture.width + x * kPixel + px) * 4)]);
-    };
-    for (int y = 0; y < kSignRows; ++y)
-        for (int x = 0; x < columns; ++x)
-            fill(x, y, x == 0 || y == 0 || x == columns - 1 || y == kSignRows - 1 ? kRim[style] : kBoard[style]);
-    int left = 4;
-    for (const char c : text) {
-        const Glyph* g = glyph(c);
-        if (!g) continue;
-        for (int y = 0; y < kGlyphRows; ++y)
-            for (int x = 0; x < g->width; ++x)
-                if (g->rows[y] >> (g->width - 1 - x) & 1) fill(left + x, 3 + y, kInk[style]);
-        left += g->width + 1;
+// One of Hytale's buttons. key: what to press on the controller, in the gold
+// frame Hytale puts a key in beside "Back".
+inline AmmoPicture draw_sign(const std::string& text, SignLook look, const std::string& key = "") {
+    const float wide = sign_units(text, key), high = kSignHigh;
+    ui::Canvas canvas(wide, high, 2);
+    // The gold one is see-through in Hytale, over its panel.
+    if (look == SignLook::On) canvas.fill(1, 1, wide - 2, high - 2, ui::kPanel, 4);
+    const char* names[3] = {"Common/Buttons/Secondary", "Common/Buttons/Tertiary_Active", "Common/Buttons/Primary_Hovered"};
+    const ui::Color inside[3] = {ui::kButton, {104, 97, 77}, ui::kPrimary}, edge[3] = {ui::kButtonEdge, ui::kGold, ui::kPrimaryEdge};
+    const ui::Color ink[3] = {ui::kButtonText, ui::kGoldText, ui::kWhite};
+    const int style = static_cast<int>(look);
+    if (!canvas.patch(names[style], 0, 0, wide, high, 12, 12)) canvas.frame(0, 0, wide, high, inside[style], edge[style], 3, 5);
+    float left = kSignPad;
+    if (!key.empty()) {
+        const float cap = sign_key_width(key), at = 9;
+        if (!canvas.patch(look == SignLook::Over ? "Common/BackButtonHovered" : "Common/BackButton", at, 8.5f, cap, 27, 8, 8))
+            canvas.frame(at, 8.5f, cap, 27, ui::kPanel, ui::kBronze, 2.5f, 4);
+        canvas.text(key, at + 0.5f * (cap - ui::text_width(key, ui::Font::Bold, kSignKeyText)), 22, ui::Font::Bold, kSignKeyText, ui::kText);
+        left = at + cap + 11;
     }
-    return picture;
+    canvas.text(upper_case(text), left, 0.5f * high, ui::Font::Bold, kSignText, ink[style]);
+    return canvas.label();
 }
 
 // A button that does its thing once, and again and again while it's held.

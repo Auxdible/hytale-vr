@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Everything the mod draws itself looks like Hytale's own interface now: the
+  panels and signs at benches, the backpack, the ammo count, the wrist display,
+  the map's hints, the radial menus and the VR menu. Fonts, frames, buttons and
+  icons come from your own Hytale's files as it starts; if an update moves them,
+  plain shapes stand in. Not tried in a headset yet.
+- Going back is easier to find. At a bench its sign hangs lower, near your
+  hands, and shows the button that does the same: B. The backpack has a CLOSE
+  sign, and the VR menu a Back button and a cross. Not tried in a headset yet.
 - Your other hand can hold a pickaxe or axe right under your main hand, also
   when its handle ends there: crude and copper ones, copper clubs and more. The
   handle slides up a little until both hands fit, and back when you let go. If

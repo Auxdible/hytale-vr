@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Platform-free logic, tested on any OS.
-add_library(hvr_core STATIC src/core/blocky_model.cpp src/core/held_item.cpp src/core/settings.cpp)
+add_library(hvr_core STATIC src/core/blocky_model.cpp src/core/held_item.cpp src/core/settings.cpp src/core/ui_skin.cpp)
 target_include_directories(hvr_core PUBLIC src)
 
 enable_testing()
@@ -67,6 +67,7 @@ add_library(hytalevr_proxy SHARED
     src/proxy/proxy.cpp
     src/proxy/sdl_hooks.cpp
     src/proxy/stereo.cpp
+    src/proxy/ui_files.cpp
     src/proxy/view_fill.cpp
     src/proxy/vr_runtime.cpp
     src/proxy/vr_scene.cpp

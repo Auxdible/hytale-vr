@@ -12,6 +12,7 @@
 #include "../src/core/map_controls.h"
 #include "../src/core/held_moves.h"
 #include "../src/core/gaze_cull.h"
+#include "../src/core/glyphs.h"
 #include "../src/core/guard_pose.h"
 #include "../src/core/body_gear.h"
 #include "../src/core/backpack.h"
@@ -38,6 +39,7 @@
 #include "../src/core/interactions.h"
 #include "../src/core/settings.h"
 #include "../src/core/stereo_math.h"
+#include "../src/core/ui_skin.h"
 #include "../src/core/text_entry.h"
 #include "../src/core/teleport.h"
 #include "../src/core/fists.h"
@@ -259,6 +261,21 @@ void test_map_controls() {
     const AmmoPicture hints = draw_map_hints({"A: FIND ME", "ZOOM"});
     check(hints.width > 0 && hints.rgba.size() == static_cast<size_t>(hints.width * hints.height * 4), "hints are drawn");
     for (char c = 'A'; c <= 'Z'; ++c) check(glyph(c) != nullptr, "every letter can be written");
+}
+
+void test_ui_skin() {
+    using namespace hvr;
+    check(ui::text_width("Oak Log", ui::Font::Body, 20) > ui::text_width("Oak", ui::Font::Body, 20) &&
+              near(ui::text_width("Oak", ui::Font::Body, 40), 2 * ui::text_width("Oak", ui::Font::Body, 20), 0.5f),
+          "text is as wide as it is long and big, without Hytale's fonts too");
+    ui::Canvas canvas(20, 10, 2);
+    canvas.fill(0, 0, 10, 10, {200, 100, 50, 255});
+    check(!canvas.patch("Common/Buttons/Secondary", 0, 0, 20, 10, 5, 5), "without Hytale's picture you're told so");
+    const auto pixels = canvas.tile();
+    check(canvas.pixels_wide() == 40 && canvas.pixels_high() == 20 && pixels.size() == 40u * 20u * 4u, "two pixels to a unit");
+    check(pixels[(10 * 40 + 5) * 4] == 200 && pixels[(10 * 40 + 5) * 4 + 3] == 255 && pixels[(10 * 40 + 30) * 4 + 3] == 0,
+          "and only what's filled is");
+    check(draw_sign("CLOSE", SignLook::Plain, "B").width > draw_sign("CLOSE", SignLook::Plain).width, "a sign has room for its button");
 }
 
 void test_rigid_inverse() {
@@ -939,16 +956,16 @@ void test_anvil() {
         check(left.size() == 5 && left[0].text == "BLACKSMITH'S ANVIL" && left[2].count == "2" && left[4].count == "5/20" &&
                   left[4].ink == PanelLine::Bad,
               "the panel on the left tells its tier, chests and what the next tier needs");
-        check(parts_lines(anvil)[1].text == "REACH FOR ONE", "the one on the right waits for a weapon");
+        check(parts_lines(anvil)[1].text == "Reach for one", "the one on the right waits for a weapon");
         const AmmoPicture picture = draw_panel(left);
         const PanelSize size = panel_size(left);
-        check(picture.width == size.columns * 4 && picture.height == size.rows * 4 &&
+        check(picture.width == size.columns * kPanelScale && picture.height == size.rows * kPanelScale &&
                   picture.rgba.size() == static_cast<size_t>(picture.width * picture.height * 4),
               "a panel is drawn as big as its lines need");
         check(panel_icon(size, 0).y > panel_icon(size, 1).y && panel_icon(size, 4).y > -0.5f * static_cast<float>(size.rows),
               "an item stands at its own line");
         const std::vector<std::string> name = wrap_name("Iron Long Battleaxe", 10);
-        check(name.size() == 2 && name[0] == "IRON LONG" && name[1] == "BATTLEAXE", "a long name takes more lines");
+        check(name.size() == 2 && name[0] == "Iron Long" && name[1] == "Battleaxe", "a long name takes more lines");
     }
     const auto grip = [&] {
         right.grip = false, anvil.step(in);
@@ -961,7 +978,7 @@ void test_anvil() {
     right.tip = Anvil::choice_at(1, 2, 1);
     Anvil::Out out = anvil.step(in);
     check(!out.step && anvil.near_choice == 1 && parts_lines(anvil)[1].count == "0/3", "reaching for one shows what it takes");
-    check(parts_lines(anvil).back().text == "NEEDS TIER 2", "and why you can't make it");
+    check(parts_lines(anvil).back().text == "Needs tier 2", "and why you can't make it");
     out = grip();
     check(out.refused[1] && !out.step && anvil.gripped[1], "gripping one you can't make only buzzes");
     right.tip = {0.4f, 0.2f, 0.4f}, right.palm = {0.4f, 0.1f, 0.4f};
@@ -1083,6 +1100,15 @@ void test_anvil() {
     hand.palm = hand.tip = at_sign(Anvil::Sign::Back);
     out = squeeze();
     check(is(out, "back") && bare.near_sign == Anvil::Sign::Back, "the sign on the left goes back");
+    for (const Anvil::SignPost& sign : bare.signs())
+        if (sign.what == Anvil::Sign::Back)
+            check(sign.key == "B" && sign.text.rfind("BACK TO", 0) == 0 && sign.at.y < at_sign(Anvil::Sign::Upgrade).y + 0.2f,
+                  "it's low, and says which button does the same");
+    hand.grip = false, hand.palm = hand.tip = {0.7f, 0.6f, 1.4f};
+    for (int i = 0; i < 200; ++i) bare.step(in);  // the last question is over
+    in.back = true;
+    check(is(bare.step(in), "back"), "and the button goes back from anywhere");
+    in.back = false;
     bare.take("WORK picked 0");
     check(bare.bar == "{stick}", "what it's made of lies there instead of a bar");
     hand.palm = hand.tip = hand.head = {0.7f, -0.3f, 1.4f};
@@ -1215,7 +1241,7 @@ void test_benches() {
     };
     out = carry(2, {0, 0.1f, 0});
     check(is(out, "put") && out.choice == 3007, "let go in the furnace, the ore is in");
-    check(good_lines(furnace)[2].text == "IRON INGOT" && good_lines(furnace)[1].text == "1 MAKE", "and you're told what it makes");
+    check(good_lines(furnace)[2].text == "Iron Ingot" && good_lines(furnace)[1].text == "1 make", "and you're told what it makes");
     check(!carry(2, {0, 0.9f, 0.3f}).step, "let go anywhere else, it goes back");
     out = carry(1, {0.2f, 0.8f, 0.5f});
     check(is(out, "take") && out.choice == 2000, "lifted out, the bar is yours");
@@ -2465,16 +2491,21 @@ void test_ammo() {
     check(!out("crossbow+ammo1/6+spare0") && !out("gun+spare*") && !out("gun+spare1"), "not while it can");
 
     const AmmoPicture one = draw_ammo("1", false), more = draw_ammo("5/24", false), red = draw_ammo("1", true);
-    check(one.width == 7 * 6 && one.height == 9 * 6 && more.width > one.width && more.height == one.height,
+    check(one.width > 0 && one.height > 0 && more.width > one.width && more.height == one.height,
           "the picture is as wide as its text");
     check(draw_ammo("", false).rgba.empty(), "no text, no picture");
     check(draw_ammo("RELOAD", false).width == draw_ammo("000000", false).width, "every letter of the reload label is drawn");
-    // The foot of a 1 is its second cell row from the bottom: bottom row first.
-    const auto at = [](const AmmoPicture& p, int cell_x, int cell_y) {
-        return &p.rgba[static_cast<size_t>(((cell_y * 6 + 3) * p.width + cell_x * 6 + 3) * 4)];
+    // How far right the bright middle of a row is, bottom row first, and how much of it.
+    const auto row = [](const AmmoPicture& p, float up, int channel) {
+        const int y = static_cast<int>(up * static_cast<float>(p.height));
+        int lit = 0;
+        for (int x = 0; x < p.width; ++x) lit += p.rgba[static_cast<size_t>((y * p.width + x) * 4 + channel)] > 150;
+        return lit;
     };
-    check(at(one, 2, 1)[0] == 255 && at(one, 2, 7)[0] < 255, "the right way up");
-    check(at(one, 2, 1)[2] == 255 && at(red, 2, 1)[2] < 100, "red when out");
+    int foot = 0, head = 0;
+    for (float up = 0.1f; up < 0.45f; up += 0.02f) foot = std::max(foot, row(one, up, 0)), head = std::max(head, row(one, 1 - up, 0));
+    check(foot > head && head > 0, "the right way up");
+    check(row(one, 0.5f, 2) > 0 && row(red, 0.5f, 2) == 0 && row(red, 0.5f, 0) > 0, "red when out");
     bool premultiplied = true;
     for (size_t i = 0; i < more.rgba.size(); i += 4)
         for (int c = 0; c < 3; ++c) premultiplied = premultiplied && more.rgba[i + c] <= more.rgba[i + 3];
@@ -3128,6 +3159,7 @@ void test_pack_pages() {
           "the shelf is where the bag was, over the hotbar");
     check(sign(kSignTabs + 1) && sign(kSignTabs + 1)->on && sign(kSignMore) && !sign(kSignActions), "with its tabs and pages");
     check(clear(), "and those keep apart, too");
+    check(sign(kSignClose) && sign(kSignClose)->key == "B", "and a way out of it");
     const auto lines = pack.panel();
     check(lines.size() == 2 && lines[0].text == "CRAFTING" && lines[0].ink == PanelLine::Title, "the panel says what to do");
     const Vec3 torch = pack.find({kPackShelf, 0})->at, bed = pack.find({kPackShelf, 1})->at;
@@ -3135,7 +3167,7 @@ void test_pack_pages() {
     const auto read = pack.panel();
     check(read.size() == 6 && read[0].text == "CRUDE TORCH" && read[1].count == "4" && read[2].count == "9/2" &&
               read[2].ink == PanelLine::Good && read[2].item == "{\"id\":\"log\"}" && read[3].ink == PanelLine::Bad &&
-              read[5].text == "BURNS FOR A WHILE.",
+              read[5].text == "Burns for a while.",
           "or what a recipe makes and takes");
     // The trigger makes one, held it makes more.
     out = step(torch, false, true);
@@ -3312,7 +3344,7 @@ void test_backpack() {
     }
     std::vector<blocky::Vertex> mesh;
     build_pockets(filled_pack(), mesh);
-    check(mesh.size() == 62 * 6 && draw_pockets().size() == 16u * 16u * 4u * kPocketLooks, "a square for every pocket");
+    check(mesh.size() == 62 * 6 && draw_pockets().size() == static_cast<size_t>(kPocketTexels * kPocketTexels * 4 * kPocketLooks), "a square for every pocket");
 }
 
 void test_body_grab() {
@@ -3651,6 +3683,7 @@ int main() {
     test_screen_placement_and_hits();
     test_held_map();
     test_map_controls();
+    test_ui_skin();
     test_rigid_inverse();
     test_stick();
     test_settings_round_trip();
