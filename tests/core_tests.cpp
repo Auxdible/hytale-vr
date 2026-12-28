@@ -14,6 +14,7 @@
 #include "../src/core/gaze_cull.h"
 #include "../src/core/guard_pose.h"
 #include "../src/core/body_gear.h"
+#include "../src/core/backpack.h"
 #include "../src/core/body_grab.h"
 #include "../src/core/anvil.h"
 #include "../src/core/hands_on.h"
@@ -2662,6 +2663,155 @@ static void test_guard() {
                Settings{}.hotbar_top), "a saved place that cut it off grows");
 }
 
+// A pack with a few things in it, as the plugin tells it.
+hvr::Backpack filled_pack() {
+    using namespace hvr;
+    Backpack pack;
+    pack.forget(5);
+    for (const char* line :
+         {"PACK shape 9 36 0 4 4 0", "PACK open 5", "PACK bag {}", "PACK shape 9 36 9 4 4 2", "PACK look 1 {\"id\":\"log\"}",
+          "PACK slot -2 0 1 7 100 -1 Oak Log", "PACK slot -2 1 0", "PACK slot -2 2 1 98 100 -1 Oak Log",
+          "PACK slot -1 0 2 1 1 40 Iron Sword"})
+        check(pack.take(line), "every PACK line is the pack's");
+    return pack;
+}
+
+void test_backpack() {
+    using namespace hvr;
+    Backpack pack = filled_pack();
+    check(!pack.take("WORK none"), "other lines aren't");
+    check(pack.known && pack.pockets.size() == 9 + 36 + 9 + 4 + 4 && pack.active == 2, "a pocket for every slot");
+    check(pack.looks[1] == "{\"id\":\"log\"}", "what an item looks like");
+    const Pocket* sword = pack.find({kPackHotbar, 0});
+    check(sword && sword->item.name == "Iron Sword" && sword->item.wear == 40, "names keep their spaces");
+    // No two pockets touch, and the top one is still in reach.
+    float nearest = 9, highest = 0;
+    for (const Pocket& a : pack.pockets)
+        for (const Pocket& b : pack.pockets)
+            if (&a != &b) nearest = std::fmin(nearest, length(a.at - b.at));
+    for (const Pocket& a : pack.pockets) highest = std::fmax(highest, a.at.y);
+    check(nearest > 0.074f && highest < 0.6f && near(highest, pack.high()), "pockets don't overlap");
+    check(pack.find({kPackBag, 0})->at.y > pack.find({kPackBag, 27})->at.y &&
+              pack.find({kPackBag, 27})->at.y > sword->at.y,
+          "Hytale's first row is on top, the hotbar in front");
+    check(pack.find({kPackBag, 0})->at.x < pack.find({kPackBag, 8})->at.x, "left to right");
+
+    const auto at = [&](int section, int slot) { return pack.find({section, slot})->at; };
+    Backpack::Hand hands[2];
+    int id = 10;
+    const auto step = [&](Vec3 tip, bool grip, bool trigger) {
+        hands[1] = {true, grip, trigger, tip};
+        Backpack::Out out = pack.step(hands, id, 0.011f);
+        for (const Backpack::Move& m : out.moves) id = m.id;
+        return out;
+    };
+    step(at(-2, 0), false, false);
+    check(pack.over[1] >= 0 && pack.pockets[pack.over[1]].place == PackPlace{-2, 0}, "a hand is at the pocket it touches");
+    check(step(at(-2, 0), true, false).took[1] && pack.carry[1].count == 7, "the grip takes the whole stack");
+    check(pack.shown(*pack.find({-2, 0})).key == 0, "and its pocket shows empty");
+    step({0, 0.2f, 0.3f}, true, false);
+    // The trigger puts one down, twice.
+    Backpack::Out out = step(at(-2, 1), true, true);
+    check(out.moves.size() == 1 && out.moves[0].count == 1 && out.moves[0].to == PackPlace{-2, 1} && out.moves[0].key == 1,
+          "the other button puts one down");
+    step(at(-2, 1), true, false);
+    out = step(at(-2, 1), true, true);
+    check(out.moves.size() == 1 && pack.carry[1].count == 5 && pack.shown(*pack.find({-2, 1})).count == 2,
+          "shown before the plugin has answered");
+    // The plugin's answer takes the place of the guess.
+    pack.take("PACK slot -2 0 1 6 100 -1 Oak Log");
+    pack.take("PACK slot -2 1 1 1 100 -1 Oak Log");
+    pack.take("PACK done 11 yes");
+    check(pack.shown(*pack.find({-2, 1})).count == 2, "one there, one on its way");
+    pack.take("PACK slot -2 0 1 5 100 -1 Oak Log");
+    pack.take("PACK slot -2 1 1 2 100 -1 Oak Log");
+    pack.take("PACK done 12 yes");
+    check(pack.shown(*pack.find({-2, 1})).count == 2 && pack.carry[1].count == 5, "both there");
+    step(at(-2, 1), true, false);
+    // Let go between pockets it goes back; onto a sword it trades places.
+    out = step((at(-2, 9) + at(-2, 10)) * 0.5f + Vec3{0, 0, 0.09f}, false, false);
+    check(out.back[1] && out.moves.empty() && pack.carry[1].count == 0, "let go beside a pocket it goes back");
+    step(at(-2, 0), false, false), step(at(-2, 0), true, false);
+    out = step(at(-1, 0), false, false);
+    check(out.put[1] && out.moves.size() == 1 && out.moves[0].count == 5 && pack.shown(*pack.find({-2, 0})).key == 2 &&
+              pack.shown(*pack.find({-1, 0})).key == 1,
+          "a whole stack trades places");
+    pack.take("PACK done 13 no");
+    check(step(at(-1, 0), false, false).refused[1] && pack.shown(*pack.find({-1, 0})).key == 2, "Hytale's no puts it back");
+    // Half a stack doesn't trade places, and stacks don't fit where armor goes.
+    step(at(-2, 0), false, false);
+    check(step(at(-2, 0), false, true).took[1] && pack.carry[1].count == 3, "the trigger takes half, rounded up");
+    check(step(at(-1, 0), false, false).refused[1], "half a stack doesn't trade places");
+    step(at(-2, 0), false, false), step(at(-2, 0), true, false);
+    check(step(at(-3, 0), false, false).refused[1] && pack.carry[1].count == 0, "logs aren't a helmet");
+    // Well away from it all, it's thrown out.
+    step(at(-2, 0), false, false), step(at(-2, 0), true, false);
+    out = step({0.9f, 0.2f, 0.3f}, false, false);
+    check(out.threw[1] && out.moves.size() == 1 && out.moves[0].to.slot == -1 && out.moves[0].count == 5, "or thrown out");
+    pack.take("PACK slot -2 0 0");
+    pack.take("PACK done 14 yes");
+    // One used up while it's in your hand is let go of.
+    step(at(-2, 2), false, false), step(at(-2, 2), true, false);
+    pack.take("PACK slot -2 2 1 3 100 -1 Oak Log");
+    check(step(at(-2, 2), true, false).back[1] && pack.carry[1].count == 0, "what's gone can't be carried");
+    step({0, -0.2f, 0}, false, false);
+    check(step({0, -0.2f, 0}, true, false).grabbed_bag[1] && pack.holding_bag[1], "the grip takes hold of the bag");
+    // A hand out of sight keeps what it has, for a moment.
+    step(at(-2, 2), false, false), step(at(-2, 2), true, false);
+    hands[1].valid = false;
+    pack.step(hands, id, 0.5f);
+    check(pack.carry[1].count == 3, "a hand lost for a moment keeps it");
+    check(pack.step(hands, id, 0.5f).back[1] && pack.carry[1].count == 0, "but not for long");
+
+    pack.forget(6);
+    pack.take("PACK shape 9 36 0 4 4 2");
+    check(!pack.known, "lines of the last time don't count");
+    pack.take("PACK none");
+    check(pack.refused, "the plugin may refuse");
+
+    PackButton button;
+    button.step(false, true, 0.01f);
+    check(!button.step(true, true, 0.01f).key, "a press waits");
+    check(button.step(false, true, 0.01f).toggle, "a tap opens the pack");
+    button.step(true, true, 0.01f);
+    check(button.step(true, true, 0.5f).key && button.step(true, false, 0.01f).key, "held, it's Hytale's own key");
+    check(!button.step(false, true, 0.01f).toggle, "and then no tap");
+    check(button.step(true, false, 0.01f).key && !button.step(false, true, 0.01f).toggle, "in a menu it's Hytale's at once");
+
+    // It opens before you, faces you, and hangs where nothing else does.
+    const Mat4 before = pack_before_you({1, 1.7f, 2}, 0.7f, 0, 0.4f);
+    const Vec3 to_you = normalize(transform_direction(before, {0, 0, 1})), from = Vec3{1, 0, 2} - position_of(before);
+    check(dot(to_you, normalize({from.x, 0, from.z})) > 0.999f, "it opens facing you");
+    const Mat4 held = pack_in_hand({1, 1.2f, 1.4f}, {0, -0.2f, 0}, {1, 1.7f, 2}, 0.7f);
+    check(length(transform_point(held, {0, -0.2f, 0}) - Vec3{1, 1.2f, 1.4f}) < 1e-4f, "carried by where you hold it");
+    bool clash = false, any = false;
+    for (float x = -0.5f; x <= 0.5f; x += 0.02f)
+        for (float y = -0.9f; y <= 0.3f; y += 0.02f)
+            for (float z = 0; z <= 0.6f; z += 0.02f)
+                if (at_pack_on_back({x, y, z})) any = true, clash = clash || body_place({x, y, z}, 1, 0.65f) >= 0;
+    check(any && !clash, "the pack on your back is clear of your shoulders and hips");
+
+    // Every item fits its pocket.
+    const auto box = [](Vec3 size) {
+        blocky::Bounds b;
+        b.add({3, 5, -2}), b.add(Vec3{3, 5, -2} + size);
+        return b;
+    };
+    for (const Vec3 size : {Vec3{4, 60, 9}, Vec3{6, 12, 70}, Vec3{32, 32, 32}, Vec3{30, 2, 30}, Vec3{20, 24, 6}}) {
+        const blocky::Bounds b = box(size);
+        const Mat4 in = in_pocket(b, 0.06f);
+        float most = 0;
+        for (int c = 0; c < 8; ++c) {
+            const Vec3 p = transform_point(in, {c & 1 ? b.high.x : b.low.x, c & 2 ? b.high.y : b.low.y, c & 4 ? b.high.z : b.low.z});
+            most = std::fmax(most, std::fmax(std::fabs(p.x), std::fabs(p.y)));
+        }
+        check(most > 0.018f && most < 0.037f, "an item fills its pocket and stays in it");
+    }
+    std::vector<blocky::Vertex> mesh;
+    build_pockets(filled_pack(), mesh);
+    check(mesh.size() == 62 * 6 && draw_pockets().size() == 16u * 16u * 4u * kPocketLooks, "a square for every pocket");
+}
+
 void test_body_grab() {
     using namespace hvr;
     // The hotbar, as the plugin says it.
@@ -2927,6 +3077,7 @@ void test_throw_arm() {
 int main() {
     test_throw_arm();
     test_interactions();
+    test_backpack();
     test_body_grab();
     test_guard();
     test_strings();
