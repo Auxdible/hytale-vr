@@ -50,7 +50,8 @@ final class OffHand {
         return OffHandLine.hotbar(hotbar.getActiveSlot(), kinds, names);
     }
 
-    private static String name(ItemStack stack, PlayerRef playerRef) {
+    /** An item's name in the player's language, or "" for no item. */
+    static String name(ItemStack stack, PlayerRef playerRef) {
         if (ItemStack.isEmpty(stack) || stack.getItem() == null) return "";
         final String key = stack.getItem().getTranslationKey();
         final I18nModule words = I18nModule.get();

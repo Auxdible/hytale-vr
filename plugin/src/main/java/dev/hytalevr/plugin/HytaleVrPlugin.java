@@ -48,6 +48,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     private volatile BridgeServer.Client playing;
     private volatile boolean bowFailed;
     private final AnvilCraft anvil = new AnvilCraft();
+    private final Backpack backpack = new Backpack();
     private final BodyPoser body = new BodyPoser();
     private volatile boolean bodyFailed;
     private final BoatOars oars = new BoatOars();
@@ -333,6 +334,15 @@ public final class HytaleVrPlugin extends JavaPlugin {
             });
             return;
         }
+        if (line.startsWith("PACK ")) {
+            final PackMessage pack = PackMessage.parse(line);
+            if (pack == null) return;
+            onWorld(null, "", (player, world) -> {
+                backpack.handle(client, player, world, pack, client::send);
+                return "";
+            });
+            return;
+        }
         if (line.startsWith("GUARD ")) {
             final GuardMessage guard = GuardMessage.parse(line);
             if (guard == null) return;
@@ -390,7 +400,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
                 result = move.make(player, world);
             } catch (RuntimeException | LinkageError e) {
                 // Another Hytale version may lack something this needs. Some come many times a second, so say it once.
-                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching, parrying, crafting, rowing or grabbing blocks failed");
+                if (!moveFailed) getLogger().at(Level.WARNING).withCause(e).log("VR throwing, catching, parrying, crafting, rowing, grabbing blocks or the backpack failed");
                 moveFailed = true;
                 result = "error";
             }

@@ -61,6 +61,8 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("grab_other_hip", s.grab_other_hip);
     visit("show_gear", s.show_gear);
     visit("hip_drop", s.hip_drop);
+    visit("backpack", s.backpack);
+    visit("pack_size", s.pack_size);
     visit("held_map", s.held_map);
     visit("held_map_width", s.held_map_width);
     visit("map_hints", s.map_hints);
@@ -200,6 +202,7 @@ void clamp(Settings& s) {
     for (int* place : {&s.grab_shoulder, &s.grab_other_shoulder, &s.grab_hip, &s.grab_other_hip})
         *place = std::clamp(*place, -1, 9);
     s.hip_drop = std::clamp(s.hip_drop, 0.4f, 0.9f);
+    s.pack_size = std::clamp(s.pack_size, 0.7f, 1.5f);
     s.swing_speed = std::clamp(s.swing_speed, 0.8f, 6.0f);
     s.vignette = std::clamp(s.vignette, 0.0f, 1.0f);
     s.move_mode = std::clamp(s.move_mode, 0, 1);
