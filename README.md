@@ -36,10 +36,11 @@ shader mods do, and adds an in-game VR menu.
 - **Row boats with real oars.** Take them with your grips and row: each oar
   pushes its own side, and rowing harder goes up to sprint speed. Your view turns
   with the boat (needs the server plugin). The stick still steers, too.
-- **Other players see your arms move.** Wave, point or hold something up in a
+- **Other players see you move.** Nod, wave, point or hold something up in a
   world your PC hosts, and everyone there sees your character do it, without any
-  mod on their side (needs the server plugin). Your left wrist and a tilted head
-  aren't shown, and a held item is always in your character's right hand.
+  mod on their side (needs the server plugin). Your left wrist isn't shown, slow
+  arm movements go in small steps, and a held item is always in your character's
+  right hand.
 - **Vibration.** The controllers buzz as you swing, draw a bow, and take damage
   (harder for a bigger hit; needs the server plugin). The Controls tab sets how
   strongly, or turns it off.

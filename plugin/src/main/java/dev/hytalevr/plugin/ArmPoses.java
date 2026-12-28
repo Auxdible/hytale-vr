@@ -35,9 +35,9 @@ final class ArmPoses {
     /** The nearest and farthest a palm can be from the shoulder. */
     static final double NEAREST = 9, FARTHEST = 38.5;
     /** Between places next to each other. */
-    private static final double SPACING = 9.2;
-    /** How much nearer another pose must be to change to it, so a still hand doesn't flicker between two. */
-    private static final double STAY_UNITS = 1.2, STAY_ANGLE = Math.toRadians(3);
+    private static final double SPACING = 8;
+    /** How much nearer another wrist must be to change to it, so a still hand doesn't flicker between two. */
+    private static final double STAY_ANGLE = Math.toRadians(3);
     /** Ways to turn a hand over the whole ball of turns, and how far from straight a wrist goes. */
     private static final int TURNS = 600;
     private static final double MOST_TURN = Math.toRadians(125);
@@ -54,6 +54,11 @@ final class ArmPoses {
     /** How the right hand turns on its forearm. */
     static final List<double[]> WRISTS = wrists();
 
+    static final String STILL = "HytaleVR_Still";
+    /** Hytale's attacks, hurts and steps twist these, and with them the head and arms. */
+    private static final String TORSO =
+            node("Belly", STRAIGHT) + "," + node("Chest", STRAIGHT) + "," + node("Head", STRAIGHT);
+
     private ArmPoses() {}
 
     /** Whether a palm can be there without being in the body. */
@@ -69,9 +74,9 @@ final class ArmPoses {
         final List<Arm> arms = new ArrayList<>();
         // Points of a cubic grid and the middles of its cubes cover space evenly.
         final double step = SPACING * 2 / Math.sqrt(3);
-        for (int ix = -5; ix <= 5; ix++) {
-            for (int iy = -5; iy <= 5; iy++) {
-                for (int iz = -5; iz <= 5; iz++) {
+        for (int ix = -6; ix <= 6; ix++) {
+            for (int iy = -6; iy <= 6; iy++) {
+                for (int iz = -6; iz <= 6; iz++) {
                     for (double half : new double[] {0, 0.5}) {
                         final double[] at = {(ix + half) * step, (iy + half) * step, (iz + half) * step};
                         if (reachable(at[0], at[1], at[2])) arms.add(reach(at));
@@ -134,9 +139,9 @@ final class ArmPoses {
         return length > FARTHEST ? scale(at, FARTHEST / length) : at;
     }
 
-    /** The arm that puts the palm nearest, staying with the one it has (-1 for none) while that's about as near. */
-    static int nearestArm(double[] palm, int now) {
-        int best = -1;
+    /** The arm that puts the palm nearest. */
+    static int nearestArm(double[] palm) {
+        int best = 0;
         double least = Double.MAX_VALUE;
         for (int i = 0; i < ARMS.size(); i++) {
             final double off = length(add(ARMS.get(i).palm(), scale(palm, -1)));
@@ -145,14 +150,19 @@ final class ArmPoses {
                 best = i;
             }
         }
-        return now >= 0 && length(add(ARMS.get(now).palm(), scale(palm, -1))) < least + STAY_UNITS ? now : best;
+        return best;
     }
 
-    /** The wrist that turns the right hand most like this at the end of an arm. */
-    static int nearestWrist(int arm, double[] fingers, double[] thumb, int now) {
+    /** Where an arm turned this way has its palm, from the shoulder. */
+    static double[] palmOf(double[] upper, double[] fore) {
+        return add(rotate(upper, UPPER), rotate(multiply(upper, fore), FORE));
+    }
+
+    /** The wrist that turns the right hand most like this at the end of an arm that turns it like {@code arm}. */
+    static int nearestWrist(double[] arm, double[] fingers, double[] thumb, int now) {
         final double[] hand = handTurn(fingers, thumb);
         if (hand == null) return 0;
-        final double[] turn = multiply(conjugate(ARMS.get(arm).hand()), hand);
+        final double[] turn = multiply(conjugate(arm), hand);
         int best = 0;
         double least = Double.MAX_VALUE;
         for (int i = 0; i < WRISTS.size(); i++) {
@@ -191,8 +201,15 @@ final class ArmPoses {
         // The game adds an animation's turn to the one the model has already.
         final double[] upper = multiply(conjugate(REST), pose.upper());
         final String side = right ? "R" : "L";
-        return file(node(side + "-Arm", right ? upper : mirror(upper)) + ","
-                + node(side + "-Forearm", right ? pose.fore() : mirror(pose.fore())));
+        final String nodes = node(side + "-Arm", right ? upper : mirror(upper)) + ","
+                + node(side + "-Forearm", right ? pose.fore() : mirror(pose.fore()));
+        // The left hand has no turns of its own, but Hytale would swing it.
+        return file(right ? nodes + "," + TORSO : nodes + "," + node("L-Hand", STRAIGHT));
+    }
+
+    /** Holds the body still while no arm does. */
+    static String stillFile() {
+        return file(TORSO);
     }
 
     static String wristFile(int wrist) {
@@ -271,6 +288,20 @@ final class ArmPoses {
     static double[] rotate(double[] q, double[] v) {
         final double[] r = multiply(multiply(q, new double[] {v[0], v[1], v[2], 0}), conjugate(q));
         return new double[] {r[0], r[1], r[2]};
+    }
+
+    /** Part of the way from one turn to another, along the shorter way. */
+    static double[] between(double[] a, double[] b, double part) {
+        final double same = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+        final double angle = Math.acos(Math.min(1, Math.abs(same)));
+        double of = 1 - part, to = part;
+        if (angle > 0.01) {
+            of = Math.sin(of * angle) / Math.sin(angle);
+            to = Math.sin(to * angle) / Math.sin(angle);
+        }
+        if (same < 0) to = -to;
+        return normal(new double[] {of * a[0] + to * b[0], of * a[1] + to * b[1], of * a[2] + to * b[2],
+                of * a[3] + to * b[3]});
     }
 
     /** How far apart two turns are. */

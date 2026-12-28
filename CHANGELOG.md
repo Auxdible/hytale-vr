@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Other players see your head and arms move more like yours. Your character's
+  head follows the headset now, tilt included. Before, it followed Hytale's
+  camera, which also turns to whatever your hand points at, so it twitched. Your
+  body stays steady through Hytale's own attack, hurt and running movements,
+  the left arm no longer drops for a moment after each attack, looking up or
+  down with a weapon no longer swings your arms along, and arms move more evenly
+  from pose to pose. Needs the mod and server plugin of this same build. Not
+  tried in the game yet.
 - A boat you row keeps its size. Hiding Hytale's oars also shrank the boat to
   half in your own game, so you floated outside it and couldn't take the oars.
   Not tried in the game yet.
@@ -126,7 +134,7 @@
 - Other players see your arms move: wave, point or hold something up, and your
   character does it too. They need no mod. It works in worlds your own PC hosts,
   so friends who join you see you; in a world someone else hosts, they don't yet.
-  Your left wrist and a tilted head aren't shown. "Other players see your arms
+  Your left wrist isn't shown. "Other players see your arms
   move" (VR menu) turns it off. Needs the server plugin. Not tried in the game yet.
 - Use blocks by grabbing them: squeeze either grip with your hand at a door,
   chest, bench, lamp or a lever that does something, and it's used, whatever you

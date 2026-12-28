@@ -910,19 +910,27 @@ void send_head(const Settings& s) {
     plugin().send_line(format_head_message(from_eye, look_axes));
 }
 
-// Tells the plugin where your hands are, for the other players to see.
+// Tells the plugin where your head and hands are, for the other players to see.
+// Every frame or so: it shows them 30 times a second, and older news would
+// come out uneven.
 void send_body(const Settings& s) {
     static uint64_t sent = 0;
     const uint64_t tick = GetTickCount64();
     Mat4 engine_view;
     Vec3 look, engine_position;
-    if (!s.show_hands_to_others || tick - sent < 60 || !plugin().connected() || !g_world_frame || !g_hmd_valid ||
+    if (!s.show_hands_to_others || tick - sent < 10 || !plugin().connected() || !g_world_frame || !g_hmd_valid ||
         !stereo::engine_camera(engine_view, look, engine_position))
         return;
     sent = tick;
     const Mat4 turn = rotation_y(g_yaw_offset);
     int hands = 0;
-    float numbers[18]{};
+    float numbers[24]{};
+    const Vec3 ways[2] = {transform_direction(turn, transform_direction(g_hmd, {0, 0, -1})),
+                          transform_direction(turn, transform_direction(g_hmd, {0, 1, 0}))};
+    for (int way = 0; way < 2; ++way) {
+        float* to = numbers + way * 3;
+        to[0] = ways[way].x, to[1] = ways[way].y, to[2] = ways[way].z;
+    }
     for (int hand = 0; hand < 2; ++hand) {
         if (!g_view.hands[hand].valid) continue;
         hands |= 1 << hand;
@@ -931,7 +939,7 @@ void send_body(const Settings& s) {
                                transform_direction(turn, transform_direction(palm, {0, 0, -1})),
                                transform_direction(turn, transform_direction(palm, {0, 1, 0}))};
         for (int part = 0; part < 3; ++part) {
-            float* to = numbers + hand * 9 + part * 3;
+            float* to = numbers + 6 + hand * 9 + part * 3;
             to[0] = parts[part].x, to[1] = parts[part].y, to[2] = parts[part].z;
         }
     }
