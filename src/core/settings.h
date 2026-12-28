@@ -85,7 +85,7 @@ struct Settings {
     float arm_size = 0.4f;          // of your character's size in the world
     bool show_ammo = true;          // how many shots are left, beside a bow, crossbow or gun
     bool hotbar_on_hand = true;     // the hotbar floats over the left controller
-    bool hotbar_off_hud = true;     // and then isn't on the HUD in front of you as well
+    int hud_bottom = 0;             // the HUD in front of you then: 0 all of it, 1 without the hotbar, 2 without the health bar too
     bool wrist_display = true;      // health, stamina and time on the back of the hotbar hand's wrist (needs the plugin)
     float wrist_width = 0.11f;      // meters
     float hotbar_width = 0.25f;     // meters

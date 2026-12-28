@@ -9,6 +9,19 @@
 - Hold A for a moment to get out of a boat; a sign over the bow says so. A grip
   that misses an oar no longer throws you out or crouches. Not tried in a
   headset yet.
+- The hotbar on your hand is drawn by the mod in Hytale's look, instead of being
+  cut out of the HUD: the items are their real models, with how many there are,
+  how worn they are, a gold frame around the one in your hand and its name for a
+  moment when you take it out. The HUD's place on your monitor no longer matters
+  for it. Needs the server plugin of this same build; without it, it's still the
+  piece of the HUD. Not tried in a headset yet.
+- The HUD in front of you is whole again: the hotbar and health bar show there
+  too, while the hotbar is on your hand. "Bottom of the HUD in front of you" (VR
+  menu, World tab) can show the health bar without the hotbar, or neither. This
+  replaces "Leave the hotbar off the HUD in front of you", and everyone starts
+  with the whole HUD. Not tried in a headset yet.
+- Health and stamina on your wrist are long bars like on Hytale's own HUD, with
+  the numbers on them. Not tried in a headset yet.
 - Other players see your head and arms move more like yours. Your character's
   head follows the headset now, tilt included. Before, it followed Hytale's
   camera, which also turns to whatever your hand points at, so it twitched. Your
@@ -177,9 +190,6 @@
   is low. The hotbar over that hand makes way meanwhile. "Health, stamina and
   time on your wrist" (VR menu) turns it off or sizes it. Needs the server
   plugin. Not tried in a headset yet.
-- The hotbar and health bar are no longer on the HUD in front of you as well when
-  they're on your hand. "Leave the hotbar off the HUD in front of you" (VR menu)
-  turns that off.
 - Throwing goes by your arm: hold the trigger, throw, and let go. A spear, bomb,
   kunai, dart or stone leaves your hand, the way and as fast as the hand moved,
   where it used to start at your eyes and always fly as hard. Spears no longer

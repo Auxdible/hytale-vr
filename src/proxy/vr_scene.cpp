@@ -305,6 +305,8 @@ void Scene::destroy() {
     loose_items_.clear();
     ammo_label_ = reload_label_ = wrist_label_ = Label{};
     loose_labels_.clear();
+    hotbar_items_.clear();
+    hotbar_back_ = hotbar_front_ = Label{};
     trail_vao_ = trail_vbo_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
@@ -764,9 +766,9 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
             }
             glr.glUniform4f(u_color_, 1, 1, 1, 1);
         }
-        if (front && scene.hud_without_hotbar) {
-            // The HUD around the hotbar: under it, over it and to its sides.
-            const float* r = scene.hotbar_uv;
+        if (front && scene.hud_cut) {
+            // The HUD around that piece: under it, over it and to its sides.
+            const float* r = scene.hud_cut_uv;
             const float right = r[0] + r[2], top = r[1] + r[3];
             for (const auto& [u0, v0, u1, v1] : {std::array{0.0f, 0.0f, 1.0f, r[1]}, std::array{0.0f, top, 1.0f, 1.0f},
                                                  std::array{0.0f, r[1], r[0], top}, std::array{right, r[1], 1.0f, top}}) {
@@ -786,6 +788,21 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
             draw(kQuadFirst, kQuadCount, vp, scene.hotbar_model, 6, nullptr);
             glr.glUniform4f(u_uv_, 0, 0, 1, 1);
         }
+    }
+    if (scene.own_hotbar.shown && scene.scope < 0.5f) {
+        const SceneView::Hotbar& bar = scene.own_hotbar;
+        draw_label(hotbar_back_, vp, bar.model, bar.back, bar.back_serial);
+        GLint func = 0;
+        glr.glGetIntegerv(gl::DEPTH_FUNC, &func);
+        glr.glDepthFunc(gl::LEQUAL);
+        glr.glEnable(gl::DEPTH_TEST);
+        glr.glDepthMask(1);
+        if (hotbar_items_.size() < bar.items.size()) hotbar_items_.resize(bar.items.size());
+        for (size_t i = 0; i < bar.items.size(); ++i) draw_item(hotbar_items_[i], bar.items[i].view, bar.items[i].light, vp);
+        draw_label(hotbar_front_, vp, bar.model, bar.front, bar.front_serial);
+        glr.glDepthFunc(static_cast<GLenum>(func));
+        // Your hands go over it.
+        glr.glClear(gl::DEPTH_BUFFER_BIT);
     }
     // In Hytale's own depth, so blocks, the held item and your hands cover each
     // other properly; else on top of everything.

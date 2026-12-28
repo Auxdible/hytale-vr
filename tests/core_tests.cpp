@@ -21,6 +21,7 @@
 #include "../src/core/anvil_panel.h"
 #include "../src/core/hands_on.h"
 #include "../src/core/hotbar.h"
+#include "../src/core/hotbar_view.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
 #include "../src/core/rowing.h"
@@ -262,6 +263,27 @@ void test_map_controls() {
     const AmmoPicture hints = draw_map_hints({"A: FIND ME", "ZOOM"});
     check(hints.width > 0 && hints.rgba.size() == static_cast<size_t>(hints.width * hints.height * 4), "hints are drawn");
     for (char c = 'A'; c <= 'Z'; ++c) check(glyph(c) != nullptr, "every letter can be written");
+}
+
+void test_hand_hotbar() {
+    using namespace hvr;
+    using B = HotbarBoard;
+    Stacks stacks;
+    check(parse_stacks("STACKS 12 -1||1 80|||||||3 -1", stacks) && stacks.count[0] == 12 && stacks.count[1] == 0 && stacks.wear[2] == 80 &&
+              stacks.count[kOffhandSlot] == 3,
+          "the plugin counts what's in the hotbar");
+    check(!parse_stacks("HOTBAR 0 a", stacks) && parse_stacks("STACKS x|5", stacks) && stacks == Stacks{}, "and nothing else does");
+    bool own = true;
+    for (int slot = 0; slot <= kOffhandSlot; ++slot) own = own && B::slot_at(B::middle(slot).x / B::kWide + 0.5f) == slot;
+    check(own, "a finger at a slot's middle is at that slot");
+    check(B::slot_at((B::kFirst - 16) / B::kWide) == -1 && B::slot_at(-0.01f) == -1 && B::slot_at(1.01f) == -1 && B::slot_at(1) == 8,
+          "not at the divider or past the ends");
+    HotbarFace face;
+    face.active = 8, face.name = "Thorium Longsword of the Outlander", face.stacks = {{12}, {-1, 10}}, face.unseen[3] = "Strange Thing From A Mod";
+    const AmmoPicture back = draw_hotbar_board(true), front = draw_hotbar_face(face);
+    check(back.width == front.width && back.height == front.height && !back.rgba.empty(), "what's behind the items and in front of them lines up");
+    face.name.clear();
+    check(draw_hotbar_face(face).rgba != front.rgba, "the name goes over it");
 }
 
 void test_ui_skin() {
@@ -2530,7 +2552,7 @@ void test_wrist() {
     const HeldState held = parse_held("weapon+hp42.30/100.00+stamina7.5/10.0+time875");
     const WristFace face = wrist_face(held);
     check(face.health == 43 && face.stamina == 8 && face.minutes == 870 && !face.empty(), "the plugin's numbers reach the wrist");
-    check(face.stamina_bar == 21 && !face.low(), "and fill the bars");
+    check(face.stamina_bar == 42 && !face.low(), "and fill the bars");
     check(wrist_face(parse_held("weapon+hp0.20/100.00")).health == 1 && wrist_face(parse_held("weapon+hp20.00/100.00")).low(),
           "the last bit of health still shows, in red");
     check(wrist_face(parse_held("weapon")).empty() && wrist_face(parse_held("weapon+stamina/10+hp/+time")).empty() &&
@@ -2539,7 +2561,7 @@ void test_wrist() {
     const AmmoPicture full = draw_wrist(face), old = draw_wrist(wrist_face(parse_held("weapon+hp10.00/100.00")));
     check(full.width == old.width && full.height > old.height && full.rgba.size() == static_cast<size_t>(full.width * full.height * 4),
           "it's only as tall as what it knows");
-    check(draw_wrist(wrist_face(parse_held("weapon+hp5000/5000"))).width > full.width, "a big number has room");
+    check(draw_wrist(wrist_face(parse_held("weapon+hp5000/5000"))).width == full.width, "a big number doesn't change its size");
 
     // Your head looking ahead and down, level with x to the right.
     const Mat4 head = translation({0, 1.6f, 0}) * rotation_x(-0.9f);
@@ -2579,8 +2601,14 @@ void test_wrist() {
     check(!in_the_way(bar(controller + Vec3{0, 0.13f, -0.3f}), place, eye) &&
               !in_the_way(bar(controller + Vec3{0.4f, 0.13f, 0}), place, eye), "further off it doesn't");
     check(!in_the_way(bar(eye + Vec3{0, 0.1f, 0.1f}), place, eye), "nor behind you");
-    const Settings saved = parse_settings("wrist_display = false\nhotbar_off_hud = false\nwrist_width = 9\n");
-    check(!saved.wrist_display && !saved.hotbar_off_hud && near(saved.wrist_width, 0.2f), "its settings are kept");
+    const Settings saved = parse_settings("wrist_display = false\nhud_bottom = 1\nwrist_width = 9\n");
+    check(!saved.wrist_display && saved.hud_bottom == 1 && near(saved.wrist_width, 0.2f), "its settings are kept");
+    check(parse_settings("hotbar_off_hud = true\n").hud_bottom == 0 && parse_settings("hud_bottom = 7\n").hud_bottom == 2,
+          "the whole HUD shows unless you say otherwise");
+    // Without the hotbar alone, the cut ends between its slots and the health bar.
+    const Settings d;
+    const float cut = 1080 * (1 - d.hotbar_bottom + kHotbarPart * (d.hotbar_bottom - d.hotbar_top));
+    check(cut > 114 && cut < 116, "the health bar stays whole");
 }
 
 void test_ammo() {
@@ -3792,6 +3820,7 @@ int main() {
     test_screen_placement_and_hits();
     test_held_map();
     test_map_controls();
+    test_hand_hotbar();
     test_ui_skin();
     test_rigid_inverse();
     test_stick();

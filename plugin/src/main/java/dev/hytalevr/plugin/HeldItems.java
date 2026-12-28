@@ -70,18 +70,22 @@ final class HeldItems {
         if (slots != null && !slots.equals(client.sentOffHand) && client.send(slots)) client.sentOffHand = slots;
         final String hotbar = OffHand.describeHotbar(playerRef, player, store);
         if (hotbar != null && !hotbar.equals(client.sentHotbar) && client.send(hotbar)) client.sentHotbar = hotbar;
-        sendCarried(client, player, store);
+        final String stacks = OffHand.describeStacks(player, store);
+        if (stacks != null && !stacks.equals(client.sentStacks) && client.send(stacks)) client.sentStacks = stacks;
+        sendCarried(client, player, store, utility != null ? utility.getActiveItem() : null);
         sendSlot(client, OFF_HAND, utility != null ? utility.getActiveItem() : null, player, store);
     }
 
-    /** CARRY lines for the hotbar's items that changed, which the mod draws hanging on the player's body. */
-    private static void sendCarried(BridgeServer.Client client, Ref<EntityStore> player, Store<EntityStore> store) {
+    /** CARRY lines for the items in the hotbar and the off hand that changed, which the mod draws on the player's body and in its own hotbar. */
+    private static void sendCarried(BridgeServer.Client client, Ref<EntityStore> player, Store<EntityStore> store,
+                                    ItemStack offHand) {
         final InventoryComponent.Hotbar hotbar =
                 store.getComponent(player, InventoryComponent.Hotbar.getComponentType());
         if (hotbar == null) return;
-        final int count = Math.min(hotbar.getInventory().getCapacity(), client.sentCarried.length());
-        for (short slot = 0; slot < count; slot++) {
-            final ItemStack stack = hotbar.getInventory().getItemStack(slot);
+        final int count = Math.min(hotbar.getInventory().getCapacity(), OffHand.HOTBAR_SLOTS);
+        for (short slot = 0; slot <= OffHand.HOTBAR_SLOTS; slot++) {
+            final ItemStack stack = slot < count ? hotbar.getInventory().getItemStack(slot)
+                    : slot == OffHand.HOTBAR_SLOTS ? offHand : null;
             final Item item = ItemStack.isEmpty(stack) ? null : stack.getItem();
             final String json = item == null ? EMPTY : describeLoose(item);
             if (json.equals(client.sentCarried.get(slot))) continue;

@@ -11,6 +11,10 @@ namespace hvr {
 // you pick from 126 to 166. Status effects end at 498.
 constexpr int kOffhandSlot = 9;
 
+// How much of that piece, from its bottom, is the hotbar alone: its slots end at
+// 114, and the health bar's icon starts at 116.
+constexpr float kHotbarPart = 0.671f;
+
 // The slot at x, from 0 at the piece's left edge to 1 at its right: 0 to 8 in
 // the hotbar, kOffhandSlot for the off hand's, or -1 between them.
 inline int hotbar_slot(float x) {
