@@ -43,6 +43,7 @@ struct Settings {
     bool walk_softly = true;        // a light push of the stick walks slowly
     int move_mode = 0;              // the stick moves you by 0 walking or 1 teleporting (needs the plugin)
     int climb_mode = 2;             // a grip at a block takes hold: 0 off, 1 ladders and vines, 2 any block (needs the plugin)
+    bool stay_off_benches = true;   // walking up to a bench or chest doesn't put you on it (needs the plugin)
     bool swim_strokes = true;       // your arms swim (needs the plugin)
     bool row_boats = true;          // take a boat's oars in your hands and row (needs the plugin)
     bool pull_to_row = false;       // pulling the oars goes forward; else pushing does, as with real ones facing ahead

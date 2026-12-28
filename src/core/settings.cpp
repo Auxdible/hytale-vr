@@ -79,6 +79,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("walk_softly", s.walk_softly);
     visit("move_mode", s.move_mode);
     visit("climb_mode", s.climb_mode);
+    visit("stay_off_benches", s.stay_off_benches);
     visit("swim_strokes", s.swim_strokes);
     visit("row_boats", s.row_boats);
     visit("pull_to_row", s.pull_to_row);

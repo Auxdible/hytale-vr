@@ -222,7 +222,7 @@ final class MoveHandler {
     }
 
     /** Doors, chests and benches: the grip opens those instead. */
-    private static boolean usable(BlockType type) {
+    static boolean usable(BlockType type) {
         return type.getInteractions() != null && type.getInteractions().containsKey(InteractionType.Use);
     }
 
