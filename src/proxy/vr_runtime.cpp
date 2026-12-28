@@ -33,6 +33,7 @@
 #include "../core/held_map.h"
 #include "../core/held_moves.h"
 #include "../core/guard_pose.h"
+#include "../core/body_gear.h"
 #include "../core/body_grab.h"
 #include "../core/throw_arm.h"
 #include "../core/hotbar.h"
@@ -232,6 +233,7 @@ StickRadial g_offhand_radial;
 bool g_offhand_closing = false;  // it just closed, and what closed it is still held
 OffhandSlots g_offhand;  // as the server plugin last said
 HotbarItems g_hotbar;    // likewise
+std::string g_carried_items[9];  // how each hotbar slot's item is drawn, as the plugin describes it; "{}" for none
 std::atomic<uint64_t> g_open_chat{0};  // asked for from the VR menu: open it if you're playing by then (0 = no)
 // A key pressed from the radial menu, held for at least this long.
 struct RadialKey {
@@ -579,6 +581,11 @@ void poll_plugin(const Settings& s) {
             if (line.size() > 7) items::set_held(line[5] == '1' ? 1 : 0, line.substr(7));
             continue;
         }
+        // "CARRY <slot> <json>": the same for a slot of the hotbar, to show it on your body.
+        if (line.rfind("CARRY ", 0) == 0) {
+            if (line.size() > 8 && line[6] >= '0' && line[6] <= '8') g_carried_items[line[6] - '0'] = line.substr(8);
+            continue;
+        }
         if (line.rfind("FILE ", 0) == 0) {
             items::take_file(line);
             continue;
@@ -687,6 +694,7 @@ void poll_plugin(const Settings& s) {
         if (was) g_anvil.forget(), g_anvil_place = {}, g_craft_asks.clear();
         g_offhand = {};
         g_hotbar = {};
+        for (std::string& item : g_carried_items) item.clear();
     }
 }
 
@@ -3304,18 +3312,20 @@ Vec3 hammer_head(const Settings& s, int hand) {
     return transform_point(upright_in(s, hand), {0, reach * 0.9f, 0});
 }
 
-// An item at the anvil, as it's drawn. Nothing on it moves, so its mesh is made once.
-struct AnvilItem {
+// An item that isn't in a hand, as it's drawn. Nothing on it moves, so its mesh is made once.
+struct DrawnItem {
     std::shared_ptr<const items::Loaded> loaded;
     std::vector<blocky::Vertex> mesh;
     blocky::Bounds bounds;
     uint64_t serial = 0;
 };
 
-std::map<std::string, AnvilItem> g_anvil_items;  // by description, while there's something on the anvil
+using DrawnItems = std::map<std::string, DrawnItem>;  // by the plugin's description
+DrawnItems g_anvil_items;  // while there's something on the anvil
+DrawnItems g_gear_items;   // on your body
 
-const AnvilItem* anvil_item(const Settings& s, const std::string& json) {
-    AnvilItem& item = g_anvil_items[json];
+const DrawnItem* drawn_item(DrawnItems& items, const Settings& s, const std::string& json) {
+    DrawnItem& item = items[json];
     // Kept here once it's loaded, so it stays whatever else comes and goes.
     if (item.loaded && std::fabs(item.loaded->fist_unit - fist_unit(s)) < 0.01f * fist_unit(s)) return &item;
     const auto loaded = items::loose(json, fist_unit(s));
@@ -3327,7 +3337,7 @@ const AnvilItem* anvil_item(const Settings& s, const std::string& json) {
     return &item;
 }
 
-void view_item(const AnvilItem& item, const Mat4& model, ItemView& view) {
+void view_item(const DrawnItem& item, const Mat4& model, ItemView& view) {
     view.shown = true;
     view.model = model;
     view.mesh = &item.mesh;
@@ -3345,7 +3355,7 @@ void hold_at_anvil(const Settings& s, stereo::EyeSetup& setup, int main) {
     }
     for (int hand = 0; hand < 2; ++hand) {
         if (!g_anvil.holding[hand] || !g_view.hands[hand].valid) continue;
-        const AnvilItem* hammer = anvil_item(s, g_anvil.hammer);
+        const DrawnItem* hammer = drawn_item(g_anvil_items, s, g_anvil.hammer);
         if (!hammer) continue;
         const float unit = item_unit(s);
         const Mat4 axes = upright_in(s, hand);
@@ -3353,6 +3363,40 @@ void hold_at_anvil(const Settings& s, stereo::EyeSetup& setup, int main) {
         const GripEdit edit = keep_place(grip_edit(s.item_grips, item_fix_key(item.info.id)), regrip_cm(s, item));
         view_item(*hammer, axes * edited_hold(s, edit) * scale({unit, unit, unit}), g_view.items[hand]);
         close_fist(s, hand, g_view.hands[hand].pose * translation(kPalm), axes, item.fist);
+    }
+}
+
+// What hangs on your body (see body_gear.h), brighter where a hand can take it.
+// Call after show_anvil, which starts the list of loose items.
+void show_gear(const Settings& s) {
+    std::erase_if(g_gear_items, [](const auto& kept) {
+        return std::find(std::begin(g_carried_items), std::end(g_carried_items), kept.first) == std::end(g_carried_items);
+    });
+    if (!s.body_grab || !s.show_gear || !g_hotbar.known() || !g_hmd_valid || !g_body_facing.have || g_gliding ||
+        !g_context.game_relative || g_context.menu_open || g_scope > 0)
+        return;
+    const int main_hand = s.left_handed ? 0 : 1;
+    int slots[kBodyPlaces];
+    slots_on_body(s, slots);
+    const Mat4 body = body_frame(g_hmd, g_body_facing.yaw);
+    for (int place = 0; place < kBodyPlaces; ++place) {
+        const int slot = slots[place];
+        // What's in your hand isn't on your belt.
+        if (slot < 0 || slot >= 9 || slot == g_hotbar.active) continue;
+        const std::string& json = g_carried_items[slot];
+        const DrawnItem* item = json.empty() || json == "{}" ? nullptr : drawn_item(g_gear_items, s, json);
+        if (!item) continue;
+        bool close = false;
+        for (int hand = 0; hand < 2; ++hand)
+            close = close || ((hand == main_hand || is_shoulder(place)) && g_view.hands[hand].valid &&
+                              body_place(on_body(g_hmd, g_body_facing.yaw, position_of(g_view.hands[hand].pose)),
+                                         main_hand, s.hip_drop) == place);
+        LooseItem hung;
+        view_item(*item,
+                  body * gear_pose(item->loaded->item.info.kind, item->bounds, item_unit(s), place, main_hand, s.hip_drop),
+                  hung.view);
+        hung.light = close ? 1.5f : 1.0f;
+        g_view.loose.push_back(hung);
     }
 }
 
@@ -3373,7 +3417,7 @@ void show_anvil(const Settings& s) {
         !anvil_in_room(s, frame, side))
         return;
     const auto show = [&](const std::string& json, const auto& place, float light) {
-        const AnvilItem* item = json.empty() ? nullptr : anvil_item(s, json);
+        const DrawnItem* item = json.empty() ? nullptr : drawn_item(g_anvil_items, s, json);
         if (!item) return;
         LooseItem loose;
         view_item(*item, frame * place(item->bounds), loose.view);
@@ -4018,6 +4062,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
             g_view.target_point = origin + direction * (g_aim_distance / std::max(settings.world_scale, 0.1f));
         show_arc(settings);
         show_anvil(settings);
+        show_gear(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.
             Scene::HandDepth depth;

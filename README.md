@@ -100,8 +100,8 @@ puts it back.
 | Right trigger behind a shoulder, with a bow out | Take an arrow; keep the trigger down and bring it to the string |
 | Bring the food or drink itself to your mouth, or hold left trigger | Eat or drink (not in Creative) |
 | Left grip + left trigger with food | Place it |
-| Either grip, with that hand behind a shoulder | Take out what hangs there: your sword over the right one, a bow, gun or staff over the left. The same grab again puts it back and takes out what you held before |
-| Right grip at a hip, then pull your hand away | Take out a tool, the first in your hotbar at the right hip and the next at the left. Again to put it back |
+| Either grip, with that hand behind a shoulder | Take out what hangs there: a bow, gun or staff on the left, and what your sides had no room for on the right. The same grab again puts it back and takes out what you held before |
+| Right grip at your side, then pull your hand away | Take out what hangs there: your sword from the left, a pickaxe or other tool from the right. Again to put it back |
 | Either grip, with that hand at a door, chest, bench, lamp or plant | Use it, or pick the plant. Your hand lights up there |
 | A metal bar in your hand, touched to the Blacksmith's Anvil | Lay it down and pick a weapon by touching it |
 | Either grip at the anvil, once you've picked | Hold a hammer while you squeeze; strike the bar until it's done |
@@ -124,12 +124,15 @@ puts it back.
 | Off hand items: push the right stick toward one, let the stick go | Take it out, or "Nothing" to put it away. Y or B closes |
 | Right stick click | Recenter |
 
-Your hotbar's first melee weapon, first shooting weapon and first two tools
-hang on your body by themselves. "Grab items off your body" (World tab of the
-VR menu) turns that off, or picks a hotbar slot for each place. If the hips are too
-high or low for you, "Hips below your eyes" moves them. Without the server
-plugin nobody says what's in your hotbar, so they hold slots 1 to 4: right
-shoulder, left shoulder, right hip, left hip.
+Your gear hangs on your body, where you can see it: your sword at your left side,
+a tool at your right one, and your bow, gun or staff on your back with its end
+over your left shoulder. A second weapon or tool goes over the right one. It
+lights up when your hand can take it, and it's gone from there while you hold it.
+"Show them on your body" (World tab of the VR menu) hides it. "Grab items off your
+body" there turns the grabs off too, or picks a hotbar slot for each place. If
+your sides are too high or low for you, "Hips below your eyes" moves them.
+Without the server plugin nothing shows, and the places hold hotbar slots 1 to 4:
+right shoulder, left shoulder, right side, left side.
 
 The wrist display needs the server plugin on the world. The hotbar on your hand has
 Hytale's health bar with it, so both are left off the HUD in front of you. "Leave

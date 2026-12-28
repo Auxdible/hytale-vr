@@ -43,6 +43,9 @@ final class BridgeServer implements AutoCloseable {
         /** The ITEM JSON last sent for each hand, so it's only sent when it changes. */
         final java.util.concurrent.atomic.AtomicReferenceArray<String> sentItems =
                 new java.util.concurrent.atomic.AtomicReferenceArray<>(2);
+        /** The CARRY JSON last sent for each hotbar slot, likewise. */
+        final java.util.concurrent.atomic.AtomicReferenceArray<String> sentCarried =
+                new java.util.concurrent.atomic.AtomicReferenceArray<>(9);
 
         Client(Socket socket) throws IOException {
             this.socket = socket;

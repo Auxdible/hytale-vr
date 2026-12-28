@@ -70,7 +70,23 @@ final class HeldItems {
         if (slots != null && !slots.equals(client.sentOffHand) && client.send(slots)) client.sentOffHand = slots;
         final String hotbar = OffHand.describeHotbar(playerRef, player, store);
         if (hotbar != null && !hotbar.equals(client.sentHotbar) && client.send(hotbar)) client.sentHotbar = hotbar;
+        sendCarried(client, player, store);
         sendSlot(client, OFF_HAND, utility != null ? utility.getActiveItem() : null, player, store);
+    }
+
+    /** CARRY lines for the hotbar's items that changed, which the mod draws hanging on the player's body. */
+    private static void sendCarried(BridgeServer.Client client, Ref<EntityStore> player, Store<EntityStore> store) {
+        final InventoryComponent.Hotbar hotbar =
+                store.getComponent(player, InventoryComponent.Hotbar.getComponentType());
+        if (hotbar == null) return;
+        final int count = Math.min(hotbar.getInventory().getCapacity(), client.sentCarried.length());
+        for (short slot = 0; slot < count; slot++) {
+            final ItemStack stack = hotbar.getInventory().getItemStack(slot);
+            final Item item = ItemStack.isEmpty(stack) ? null : stack.getItem();
+            final String json = item == null ? EMPTY : describeLoose(item);
+            if (json.equals(client.sentCarried.get(slot))) continue;
+            if (client.send("CARRY " + slot + " " + json)) client.sentCarried.set(slot, json);
+        }
     }
 
     private static void sendSlot(BridgeServer.Client client, int slot, ItemStack stack, Ref<EntityStore> player,

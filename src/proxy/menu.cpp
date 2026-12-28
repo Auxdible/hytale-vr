@@ -485,7 +485,9 @@ void tab_world(Settings& s) {
          "menu. Needs the server plugin.");
     changed |= ImGui::Checkbox("Grab items off your body", &s.body_grab);
     if (s.body_grab) {
-        hint("Squeeze the grip with a hand behind your shoulder to take out what hangs there. At your hip, squeeze and "
+        changed |= ImGui::Checkbox("Show them on your body", &s.show_gear);
+        hint("Your sword and tools hang at your sides, your bow on your back. Needs the server plugin.");
+        hint("Squeeze the grip with a hand behind your shoulder to take out what hangs there. At your side, squeeze and "
              "pull it out. The same grab again puts it back and takes out what you held before.");
         const char* main = s.left_handed ? "Left" : "Right";
         const char* other = s.left_handed ? "Right" : "Left";
@@ -589,7 +591,7 @@ void tab_controls(Settings& s) {
         {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
         {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
         {"Either grip, behind a shoulder", "Take out the weapon that hangs there; again to put it back"},
-        {s.left_handed ? "Left grip at a hip, then pull" : "Right grip at a hip, then pull", "Take out a tool; again to put it back"},
+        {s.left_handed ? "Left grip at your side, then pull" : "Right grip at your side, then pull", "Take out the sword or tool there; again to put it back"},
         {"Either grip, at a door, chest, bench or plant", "Use or pick it"},
         {"Right grip (tap)", "Interact with what you look at: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},

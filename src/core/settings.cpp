@@ -58,6 +58,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("grab_other_shoulder", s.grab_other_shoulder);
     visit("grab_hip", s.grab_hip);
     visit("grab_other_hip", s.grab_other_hip);
+    visit("show_gear", s.show_gear);
     visit("hip_drop", s.hip_drop);
     visit("held_map", s.held_map);
     visit("held_map_width", s.held_map_width);

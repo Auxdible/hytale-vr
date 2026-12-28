@@ -96,6 +96,7 @@ struct Settings {
     int grab_other_shoulder = 0;
     int grab_hip = 0;
     int grab_other_hip = 0;
+    bool show_gear = true;          // and you see it hanging there (needs the plugin)
     float hip_drop = 0.65f;         // meters from your eyes down to your hips
     bool held_map = true;           // Hytale's map is a sheet in your other hand, not on the panel
     float held_map_width = 0.6f;    // meters

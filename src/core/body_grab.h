@@ -59,8 +59,9 @@ constexpr bool is_shoulder(int place) { return place == kMainShoulder || place =
 constexpr int kPlaceAuto = 0, kPlaceNothing = -1;  // or a hotbar slot, 1 to 9
 
 // The hotbar slot (from 0) that hangs at each place, or -1. Places left on auto
-// share out what's in the hotbar, first slot first: a melee weapon over your main
-// shoulder, something that shoots over the other, and tools at your hips. Without
+// share out what's in the hotbar, first slot first: something that shoots over your
+// other shoulder, a melee weapon at your other side, where your main hand draws it
+// from, a tool at your main side, and whatever is left over your main shoulder. Without
 // the server plugin nobody says what's in the hotbar, so they're slots 1 to 4.
 inline void body_slots(const HotbarItems& hotbar, const int choice[kBodyPlaces], int out[kBodyPlaces]) {
     const int count = static_cast<int>(hotbar.items.size());
@@ -88,13 +89,14 @@ inline void body_slots(const HotbarItems& hotbar, const int choice[kBodyPlaces],
             if (out[place] < 0) out[place] = first(kinds);
         if (out[place] >= 0) used[out[place]] = true;
     };
-    // The other shoulder picks before a bow or staff could go to the main one for want of a sword.
-    const auto melee = {"weapon", "spear"}, shoots = {"bow", "crossbow", "gun"}, magic = {"staff"};
-    fill(kOtherShoulder, {shoots, magic});
-    fill(kMainShoulder, {melee, magic, shoots});
-    if (hotbar.known()) fill(kOtherShoulder, {melee});
-    fill(kMainHip, {{"tool", "drill"}});
-    fill(kOtherHip, {{"tool", "drill"}, {"farm"}});
+    // Spears and staffs are too long for a belt.
+    const auto melee = {"weapon"}, spears = {"spear"}, shoots = {"bow", "crossbow", "gun"}, magic = {"staff"},
+               tools = {"tool", "drill"}, farm = {"farm"};
+    fill(kOtherShoulder, {shoots, magic, spears});
+    fill(kOtherHip, {melee});
+    fill(kMainHip, {tools, farm});
+    if (hotbar.known()) fill(kOtherHip, {tools, farm});
+    fill(kMainShoulder, {melee, spears, magic, shoots, tools, farm});
 }
 
 // The slot a grab at a place takes out: what hangs there, or, with that out
@@ -127,11 +129,13 @@ struct BodyFacing {
     }
 };
 
+// The base of your neck. It turns with your head, so looking down doesn't move it.
+inline Vec3 neck_of(const Mat4& head) { return transform_point(head, {0, -0.10f, 0.09f}); }
+
 // A spot from the base of your neck, in your body's axes: x to your right, y up
 // and z behind you, in meters.
 inline Vec3 on_body(const Mat4& head, float yaw, Vec3 spot) {
-    const Vec3 neck = transform_point(head, {0, -0.10f, 0.09f});  // turns with your head, so looking down doesn't move it
-    return transform_direction(rotation_y(-yaw), spot - neck);
+    return transform_direction(rotation_y(-yaw), spot - neck_of(head));
 }
 
 // The place a hand is at, or -1. margin: how much further out still counts.

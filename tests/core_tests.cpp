@@ -12,6 +12,7 @@
 #include "../src/core/held_moves.h"
 #include "../src/core/gaze_cull.h"
 #include "../src/core/guard_pose.h"
+#include "../src/core/body_gear.h"
 #include "../src/core/body_grab.h"
 #include "../src/core/anvil.h"
 #include "../src/core/hands_on.h"
@@ -2439,19 +2440,19 @@ void test_body_grab() {
               bar.items.size() == 9 && bar.items[1].name == "Iron Pickaxe" && bar.items[4].kind.empty() && bar.active == 4,
           "nine slots, some empty");
     body_slots(bar, automatic, slots);
-    check(slots[kMainShoulder] == 3 && slots[kOtherShoulder] == 2 && slots[kMainHip] == 1 && slots[kOtherHip] == 6,
+    check(slots[kMainShoulder] == 6 && slots[kOtherShoulder] == 2 && slots[kMainHip] == 1 && slots[kOtherHip] == 3,
           "sword, bow and two tools find their places");
     const int chosen[kBodyPlaces] = {7, 5, kPlaceNothing, kPlaceAuto};
     body_slots(bar, chosen, slots);
-    check(slots[0] == 6 && slots[1] == -1 && slots[2] == -1 && slots[3] == 1,
+    check(slots[0] == 6 && slots[1] == -1 && slots[2] == -1 && slots[3] == 3,
           "a chosen slot, an empty one, nothing, and what's left on auto");
     HotbarItems few;
     parse_hotbar("HOTBAR 0 weapon A|weapon B||||||", few);
     body_slots(few, automatic, slots);
-    check(slots[0] == 0 && slots[1] == 1 && slots[2] == -1, "a second sword goes over the other shoulder");
+    check(slots[kOtherHip] == 0 && slots[kMainShoulder] == 1 && slots[kMainHip] == -1, "a second sword goes over the main shoulder");
     parse_hotbar("HOTBAR 0 bow A|staff B", few);
     body_slots(few, automatic, slots);
-    check(slots[0] == 1 && slots[1] == 0, "a staff takes the main shoulder when a bow has the other");
+    check(slots[kMainShoulder] == 1 && slots[kOtherShoulder] == 0, "a staff takes the main shoulder when a bow has the other");
     // Again puts it back.
     check(grab_slot(bar, 3) == 3, "taking out the sword");
     parse_hotbar("HOTBAR 3 block Dirt|tool Iron Pickaxe|bow Oak Bow|weapon Iron Sword|||tool Iron Axe||", bar);
@@ -2544,6 +2545,38 @@ void test_body_grab() {
     in.down[1] = true;
     check(grab.step(in, false, dt).place == -1, "nothing while it's off");
     check(grab.step(in, true, dt).place == -1, "and a grip from then doesn't count after");
+
+    // Where things hang: a meter of sword, pickaxe, bow and crossbow, as they sit in a hand.
+    struct Gear {
+        const char* kind;
+        Vec3 low, high, taken;  // taken: a point of it your hand goes to
+    };
+    const Gear gear[] = {{"weapon", {-4, -13, -14}, {4, 81, 14}, {}},
+                         {"tool", {-5, -17, -29}, {5, 51, 29}, {0, 47, 0}},
+                         {"bow", {-4, -51, -17}, {4, 51, 6}, {0, 38, 0}},
+                         {"crossbow", {-33, -1, -23}, {33, 16, 32}, {0, 0, 18}}};
+    const float unit = 0.7f / 64;
+    for (const Gear& g : gear)
+        for (int main = 0; main < 2; ++main)
+            for (int place = 0; place < kBodyPlaces; ++place) {
+                blocky::Bounds mesh;
+                mesh.add(g.low), mesh.add(g.high);
+                const Mat4 hung = gear_pose(g.kind, mesh, unit, place, main, down);
+                bool clear = true;
+                for (int c = 0; c < 8; ++c) {
+                    const Vec3 at = transform_point(
+                        hung, {c & 1 ? g.high.x : g.low.x, c & 2 ? g.high.y : g.low.y, c & 4 ? g.high.z : g.low.z});
+                    clear = clear && (is_shoulder(place) ? at.z > 0.12f : std::fabs(at.x) > 0.16f);
+                }
+                check(clear, "what hangs on your body stays out of it");
+                // A bow or crossbow only hangs at a hip when it's put there from the menu.
+                const Hang hang = hang_of(g.kind);
+                if (is_shoulder(place) || hang == Hang::Blade || hang == Hang::Upright)
+                    check(body_place(transform_point(hung, g.taken), main, down) == place, "and you take it where it hangs");
+            }
+    const Mat4 tilted = translation({1, 1.6f, 2}) * rotation_y(0.7f) * rotation_x(-0.5f);
+    const Vec3 spot = transform_point(body_frame(tilted, 0.7f), {0.2f, -0.5f, 0.1f});
+    check(length(on_body(tilted, 0.7f, spot) - Vec3{0.2f, -0.5f, 0.1f}) < 1e-4f, "to the room and back to the body");
 
     Settings s = parse_settings("grab_hip = 40\ngrab_other_hip = -3\nhip_drop = 2\nbody_grab = off\n");
     check(!s.body_grab && s.grab_hip == 9 && s.grab_other_hip == -1 && near(s.hip_drop, 0.9f), "settings stay in range");
