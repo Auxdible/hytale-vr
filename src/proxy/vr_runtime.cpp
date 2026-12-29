@@ -3333,7 +3333,7 @@ void place_ammo(const Settings& s) {
                                    transform_direction(hand.pose, {0, 1, 0}), main == 1, g_view.eye, picture);
 }
 
-// Health, stamina and the time of day, while you look at the back of the wrist
+// Health, stamina, mana and the time of day, while you look at the back of the wrist
 // the hotbar floats over. Call after place_hotbar.
 void place_wrist(const Settings& s) {
     static WristLook look;
@@ -3360,7 +3360,7 @@ void place_wrist(const Settings& s) {
         g_wrist_first = false;
         return;
     }
-    if (look.on && !was) logf("Wrist: health %d, stamina %d, minute %d", now.health, now.stamina, now.minutes);
+    if (look.on && !was) logf("Wrist: health %d, stamina %d, mana %d, minute %d", now.health, now.stamina, now.mana, now.minutes);
     if (!(now == face) || !serial) {
         face = now;
         picture = draw_wrist(face);

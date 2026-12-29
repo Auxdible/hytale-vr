@@ -2549,13 +2549,13 @@ void test_item_models() {
 
 void test_wrist() {
     using namespace hvr;
-    const HeldState held = parse_held("weapon+hp42.30/100.00+stamina7.5/10.0+time875");
+    const HeldState held = parse_held("weapon+hp42.30/100.00+stamina7.5/10.0+mana40.0/100.0+time875");
     const WristFace face = wrist_face(held);
-    check(face.health == 43 && face.stamina == 8 && face.minutes == 870 && !face.empty(), "the plugin's numbers reach the wrist");
-    check(face.stamina_bar == 42 && !face.low(), "and fill the bars");
+    check(face.health == 43 && face.stamina == 8 && face.mana == 40 && face.minutes == 870 && !face.empty(), "the plugin's numbers reach the wrist");
+    check(face.stamina_bar == 42 && face.mana_bar == 23 && !face.low(), "and fill the bars");
     check(wrist_face(parse_held("weapon+hp0.20/100.00")).health == 1 && wrist_face(parse_held("weapon+hp20.00/100.00")).low(),
           "the last bit of health still shows, in red");
-    check(wrist_face(parse_held("weapon")).empty() && wrist_face(parse_held("weapon+stamina/10+hp/+time")).empty() &&
+    check(wrist_face(parse_held("weapon")).empty() && wrist_face(parse_held("weapon+stamina/10+mana/100+hp/+time")).empty() &&
               draw_wrist({}).rgba.empty(), "nothing from an older plugin or a broken flag");
     check(clock_text(870) == "2:30 PM" && clock_text(0) == "12:00 AM" && clock_text(725) == "12:05 PM", "the time reads like a clock");
     const AmmoPicture full = draw_wrist(face), old = draw_wrist(wrist_face(parse_held("weapon+hp10.00/100.00")));

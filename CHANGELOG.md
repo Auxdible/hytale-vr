@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mana shows on your wrist too, under health and stamina. Needs the server plugin
+  of this same build. Not tried in a headset yet.
 - Rowing takes you along with the boat. The view stayed fixed in your room while
   the oars moved the boat, and you fell behind out of it. You now sit in the seat
   as you get in, and can lean up to half a block from it. Not tried in a headset
