@@ -50,6 +50,7 @@ struct Settings {
     float row_power = 1.0f;         // how much each stroke counts
     bool turn_with_boat = true;     // your view turns along with the boat you're in (needs the plugin)
     bool glider_lean = true;        // a glider flies the way you hold and tip it (needs the plugin)
+    float glider_level = 35.0f;     // degrees your hands point up when it flies level; lower dives, higher slows down
     int move_with = 0;              // the stick walks where 0 your head or 1 your other hand points
     bool seated = false;            // playing sitting down: no crouching or walking by moving your head
     bool real_crouch = true;        // crouching in your room crouches your character

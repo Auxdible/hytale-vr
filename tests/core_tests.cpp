@@ -1934,7 +1934,7 @@ void test_damage_buzz() {
 void test_glider() {
     using namespace hvr;
     const float dt = 1 / 72.0f;
-    const Vec3 gaze{0, 0, -1}, level{0, 0.2f, -1};
+    const Vec3 gaze{0, 0, -1}, level{0, 0.7f, -1};  // 35 degrees up
     const auto fly = [&](GliderSteer& g, Vec3 left, Vec3 right, Vec3 way, Vec3 look, float seconds) {
         GliderSteer::Out out;
         for (float t = 0; t < seconds; t += dt) out = g.step(left, right, normalize(way), normalize(way), look, dt);
@@ -1949,15 +1949,29 @@ void test_glider() {
     check(fly(g, l, r - Vec3{0, 0.4f, 0}, level, gaze, 1).turn > 0.9f, "the right hand lower turns right");
     check(fly(g, l - Vec3{0, 0.4f, 0}, r, level, gaze, 1).turn < -0.9f, "the left one left");
     check(near(fly(g, l, r - Vec3{0, 0.05f, 0}, level, gaze, 1).turn, 0, 0.01f), "a little uneven is still level");
-    check(fly(g, l, r, {0, -0.4f, -1}, gaze, 1).dive, "tipped down it dives");
+    check(fly(g, l, r, {0, 0, -1}, gaze, 1).dive, "hands pointed straight ahead dive");
     out = fly(g, l, r, level, gaze, 1);
-    check(!out.dive && !out.brake, "and levels out");
-    check(fly(g, l, r, {0, 1.2f, -1}, gaze, 1).brake, "tipped up it slows down");
+    check(!out.dive && !out.brake && near(out.nose, 0), "back to a relaxed hold it levels out");
+    const auto up = [](float degrees) {
+        const float a = degrees * GliderSteer::kDegree;
+        return Vec3{0, std::sin(a), -std::cos(a)};
+    };
+    for (const float at : {20.0f, 30.0f, 45.0f, 58.0f}) {
+        fly(g, l, r, up(0), gaze, 1);
+        out = fly(g, l, r, up(at), gaze, 1);
+        check(!out.dive && !out.brake, "wherever you rest your hands, it flies level");
+    }
+    check(fly(g, l, r, up(80), gaze, 1).brake, "pulled well back it slows down");
+    check(fly(g, l, r, up(120), gaze, 1).brake, "past upright too");
+    check(!fly(g, l, r, up(50), gaze, 1).brake, "and flies on after");
     check(fly(g, {0, 1.7f, -0.55f}, {0, 1.7f, -0.05f}, level, {1, 0, 0}, 1).ahead.x > 0.99f, "turning your body turns it");
     check(fly(g, r, l, level, gaze, 1).ahead.z < -0.99f, "crossed hands leave it to where you look");
-    GliderSteer steep;
-    out = fly(steep, l, r, {0, 0.7f, -1}, gaze, 3);
-    check(!out.dive && !out.brake, "how you hold it at first is level");
+    GliderSteer ahead;
+    check(!fly(ahead, l, r, up(0), gaze, 0.8f).dive, "opening it with your hands ahead leaves you time to take hold");
+    check(fly(ahead, l, r, up(0), gaze, 3).dive, "and doesn't make that level");
+    GliderSteer own;
+    for (int i = 0; i < 144; ++i) out = own.step(l, r, up(0), up(0), gaze, dt, 5);
+    check(!out.dive && !out.brake, "level is where you set it");
 
     for (const float turn : {0.0f, 0.3f, -0.6f, 1.2f, 2.9f}) {
         KeyBlend blend;

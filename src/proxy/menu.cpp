@@ -402,6 +402,10 @@ bool interaction_details(Settings& s, const Interaction& it) {
         changed |= ImGui::Checkbox("Pull to go forward", &s.pull_to_row);
         hint("Off, it's as with real oars: you sit facing ahead, so you push them. Turn around in your seat and you pull.");
         changed |= slider("Stroke power", &s.row_power, 0.5f, 2.0f, "%.1fx");
+    } else if (it.on == &Settings::glider_lean) {
+        changed |= slider("Hands when level", &s.glider_level, 0.0f, 70.0f, "%.0f deg up");
+        hint("How far up your hands point when you fly level. Raise it if a relaxed hold dives, lower it if that slows "
+             "you down.");
     } else if (it.on == &Settings::real_crouch) {
         changed |= slider("Crouch depth", &s.crouch_depth, 0.15f, 0.7f, "%.2f m");
     } else if (it.on == &Settings::body_grab) {

@@ -2880,18 +2880,22 @@ void controls(const FrameContext& context, float dt) {
     } else if (s.glider_lean && play && !pointer_mode && g_world_frame && g_hmd_valid) {
         const HandView& left = g_view.hands[0];
         const HandView& right = g_view.hands[1];
-        const bool was_diving = g_glide.dive;
+        const bool was_diving = g_glide.dive, was_braking = g_glide.brake;
         g_glide = left.valid && right.valid
                       ? g_glider.step(position_of(left.pose * translation(kPalm)),
                                       position_of(right.pose * translation(kPalm)),
                                       transform_direction(left.pose, {0, 0, -1}), transform_direction(right.pose, {0, 0, -1}),
-                                      transform_direction(g_hmd, {0, 0, -1}), dt)
+                                      transform_direction(g_hmd, {0, 0, -1}), dt, s.glider_level)
                       : g_glider.lost();
         dive = g_glide.dive;
         if (dive != was_diving) {
-            logf(dive ? "Glider: diving" : "Glider: out of the dive");
+            logf("Glider: %s, hands point %.0f degrees up", dive ? "diving" : "out of the dive",
+                 g_glide.hands / GliderSteer::kDegree);
             for (int hand = 0; hand < 2; ++hand) haptic(s, hand, 0.04f, 90.0f, 0.5f);
         }
+        if (g_glide.brake != was_braking)
+            logf("Glider: %s, hands point %.0f degrees up", was_braking ? "flying on" : "slowing down",
+                 g_glide.hands / GliderSteer::kDegree);
         g_yaw_offset = MouseFollower::wrap(g_yaw_offset - g_glide.turn * 75.0f * GliderSteer::kDegree * dt);
         g_motion = std::fmax(g_motion, std::fabs(g_glide.turn));
         Mat4 engine_view;

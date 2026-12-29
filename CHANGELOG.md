@@ -4,6 +4,11 @@
 
 - Mana shows on your wrist too, under health and stamina. Needs the server plugin
   of this same build. Not tried in a headset yet.
+- Gliders fly level with your hands in a relaxed hold, pointing about 35 degrees
+  up. Pointing them straight ahead dives, without bending your wrists, and only
+  pulling them well back slows you down. Before, level was however you held your
+  hands when it opened. "Hands when level" under "Fly gliders with your body"
+  (Interactions tab) moves all of it. Not tried in a headset yet.
 - Rowing takes you along with the boat. The view stayed fixed in your room while
   the oars moved the boat, and you fell behind out of it. You now sit in the seat
   as you get in, and can lean up to half a block from it. Not tried in a headset
