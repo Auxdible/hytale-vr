@@ -1,5 +1,6 @@
 package dev.hytalevr.plugin;
 
+import com.hypixel.hytale.server.core.universe.PlayerRef;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -22,7 +23,7 @@ final class BridgeServer implements AutoCloseable {
     private static final int MAX_LINE = 4096;
     private static final int MAX_CLIENTS = 8;
 
-    /** One live connection. Sends are queued and written by the client's own thread. */
+    /** One live connection, over this link or through the game (see GameLink). Sends here are queued and written by the client's own thread. */
     static final class Client {
         /** Lines queued beyond this mean the reader has stalled; the link is dropped. */
         private static final int MAX_QUEUED = 16384;
@@ -30,6 +31,10 @@ final class BridgeServer implements AutoCloseable {
 
         private final Socket socket;
         private final OutputStream out;
+        /** Whose mod this is when it came through the game, else null: the one on this PC. */
+        final PlayerRef player;
+        private final Consumer<String> through;
+        private volatile boolean left;
         private final java.util.concurrent.BlockingQueue<byte[]> queue =
                 new java.util.concurrent.LinkedBlockingQueue<>(MAX_QUEUED);
         /** Set from the HELLO line: "hytale-vr" (dashboard) or "hytale-vr-viewer". */
@@ -51,14 +56,28 @@ final class BridgeServer implements AutoCloseable {
 
         Client(Socket socket) throws IOException {
             this.socket = socket;
+            this.player = null;
+            this.through = null;
             this.out = new java.io.BufferedOutputStream(socket.getOutputStream(), 65536);
             final Thread writer = new Thread(this::writeLoop, "HytaleVR bridge writer");
             writer.setDaemon(true);
             writer.start();
         }
 
+        /** A mod that talks through the game: {@code through} takes the lines for it. */
+        Client(PlayerRef player, Consumer<String> through) {
+            this.socket = null;
+            this.out = null;
+            this.player = player;
+            this.through = through;
+        }
+
         /** Queues one line without blocking; returns false once the link is gone. */
         boolean send(String line) {
+            if (through != null) {
+                if (!left) through.accept(line);
+                return !left;
+            }
             if (socket.isClosed()) return false;
             if (!queue.offer((line + "\n").getBytes(StandardCharsets.UTF_8))) {
                 closeQuietly();
@@ -86,10 +105,12 @@ final class BridgeServer implements AutoCloseable {
         }
 
         boolean isOpen() {
-            return !socket.isClosed();
+            return through != null ? !left : !socket.isClosed();
         }
 
         void closeQuietly() {
+            left = true;
+            if (through != null) return;
             try {
                 socket.close();
             } catch (IOException ignored) {

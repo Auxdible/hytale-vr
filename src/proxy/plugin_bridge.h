@@ -6,6 +6,8 @@
 
 namespace hvr {
 
+class GameLink;
+
 // Port the Hytale VR server plugin listens on, bound to 127.0.0.1 only.
 constexpr uint16_t kPluginBridgePort = 47823;
 constexpr int kPluginBridgeProtocol = 1;
@@ -73,8 +75,9 @@ std::string format_hello_message(const std::string& role = "hytale-vr");
 // partial line in place.
 std::vector<std::string> take_lines(std::string& buffer);
 
-// Non-blocking TCP link from the proxy to the Hytale VR server plugin. poll() reconnects in
-// the background, so callers just call it every tick and check connected().
+// Non-blocking link from the proxy to the Hytale VR server plugin: TCP to the one on this PC,
+// or, in someone else's world, through the game's own connection (see GameLink). poll()
+// reconnects in the background, so callers just call it every tick and check connected().
 class PluginBridge {
 public:
     explicit PluginBridge(std::string role = "hytale-vr", size_t max_inbox = 64 * 1024);
@@ -84,16 +87,24 @@ public:
 
     // Advances connection state and returns any lines the plugin sent.
     std::vector<std::string> poll(uint64_t now_ms);
-    bool connected() const { return state_ == State::Ready; }
+    bool connected() const { return remote_ || state_ == State::Ready; }
+    // Whether the plugin is on another PC, where every line shares the way with the game.
+    bool remote() const { return remote_; }
+    // Prefers this one whenever its server has the plugin. Outlives the bridge.
+    void set_game_link(GameLink* link) { game_ = link; }
     bool send_line(const std::string& line);
     void close();
     // Overrides the port; used by tests.
     void set_port(uint16_t port) { port_ = port; }
 
 private:
+    std::vector<std::string> poll_tcp(uint64_t now_ms);
     enum class State { Idle, Connecting, Ready };
     bool start_connect();
 
+    GameLink* game_ = nullptr;
+    bool remote_ = false;
+    int world_ = 0;  // which of the game's connections, 0 for none
     uintptr_t socket_;
     State state_ = State::Idle;
     uint64_t next_attempt_ms_ = 0;

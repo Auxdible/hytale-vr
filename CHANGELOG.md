@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Friends who join your world in VR get all that needs the server plugin too:
+  everyone sees their head and arms move, and crafting by hand, the backpack,
+  climbing, throwing and real item models work for them. Several can play in VR
+  at once. Before, all of it was only for the player on the host's own PC. There's
+  nothing to set up, but host and friends need this same build. Tried with
+  Hytale's network library and server code, not in the game yet.
 - Mana shows on your wrist too, under health and stamina. Needs the server plugin
   of this same build. Not tried in a headset yet.
 - Gliders fly level with your hands in a relaxed hold, pointing about 35 degrees
@@ -183,9 +189,7 @@
   Hytale's items were checked against their models. A grip you moved yourself
   stays where you put it. Not tried in a headset yet.
 - Other players see your arms move: wave, point or hold something up, and your
-  character does it too. They need no mod. It works in worlds your own PC hosts,
-  so friends who join you see you; in a world someone else hosts, they don't yet.
-  Your left wrist isn't shown. "Other players see your arms
+  character does it too. They need no mod. Your left wrist isn't shown. "Other players see your arms
   move" (VR menu) turns it off. Needs the server plugin. Not tried in the game yet.
 - Use blocks by grabbing them: squeeze either grip with your hand at a door,
   chest, bench, lamp or a lever that does something, and it's used, whatever you

@@ -32,18 +32,16 @@ final class TeleportHandler {
     /** Time between jumps. */
     static final long COOLDOWN_NANOS = 400_000_000L;
 
-    private static long lastJump = System.nanoTime() - COOLDOWN_NANOS;
+    private long lastJump = System.nanoTime() - COOLDOWN_NANOS;
     /** The client's axes, from the last time your look told them apart (see AxisMapping.findClear). */
-    private static AxisMapping axes;
-
-    private TeleportHandler() {}
+    private AxisMapping axes;
 
     /**
      * Must run on the player's world thread. For an arc: "ok time x y z" with
      * where the feet would go from the eye in the client's axes, "no time", or
      * "walk" when the stick should walk as usual. For a jump: "ok" or "no why".
      */
-    static String handle(PlayerRef playerRef, World world, TeleportMessage message) {
+    String handle(PlayerRef playerRef, World world, TeleportMessage message) {
         final boolean jump = message.jump();
         final Ref<EntityStore> player = playerRef.getReference();
         if (player == null || !player.isValid()) return jump ? "no player" : "walk";

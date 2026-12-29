@@ -37,14 +37,14 @@ final class BoatOars {
             "Oar_L", "Oar_Shaft_Left--C1", "Oar_Paddle_Left--C2", "Oar_Shaft_Left--C3", "Oar_Paddle_Left--C4",
             "Oar_R", "Oar_Shaft_Right--C1", "Oar_Paddle_Right--C2", "Oar_Paddle_Right--C3", "Oar_Shaft_Right--C4"};
 
-    private boolean registered;
+    private static volatile boolean registered;
     /** The boat this player's game shows without oars. */
     private PlayerRef viewer;
     private Ref<EntityStore> hidden;
     private ModelComponent hiddenModel;
 
     /** Adds the animation to the files every game gets when it joins, so this has to run while the server starts. */
-    synchronized void register() {
+    static void register() {
         CommonAssetRegistry.addCommonAsset("HytaleVR", file());
         registered = true;
     }

@@ -3,6 +3,8 @@
 
 #include "plugin_bridge.h"
 
+#include "core/game_link.h"
+
 #include <cstdio>
 #include <utility>
 
@@ -183,6 +185,7 @@ bool PluginBridge::start_connect() {
 }
 
 bool PluginBridge::send_line(const std::string& line) {
+    if (remote_) return game_->send(line);
     if (state_ != State::Ready) return false;
     // Messages are tiny, so a short send means the link is unhealthy: drop it
     // and let poll() reconnect rather than queueing stale swings.
@@ -195,6 +198,30 @@ bool PluginBridge::send_line(const std::string& line) {
 }
 
 std::vector<std::string> PluginBridge::poll(uint64_t now_ms) {
+    const int world = game_ ? game_->world(now_ms) : 0;
+    if (world != world_) {
+        // Another plugin: be without one for a moment, so nothing is kept from the last.
+        world_ = world;
+        const bool had = connected();
+        close();
+        remote_ = false;
+        if (had) return {};
+    }
+    if (world_ == 0) return poll_tcp(now_ms);
+    if (!remote_) {
+        game_->forget_lines();
+        remote_ = game_->send(format_hello_message(role_));
+        return {};
+    }
+    std::vector<std::string> lines;
+    for (std::string& text : game_->take()) {
+        text += '\n';
+        for (std::string& line : take_lines(text)) lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
+std::vector<std::string> PluginBridge::poll_tcp(uint64_t now_ms) {
     if (!winsock_ready_) return {};
     if (state_ == State::Idle) {
         if (now_ms < next_attempt_ms_) return {};

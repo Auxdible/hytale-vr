@@ -62,6 +62,7 @@
 #include "input.h"
 #include "item_models.h"
 #include "log.h"
+#include "net_hooks.h"
 #include "plugin_bridge.h"
 #include "sdl_hooks.h"
 #include "stereo.h"
@@ -931,7 +932,8 @@ void send_body(const Settings& s) {
     const uint64_t tick = GetTickCount64();
     Mat4 engine_view;
     Vec3 look, engine_position;
-    if (!s.show_hands_to_others || tick - sent < 10 || !plugin().connected() || !g_world_frame || !g_hmd_valid ||
+    if (!s.show_hands_to_others || !plugin().connected() ||
+        tick - sent < (plugin().remote() ? 30u : 10u) || !g_world_frame || !g_hmd_valid ||
         !stereo::engine_camera(engine_view, look, engine_position))
         return;
     sent = tick;

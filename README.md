@@ -37,9 +37,10 @@ shader mods do, and adds an in-game VR menu.
   pushes its own side, and rowing harder goes up to sprint speed. Your view turns
   with the boat (needs the server plugin). The stick still steers, too.
   Hold A to get out.
-- **Other players see you move.** Nod, wave, point or hold something up in a
-  world your PC hosts, and everyone there sees your character do it, without any
-  mod on their side (needs the server plugin). Your left wrist isn't shown, slow
+- **Everyone in VR is seen moving.** Nod, wave, point or hold something up, and
+  everyone in the world sees your character do it, without any mod on their side.
+  That goes for the host and for friends who join in VR, several at once. The
+  host's world needs the server plugin. Your left wrist isn't shown, slow
   arm movements go in small steps, and a held item is always in your character's
   right hand.
 - **Vibration.** The controllers buzz as you swing, draw a bow, and take damage
@@ -52,12 +53,17 @@ shader mods do, and adds an in-game VR menu.
 
 ## What's next
 
-- Held items drawn from their own models on servers other people host; the
-  plugin only talks to a game on the same PC, so there Hytale draws them.
-- Showing your arms to other players in worlds someone else hosts, for the same
-  reason.
 - Polish from testing: performance, transparency (water, glass) in the right
   eye, and the HUD layout.
+
+## Playing with friends
+
+The server plugin works for everyone in VR in a world, not only its host. The
+host's PC needs the plugin, and each VR player this mod, all from the same build.
+There's nothing to set up: the mod and the plugin talk through Hytale's own
+connection. With it, friends in VR get what the host gets, crafting by hand and
+the backpack included. On a server without the plugin, VR still works as
+described here, less what needs the plugin.
 
 ## Install
 

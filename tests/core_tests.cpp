@@ -11,6 +11,7 @@
 #include "../src/core/held_map.h"
 #include "../src/core/map_controls.h"
 #include "../src/core/held_moves.h"
+#include "../src/core/game_link.h"
 #include "../src/core/gaze_cull.h"
 #include "../src/core/glyphs.h"
 #include "../src/core/guard_pose.h"
@@ -102,6 +103,90 @@ void test_screen_placement_and_hits() {
     check(near(turned.center.x, 2.0f) && near(turned.center.z, 0), "turned screen placed along +X");
     ScreenHit right = hit_screen(turned, {0, 1.7f, 1.0f}, {1, 0, 0});
     check(right.hit && right.u > 0.5f, "turned screen keeps right on the user's right");
+}
+
+// A packet as Hytale's connection carries it.
+std::string game_packet(uint32_t number, const std::string& body) {
+    std::string packet;
+    for (const uint32_t value : {static_cast<uint32_t>(body.size()), number})
+        for (int shift = 0; shift < 32; shift += 8) packet += static_cast<char>(value >> shift & 255);
+    return packet + body;
+}
+
+// The plugin's line, inside the animation it sends.
+std::string plugin_packet(const std::string& line) {
+    std::string body(14, '\1');
+    body += static_cast<char>(sizeof(hvr::kGameLinkMark) - 1);
+    body += hvr::kGameLinkMark;
+    size_t length = line.size();
+    for (; length >= 128; length >>= 7) body += static_cast<char>((length & 127) | 128);
+    return game_packet(162, body + static_cast<char>(length) + line);
+}
+
+void test_game_link() {
+    using namespace hvr;
+    const auto bytes = [](const std::string& text) { return reinterpret_cast<const uint8_t*>(text.data()); };
+    GameLink link;
+    const int one = 0, two = 0;
+    const void *here = &one, *there = &two;
+    int64_t room = 1 << 20;
+    std::string wire;
+    const auto send = [&](const void* connection) {
+        link.before_send(connection, [&] { return room; }, [&](const uint8_t* data, size_t size) {
+            wire.append(reinterpret_cast<const char*>(data), size);
+            return static_cast<int64_t>(size);
+        });
+    };
+    const auto hear = [&](const void* connection, const std::string& text, uint64_t now, size_t piece) {
+        for (size_t at = 0; at < text.size(); at += piece)
+            link.received(connection, 0, bytes(text) + at, static_cast<int64_t>(std::min(piece, text.size() - at)), now);
+    };
+
+    check(!link.send("HELLO\n"), "nothing goes to a server that didn't ask");
+    hear(here, game_packet(9, std::string(5000, 'x')) + game_packet(3, "") + plugin_packet("AIM none none"), 100, 7);
+    check(link.world(100) == 0 && link.take().empty(), "no link before LINK");
+    hear(here, plugin_packet("LINK 219 0101") + plugin_packet("HELLO " + std::string(900, 'h')), 100, 3);
+    const int first = link.world(100);
+    check(first != 0, "linked");
+    const auto lines = link.take();
+    check(lines.size() == 1 && lines[0] == "HELLO " + std::string(900, 'h'), "a line in pieces, with a long length");
+
+    // Ours wait until Hytale's packet is whole, and until they fit.
+    const std::string own = game_packet(108, std::string(40, 'o'));
+    link.sent(here, 0, bytes(own), 20);
+    check(link.send("A\n") && link.send("B\n"), "takes lines");
+    send(here);
+    check(wire.empty(), "not inside a packet of Hytale's");
+    link.sent(here, 0, bytes(own) + 20, static_cast<int64_t>(own.size()) - 20);
+    room = 10;
+    send(here);
+    check(wire.empty(), "not half a packet");
+    room = 1 << 20;
+    send(there);
+    check(wire.empty(), "not to another connection");
+    send(here);
+    check(wire == game_packet(219, std::string("\1\1\15") + "HytaleVR>A\nB\n"), "both lines in one packet");
+    send(here);
+    check(wire.size() == 8 + 2 + 1 + 13, "once");
+
+    hear(here, plugin_packet("LINK 219 0101"), 200, 1000);
+    check(link.world(200) == first, "the same server says it again in the next world");
+    link.received(here, 4, bytes(own), 5, 300);
+    check(link.world(200 + 5000) == 0, "a connection gone quiet has ended");
+    hear(there, plugin_packet("LINK 220 "), 6000, 1000);
+    check(link.world(6000) != 0 && link.world(6000) != first, "another server is another world");
+    link.closed(there);
+    check(link.world(6000) == 0 && !link.send("C\n"), "over when the connection is");
+
+    PacketStream broken;
+    broken.feed(bytes(std::string(8, '\xff')), 8, [](const char*, size_t) {});
+    check(!broken.between(), "leaves alone what isn't packets");
+    LinkPacket packet;
+    check(!packet.read("LINK 219 01x1") && !packet.read("LINK 219 011") && !packet.read("LINK  01") &&
+              !packet.read("LINK 99999 01") && !packet.read("AIM 1 01"),
+          "refuses a LINK it can't read");
+    std::string text;
+    check(!read_link_text("HytaleVR>\x20short", 15, text), "refuses a text that isn't all there");
 }
 
 void test_held_map() {
@@ -3830,6 +3915,7 @@ int main() {
     test_wall_fade();
     test_text_entry();
     test_offhand();
+    test_game_link();
     test_radial();
     test_damage_buzz();
     test_teleport();

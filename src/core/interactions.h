@@ -126,7 +126,7 @@ inline constexpr Interaction kInteractions[] = {
      &Settings::crossbow_string_reload},
 
     {"Playing with others", "Other players see your arms move",
-     "Wave, point or hold something up. They need no mod, but the world has to be hosted on your PC.",
+     "Wave, point or hold something up. They need no mod. The world you play in needs the server plugin.",
      &Settings::show_hands_to_others},
 };
 

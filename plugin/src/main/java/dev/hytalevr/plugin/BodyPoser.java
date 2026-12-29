@@ -54,6 +54,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.joml.Vector3d;
 
 /**
@@ -92,7 +93,8 @@ final class BodyPoser {
     }
 
     private final Map<UUID, Viewer> viewers = new HashMap<>();
-    private Map<String, AnimationSet> poses;
+    /** The same for every player. */
+    private static volatile Map<String, AnimationSet> poses;
     private final ArmPlan right = new ArmPlan(), left = new ArmPlan();
     private int wrist = -1;
     private Bearing bearing = new Bearing();
@@ -102,7 +104,7 @@ final class BodyPoser {
     private PlayerRef posed;
 
     /** Adds the poses to the files every game gets when it joins, so this has to run while the server starts. */
-    synchronized void register() {
+    static void register() {
         for (Made file : makeFiles()) CommonAssetRegistry.addCommonAsset("HytaleVR", file);
         poses = makePoses();
     }
@@ -399,13 +401,16 @@ final class BodyPoser {
      * without us.
      */
     static final class Ticks extends EntityTickingSystem<EntityStore> {
-        private final BodyPoser poser;
+        private final Function<PlayerRef, BodyPoser> posers;
         private final Consumer<Throwable> onFailure;
         private boolean failed;
 
-        /** @param onFailure told once, when the player's body goes back to Hytale's */
-        Ticks(BodyPoser poser, Consumer<Throwable> onFailure) {
-            this.poser = poser;
+        /**
+         * @param posers a player's own, or null when they aren't in a headset
+         * @param onFailure told once, when bodies go back to Hytale's
+         */
+        Ticks(Function<PlayerRef, BodyPoser> posers, Consumer<Throwable> onFailure) {
+            this.posers = posers;
             this.onFailure = onFailure;
         }
 
@@ -434,6 +439,9 @@ final class BodyPoser {
                 CommandBuffer<EntityStore> commands) {
             if (failed) return;
             try {
+                final PlayerRef player = chunk.getComponent(index, PlayerRef.getComponentType());
+                final BodyPoser poser = player != null ? posers.apply(player) : null;
+                if (poser == null) return;
                 final TransformComponent transform = chunk.getComponent(index, TransformComponent.getComponentType());
                 if (transform != null) poser.tick(chunk.getReferenceTo(index), transform, store);
             } catch (RuntimeException | LinkageError e) {

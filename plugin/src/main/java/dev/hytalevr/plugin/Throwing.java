@@ -53,11 +53,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import org.joml.Vector3d;
 
 /**
@@ -77,7 +77,8 @@ final class Throwing {
 
     /** Looked up once per item: it's asked about many times a second. */
     private static final Map<Item, Optional<Throw>> THROWS = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Map<String, ThrowPace> PACES = new HashMap<>();
+    /** By player and item: each has an arm of their own, and worlds run side by side. */
+    private static final Map<String, ThrowPace> PACES = new ConcurrentHashMap<>();
 
     private Throwing() {}
 
@@ -192,7 +193,7 @@ final class Throwing {
         final Item item = held != null ? held.getItem() : null;
         if (item == null || !canThrow(player, store, item, SwingHandler.heldKind(held))) return "none";
         final Throw thrown = find(player, store, item).orElseThrow();
-        final ThrowPace pace = PACES.computeIfAbsent(item.getId(), id -> new ThrowPace());
+        final ThrowPace pace = PACES.computeIfAbsent(playerRef.getUuid() + item.getId(), id -> new ThrowPace());
         if (!pace.take(System.nanoTime() * 1e-9, thrown.inARow, thrown.secondsEach)) return "wait";
 
         final double[] hand = mapping.apply(message.origin());

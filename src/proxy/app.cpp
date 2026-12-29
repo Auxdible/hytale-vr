@@ -19,6 +19,7 @@
 #include "internal.h"
 #include "log.h"
 #include "menu.h"
+#include "net_hooks.h"
 #include "sdl_hooks.h"
 #include "stereo.h"
 #include "ui_files.h"
@@ -282,6 +283,7 @@ void before_swap(HDC dc) {
 
     HWND hwnd = WindowFromDC(dc);
     sdl::install();
+    net::install();
     if (g_settings.draw_at_gaze) gaze_cull::install();
     sdl::set_window(hwnd);
     input::set_target(hwnd);

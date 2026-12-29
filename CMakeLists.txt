@@ -63,6 +63,7 @@ add_library(hytalevr_proxy SHARED
     src/proxy/item_models.cpp
     src/proxy/log.cpp
     src/proxy/menu.cpp
+    src/proxy/net_hooks.cpp
     src/proxy/plugin_bridge.cpp
     src/proxy/proxy.cpp
     src/proxy/sdl_hooks.cpp

@@ -1,0 +1,29 @@
+package dev.hytalevr.plugin;
+
+import com.hypixel.hytale.server.core.universe.PlayerRef;
+
+/** One player in a headset, with all that has to be remembered for them alone. */
+final class VrPlayer {
+    final PlayerRef ref;
+    /** Their mod, once it asked where the hand aims, which only the one in the world does. */
+    volatile BridgeServer.Client playing;
+    final QuickBow quickBow = new QuickBow();
+    final Strikes strikes = new Strikes();
+    final AnvilCraft anvil = new AnvilCraft();
+    final Backpack backpack = new Backpack();
+    final BodyPoser body = new BodyPoser();
+    final BoatOars oars = new BoatOars();
+    final StepGuard steps = new StepGuard();
+    final MoveHandler moves = new MoveHandler();
+    final TeleportHandler teleports = new TeleportHandler();
+
+    VrPlayer(PlayerRef ref) {
+        this.ref = ref;
+    }
+
+    /** Tells their mod something it didn't ask for. */
+    void tell(String line) {
+        final BridgeServer.Client client = playing;
+        if (client != null) client.send(line);
+    }
+}
