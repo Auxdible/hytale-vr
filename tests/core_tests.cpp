@@ -2500,6 +2500,20 @@ void test_item_models() {
             "children": []})";
         const held::HeldItem banner = make_item("item", attachment("R-Attachment", {0, 0, 0}, sheet));
         check(near(posed(banner).center().x, 0) && banner.rests, "a sheet seen edge on isn't a stick");
+        // A pickaxe's own grip is near the end of its handle.
+        const std::string handle = box_part("Handle", {0, 17, 0}, {0, 0, 0}, {4, 68, 4});
+        const auto tool = [&](const char* set, float head_y) {
+            held::HeldItem item = make_item("tool", attachment("R-Attachment", {0, 0, 0}, handle + "," +
+                                                               box_part("Head", {0, head_y, 0}, {0, 0, 0}, {8, 10, 50})));
+            item.info.set = set;
+            item.settle(8.0f / 7.0f);
+            return item;
+        };
+        const held::HeldItem pickaxe = tool("Pickaxe", 44);
+        check(near(pickaxe.raised.y, -11) && near(pickaxe.tail, 28), "a pickaxe is held higher up, with room for both hands");
+        check(near(tool("Sword", 44).raised.y, 0), "a sword at its hilt");
+        const float low_head = tool("Pickaxe", 20).raised.y;
+        check(low_head < 0 && low_head > -6, "and never on its head");
         const held::HeldItem axe =
             make_item("tool", attachment("R-Attachment", {0, 0, 0}, box_part("Handle", {0, 10, 0}, {0, 0, 0}, {4, 60, 4})));
         check(length(axe.regrip) < 0.01f, "what's already in the hand stays");
@@ -2728,15 +2742,18 @@ void test_two_hands() {
     // A grip moved before items were brought to the hand leaves the item where it was put.
     {
         const std::string old = "1157136539:25.8/-21.3/-2.0/0.0/0/0.0/0.0/0.0/0.0/0.0/0.0/0.0";
-        const GripEdit was = grip_edit(old, 1157136539), now = keep_place(was, {-26, 16, 1});
-        check(!was.regripped && near(now.grip.x, -0.2f) && near(now.grip.y, -5.3f) && near(now.grip.z, -1), "an old grip is carried over");
+        const GripEdit was = grip_edit(old, 1157136539), now = keep_place(was, {-26, 16, 1}, {});
+        check(was.since == 0 && near(now.grip.x, -0.2f) && near(now.grip.y, -5.3f) && near(now.grip.z, -1), "an old grip is carried over");
         std::string edits = old;
         set_grip_edit(edits, 1157136539, now);
-        const GripEdit again = keep_place(grip_edit(edits, 1157136539), {-26, 16, 1});
-        check(again.regripped && near(again.grip.x, -0.2f), "once");
+        const GripEdit again = keep_place(grip_edit(edits, 1157136539), {-26, 16, 1}, {});
+        check(again.since == 2 && near(again.grip.x, -0.2f), "once");
         GripEdit tilted;
-        tilted.tilt = 10, tilted.regripped = false;
-        check(near(keep_place(tilted, {-26, 16, 1}).grip.x, 0), "and one only tilted goes to the hand");
+        tilted.tilt = 10, tilted.since = 0;
+        check(near(keep_place(tilted, {-26, 16, 1}, {}).grip.x, 0), "and one only tilted goes to the hand");
+        GripEdit newer;
+        newer.grip = {0, 5, 0}, newer.since = 1;
+        check(near(keep_place(newer, {-26, 16, 1}, {0, -10, 0}).grip.y, -5), "one made in between only takes the handle's move");
     }
     // The other hand goes under a gun's front, clear of its magazine.
     {

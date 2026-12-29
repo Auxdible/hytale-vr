@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pickaxes, axes, shovels, hoes, battleaxes and maces are held higher up the
+  handle, a little under its middle, instead of near its end. That leaves room
+  for your other hand below, for a two-handed swing. Your hand stops short of the
+  head, and a grip you moved yourself stays where you put it. Not tried in a
+  headset yet.
 - Rowing takes you along with the boat. The view stayed fixed in your room while
   the oars moved the boat, and you fell behind out of it. You now sit in the seat
   as you get in, and can lean up to half a block from it. Not tried in a headset

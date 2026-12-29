@@ -183,6 +183,41 @@ bool to_touch(const std::vector<Bounds>& cells, const Fist& f, bool handled, Vec
     return true;
 }
 
+// What's swung by a long handle: a second hand goes under the first. Clubs are
+// Hytale's one-handed maces.
+bool long_handled(const ItemInfo& info) {
+    if (info.kind != "tool" && info.kind != "farm" && info.kind != "weapon") return false;
+    for (const char* set : {"Pickaxe", "Hatchet", "Shovel", "Hoe", "Battleaxe", "Mace"})
+        if (info.set == set) return true;
+    return info.set.size() >= 3 && info.set.compare(info.set.size() - 3, 3, "Axe") == 0;
+}
+
+// The way from the hand up a long handle to where it's held for a swing with
+// both hands, 0 when it's there already. It stops short of the head, and
+// follows a handle that bends.
+Vec3 up_the_handle(const std::vector<Bounds>& cells, const Fist& f) {
+    constexpr float part = 0.42f, furthest = 18, thickest = 14, below_head = 2;
+    Bounds all;
+    for (const Bounds& b : cells) all.add(b.low), all.add(b.high);
+    if (all.empty()) return {};
+    const float half = (f.high.y - f.low.y) * 0.5f, target = std::min(all.low.y + part * all.extent().y, furthest);
+    const auto around = [&](float low, float high) {
+        Bounds at;
+        for (const Bounds& b : cells)
+            if (b.low.y < high && b.high.y > low) at.add(b.low), at.add(b.high);
+        return at;
+    };
+    const Vec3 start = around(-1, 1).center();
+    Vec3 up;
+    for (float y = 1; y <= target; ++y) {
+        const Bounds here = around(y - 1, y + 1), fist = around(y - half, y + half + below_head);
+        if (here.empty() || std::max(fist.extent().x, fist.extent().z) > thickest) break;
+        const Vec3 aside = here.center() - start;
+        up = {aside.x, y, aside.z};
+    }
+    return up;
+}
+
 Bounds biggest(const HeldItem& item, const std::vector<Mat4>& frames) {
     Bounds best;
     float most = -1;
@@ -552,7 +587,7 @@ void HeldItem::settle(float fist_unit) {
     // Some models' own grip leaves them in the air beside the hand: many foods,
     // shelves, trapdoors and signs, and armor in separate pieces. In Hytale you
     // hardly see it, but in VR nothing holds them.
-    regrip = {};
+    regrip = raised = {};
     if (!info.vr.has_grip && info.vr.rest < 0 && !aimed && !bow && kind != "glider") {
         const std::vector<Bounds> parts = shown_parts(*this, frames, true, 1);
         const std::vector<Bounds> solid = shown_parts(*this, frames, false, 4), cells = shown_parts(*this, frames, true, 4);
@@ -572,6 +607,11 @@ void HeldItem::settle(float fist_unit) {
             if (!handle && length(regrip) > 0.01f) rests = true;
         }
         shift(hold, regrip);
+        // Hytale holds long handles near their end, in one hand.
+        if (handle && !rests && long_handled(info)) {
+            raised = Vec3{} - up_the_handle(shown_parts(*this, frames, false, 6), fist_at);
+            shift(hold, raised);
+        }
     }
 
     bounds = measure();

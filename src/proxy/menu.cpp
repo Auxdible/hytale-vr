@@ -192,7 +192,7 @@ bool grip_areas(Settings& s) {
     }
     session::show_grip_areas();
     if (!held.name.empty()) hint(held.name.c_str());
-    GripEdit edit = keep_place(grip_edit(s.item_grips, held.key), held.regrip);
+    GripEdit edit = keep_place(grip_edit(s.item_grips, held.key), held.regrip, held.raised);
     bool changed = false;
     const auto place = [&](const char* id, Vec3& at, float most) {
         ImGui::PushID(id);
