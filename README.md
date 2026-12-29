@@ -103,7 +103,7 @@ puts it back.
 | Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull up until you look over a ledge, and you get up on it, also when you let go there |
 | In water, pull your hands back or down | Swim where you look, or up |
 | Gliding, lower one hand | Turn that way |
-| Gliding, tip both hands down or up | Dive, or slow down |
+| Gliding, point both hands ahead, or pull them well back | Dive, or slow down (a relaxed hold flies level) |
 | Other hand's grip, on the yellow area of a weapon or tool | Hold it with both hands: both point it, until you let go |
 | Right trigger on a bow's yellow string | Take the string; pull back, let go to shoot |
 | Right trigger behind a shoulder, with a bow out | Take an arrow; keep the trigger down and bring it to the string |

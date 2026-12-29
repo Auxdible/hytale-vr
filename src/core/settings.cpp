@@ -86,6 +86,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("row_power", s.row_power);
     visit("turn_with_boat", s.turn_with_boat);
     visit("glider_lean", s.glider_lean);
+    visit("glider_level", s.glider_level);
     visit("move_with", s.move_with);
     visit("seated", s.seated);
     visit("real_crouch", s.real_crouch);
@@ -214,6 +215,7 @@ void clamp(Settings& s) {
     s.item_size = std::clamp(s.item_size, 0.2f, 2.0f);
     s.item_tilt = std::clamp(s.item_tilt, -90.0f, 90.0f);
     s.item_turn = std::clamp(s.item_turn, -180.0f, 180.0f);
+    s.glider_level = std::clamp(s.glider_level, 0.0f, 70.0f);
     s.grip_tilt = std::clamp(s.grip_tilt, -90.0f, 90.0f);
     s.grip_turn = std::clamp(s.grip_turn, -180.0f, 180.0f);
     s.bow_grip = std::clamp(s.bow_grip, -0.5f, 0.5f);

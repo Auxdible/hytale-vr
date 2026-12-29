@@ -34,7 +34,8 @@ inline constexpr Interaction kInteractions[] = {
      "In water, pull your hands back to swim where you look, or down to go up. The stick swims too.",
      &Settings::swim_strokes},
     {"Moving", "Fly gliders with your body",
-     "Lower one hand to turn that way, tip your hands down to dive and up to slow down. Off, the stick flies them.",
+     "Lower one hand to turn that way. A relaxed hold flies level: point your hands ahead to dive, or pull them "
+     "well back to slow down. Off, the stick flies them.",
      &Settings::glider_lean},
     {"Moving", "Row boats with the oars",
      "Squeeze a grip with your hand on an oar. Hands up puts its blade in the water: push both ahead to go, one to turn, "
