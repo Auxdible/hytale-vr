@@ -25,7 +25,10 @@ struct GripEdit {
     Vec3 second_at;         // where
     float second_longer = 0;
     Vec3 spot;              // a bow's string, or where a crossbow is reloaded
-    bool regripped = true;  // made since items are brought to the hand (HeldItem::regrip)
+    // What it was made since: 1 items being brought to the hand
+    // (HeldItem::regrip), 2 long handles being held higher up (raised).
+    static constexpr int kNow = 2;
+    int since = kNow;
 
     bool second_moved() const { return length(second_at) > 0.01f || second_longer > 0.01f; }
     bool empty() const {
@@ -35,8 +38,8 @@ struct GripEdit {
 };
 
 // Settings::item_grips: "item:numbers" pairs separated by commas, an item by
-// its number in item_fixes, the numbers separated by slashes. The 13th came
-// with HeldItem::regrip: 1 on every edit made since.
+// its number in item_fixes, the numbers separated by slashes. The 13th is
+// GripEdit::since.
 inline GripEdit grip_edit(const std::string& edits, int item) {
     GripEdit edit;
     const std::string key = std::to_string(item) + ":";
@@ -63,7 +66,7 @@ inline GripEdit grip_edit(const std::string& edits, int item) {
     edit.second_at = {v[5], v[6], v[7]};
     edit.second_longer = std::max(v[8], 0.0f);
     edit.spot = {v[9], v[10], v[11]};
-    edit.regripped = v[12] > 0.5f;
+    edit.since = std::clamp(static_cast<int>(v[12]), 0, GripEdit::kNow);
     return edit;
 }
 
@@ -82,17 +85,21 @@ inline void set_grip_edit(std::string& edits, int item, const GripEdit& edit) {
         std::snprintf(text, sizeof(text), "%.1f/%.1f/%.1f/%.1f/%d/%.1f/%.1f/%.1f/%.1f/%.1f/%.1f/%.1f/%d", edit.grip.x,
                       edit.grip.y, edit.grip.z, edit.tilt, edit.second, edit.second_at.x, edit.second_at.y,
                       edit.second_at.z, edit.second_longer, edit.spot.x, edit.spot.y, edit.spot.z,
-                      edit.regripped ? 1 : 0);
+                      edit.since);
         kept += (kept.empty() ? "" : ",") + key + text;
     }
     edits = kept;
 }
 
-// An edit from before items were brought to the hand, made to fit how they are
-// now: where you put an item, it stays. regrip: how far it was brought, cm.
-inline GripEdit keep_place(GripEdit edit, Vec3 regrip) {
-    if (!edit.regripped && length(edit.grip) > 0.01f) edit.grip = edit.grip + regrip;
-    edit.regripped = true;
+// An edit from before the mod moved an item by itself, made to fit how it is
+// now: where you put an item, it stays. regrip and raised: how far it was moved,
+// cm (see GripEdit::since).
+inline GripEdit keep_place(GripEdit edit, Vec3 regrip, Vec3 raised) {
+    if (length(edit.grip) > 0.01f) {
+        if (edit.since < 1) edit.grip = edit.grip + regrip;
+        if (edit.since < 2) edit.grip = edit.grip + raised;
+    }
+    edit.since = GripEdit::kNow;
     return edit;
 }
 

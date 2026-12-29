@@ -52,7 +52,7 @@ int eye_pixels();         // how many pixels SteamVR wants in each eye's image (
 // your own changes.
 struct HeldGrips {
     int key = 0;        // its number in item_grips, 0 when nothing is held
-    Vec3 regrip;        // see keep_place
+    Vec3 regrip, raised;  // see keep_place
     std::string name;   // empty when Hytale draws it
     bool two_handed = false;   // your other hand can hold it by itself
     bool bow = false, crossbow = false;
