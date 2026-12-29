@@ -83,7 +83,7 @@ inline constexpr Interaction kInteractions[] = {
      nullptr, 0, false},
     {"Items", "Raise a spyglass to your eye", "It zooms while you look through it.",
      &Settings::raise_spyglass},
-    {"Items", "Health, stamina and time on your wrist", "Turn the back of your other wrist to your eyes, like a watch.",
+    {"Items", "Health, stamina, mana and time on your wrist", "Turn the back of your other wrist to your eyes, like a watch.",
      &Settings::wrist_display},
 
     {"Fighting", "Swing to hit", "Off, only the trigger attacks.", &Settings::swing_to_hit, nullptr, 0, false},

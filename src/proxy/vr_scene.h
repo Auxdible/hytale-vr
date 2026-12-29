@@ -102,7 +102,7 @@ struct SceneView {
     Mat4 ammo_model;
     const AmmoPicture* ammo_picture = nullptr;
     uint64_t ammo_serial = 0;  // changes with the picture
-    // Health, stamina and the time, on the back of your wrist.
+    // Health, stamina, mana and the time, on the back of your wrist.
     bool wrist = false;
     Mat4 wrist_model;
     const AmmoPicture* wrist_picture = nullptr;

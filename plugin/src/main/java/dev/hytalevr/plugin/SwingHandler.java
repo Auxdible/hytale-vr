@@ -378,6 +378,8 @@ final class SwingHandler {
             if (health != null) state.append(HeldKinds.healthFlag(health.get(), health.getMax()));
             final EntityStatValue stamina = stats != null ? stats.get(DefaultEntityStatTypes.getStamina()) : null;
             if (stamina != null) state.append(HeldKinds.staminaFlag(stamina.get(), stamina.getMax()));
+            final EntityStatValue mana = stats != null ? stats.get(DefaultEntityStatTypes.getMana()) : null;
+            if (mana != null) state.append(HeldKinds.manaFlag(mana.get(), mana.getMax()));
         } catch (RuntimeException | LinkageError e) {
             // Only the damage buzz and the wrist display need it, so the rest still goes out without.
         }

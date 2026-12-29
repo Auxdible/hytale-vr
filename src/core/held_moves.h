@@ -31,6 +31,7 @@ struct HeldState {
     float health = -1;       // "hp<health>/<max>", or -1 and 0 when the plugin doesn't say
     float max_health = 0;
     float stamina = -1, max_stamina = 0;  // "stamina<now>/<max>", likewise
+    float mana = -1, max_mana = 0;        // "mana<now>/<max>", likewise
     int minutes = -1;                     // "time<minutes since midnight>", -1 when it doesn't say
 };
 
@@ -71,6 +72,7 @@ inline HeldState parse_held(const std::string& text) {
         }
         else if (flag.rfind("hp", 0) == 0) read_level(flag, 2, state.health, state.max_health);
         else if (flag.rfind("stamina", 0) == 0) read_level(flag, 7, state.stamina, state.max_stamina);
+        else if (flag.rfind("mana", 0) == 0) read_level(flag, 4, state.mana, state.max_mana);
         else if (flag.rfind("time", 0) == 0 && flag.size() > 4) state.minutes = std::atoi(flag.c_str() + 4);
         at = next;
     }

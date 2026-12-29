@@ -64,6 +64,12 @@ final class HeldKinds {
         return String.format(Locale.ROOT, "+stamina%.1f/%.1f", Math.max(stamina, 0f), max);
     }
 
+    /** "+mana&lt;now&gt;/&lt;max&gt;", likewise. */
+    static String manaFlag(float mana, float max) {
+        if (!Float.isFinite(mana) || !Float.isFinite(max) || max <= 0) return "";
+        return String.format(Locale.ROOT, "+mana%.1f/%.1f", Math.max(mana, 0f), max);
+    }
+
     /** "+time&lt;minutes since midnight&gt;" in the world, for the same. */
     static String timeFlag(int hour, int minute) {
         return "+time" + (hour * 60 + minute);

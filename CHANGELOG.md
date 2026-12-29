@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mana shows on your wrist too, under health and stamina. Needs the server plugin
+  of this same build. Not tried in a headset yet.
 - Gliders fly level with your hands in a relaxed hold, pointing about 35 degrees
   up. Pointing them straight ahead dives, without bending your wrists, and only
   pulling them well back slows you down. Before, level was however you held your

@@ -1,4 +1,4 @@
-// The display on your wrist: health, stamina and the time of day, shown while
+// The display on your wrist: health, stamina, mana and the time of day, shown while
 // you turn the back of your wrist to your eyes, like a watch. Platform-free.
 #pragma once
 
@@ -17,11 +17,11 @@ namespace hvr {
 // What it says, in the steps it's drawn in, so it's only drawn again when that changes.
 struct WristFace {
     static constexpr int kBar = 56;  // steps in a full bar
-    int health = -1, stamina = -1;   // numbers, or -1 when the plugin doesn't say
-    int health_bar = 0, stamina_bar = 0;
+    int health = -1, stamina = -1, mana = -1;  // numbers, or -1 when the plugin doesn't say
+    int health_bar = 0, stamina_bar = 0, mana_bar = 0;
     int minutes = -1;                // since midnight, in tens
 
-    bool empty() const { return health < 0 && stamina < 0 && minutes < 0; }
+    bool empty() const { return health < 0 && stamina < 0 && mana < 0 && minutes < 0; }
     bool low() const { return health >= 0 && health_bar * 4 <= kBar; }
     bool operator==(const WristFace&) const = default;
 };
@@ -36,6 +36,7 @@ inline WristFace wrist_face(const HeldState& held) {
     };
     fill(held.health, held.max_health, face.health, face.health_bar);
     fill(held.stamina, held.max_stamina, face.stamina, face.stamina_bar);
+    fill(held.mana, held.max_mana, face.mana, face.mana_bar);
     if (held.minutes >= 0) face.minutes = held.minutes % 1440 / 10 * 10;
     return face;
 }
@@ -48,15 +49,15 @@ inline std::string clock_text(int minutes) {
 }
 
 // Hytale's own bars as on its HUD: the heart before a long health bar, and the
-// thinner stamina bar with its bolt. The numbers stand on them.
+// thinner stamina bar with its bolt, then mana. The numbers stand on them.
 inline AmmoPicture draw_wrist(const WristFace& face) {
     using ui::Color;
     if (face.empty()) return {};
     constexpr float kPad = 12, kIcon = 30, kGap = 5, kRow = 34, kSize = 24, kNumber = 22, kScale = 2;
-    const std::string health = std::to_string(face.health), stamina = std::to_string(face.stamina);
+    const std::string health = std::to_string(face.health), stamina = std::to_string(face.stamina), mana = std::to_string(face.mana);
     const auto width_of = [](const std::string& text) { return ui::text_width(text, ui::Font::Bold, kNumber); };
     constexpr float kLong = 176;  // a bar
-    const int rows = (face.health >= 0) + (face.stamina >= 0) + (face.minutes >= 0);
+    const int rows = (face.health >= 0) + (face.stamina >= 0) + (face.mana >= 0) + (face.minutes >= 0);
     const float wide = 2 * kPad + kIcon + kGap + kLong, high = 2 * kPad - 6 + static_cast<float>(rows) * kRow;
     ui::Canvas canvas(wide, high, kScale);
     canvas.frame(0, 0, wide, high, {ui::kPanel.r, ui::kPanel.g, ui::kPanel.b, 240}, face.low() ? Color{255, 84, 60} : ui::kButtonEdge, 2.5f, 7);
@@ -85,6 +86,10 @@ inline AmmoPicture draw_wrist(const WristFace& face) {
     if (face.stamina >= 0) {
         icon("InGame/Pages/Inventory/CharacterPanelStatIconStamina", 48, {228, 175, 74});
         level(face.stamina_bar, stamina, "InGame/Hud/Stamina/StaminaBackground", "InGame/Hud/Stamina/StaminaBar", 15, 2.5f, 8, {228, 175, 74});
+    }
+    if (face.mana >= 0) {
+        icon("InGame/Hud/Mana/ManaIcon", 30, {74, 137, 228});
+        level(face.mana_bar, mana, "InGame/Hud/Mana/ManaBackground", "InGame/Hud/Mana/ManaFill", 22, 2.5f, 12, {74, 137, 228});
     }
     if (face.minutes >= 0) {
         // Hytale's sun is up for 60% of the day, around noon.

@@ -131,7 +131,7 @@ puts it back.
 | Raise your other hand with a shield | Block; the shield turns to face ahead |
 | Other hand's trigger on a crossbow's yellow spot, then pull back | Reload it: the string comes back with your hand and locks |
 | Point a crossbow at the floor for a moment, standing up | Reload it (Ability 4) |
-| Turn the back of your other wrist to your eyes | Health, stamina and the time of day show on it, like a watch, and the hotbar over that hand makes way. Reach for the hotbar to bring it back |
+| Turn the back of your other wrist to your eyes | Health, stamina, mana and the time of day show on it, like a watch, and the hotbar over that hand makes way. Reach for the hotbar to bring it back |
 | Open the map | It's a sheet in your other hand; point at it with your main hand and hold the trigger to drag it |
 | On the map: left stick, right stick up or down | Move it, zoom |
 | On the map: hold both triggers, move your hands apart or together | Zoom in or out |
