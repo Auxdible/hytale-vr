@@ -172,7 +172,7 @@ bool PluginBridge::start_connect() {
                sizeof(no_delay));
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    address.sin_port = htons(port_);
+    address.sin_port = htons(kPluginBridgePort);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     const int result = connect(s, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
     if (result == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK) {

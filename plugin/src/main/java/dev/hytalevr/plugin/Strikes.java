@@ -6,7 +6,6 @@ import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.StabSelector;
 import com.hypixel.hytale.protocol.packets.interaction.SyncInteractionChain;
 import com.hypixel.hytale.protocol.packets.interaction.SyncInteractionChains;
-import com.hypixel.hytale.server.core.modules.interaction.interaction.config.Interaction;
 import com.hypixel.hytale.server.core.modules.interaction.interaction.config.none.SelectInteraction;
 import java.util.function.Consumer;
 

@@ -78,7 +78,6 @@ std::atomic<bool> g_gl_ready{false};
 std::atomic<int> g_eye_pixels{0};
 std::mutex g_text_mutex;
 std::string g_status = "VR is off";
-std::string g_headset;
 HANDLE g_worker = nullptr;
 
 // Render thread
@@ -88,8 +87,6 @@ SceneView g_view;
 bool g_screen_placed = false;
 std::atomic<bool> g_recenter{false};
 std::atomic<bool> g_menu_button{false};
-// Lining up the held item: the item goes back in front of your face, you put
-// your hand where it is and squeeze a grip, and that's remembered.
 ::vr::TrackedDevicePose_t g_poses[::vr::k_unMaxTrackedDeviceCount];
 Mat4 g_hmd;
 bool g_hmd_valid = false;
@@ -230,10 +227,6 @@ DWORD WINAPI start_worker(void*) {
     char model[128] = {};
     ::vr::VRSystem()->GetStringTrackedDeviceProperty(::vr::k_unTrackedDeviceIndex_Hmd, ::vr::Prop_ModelNumber_String, model,
                                                    sizeof(model));
-    {
-        std::lock_guard lock(g_text_mutex);
-        g_headset = model;
-    }
     logf("SteamVR started with %s", model);
     set_status("Hytale is on the big screen. Point at it to use the mouse.");
     g_screen_placed = false;
@@ -3136,11 +3129,6 @@ State state() { return g_state; }
 std::string status_text() {
     std::lock_guard lock(g_text_mutex);
     return g_status;
-}
-
-std::string headset_name() {
-    std::lock_guard lock(g_text_mutex);
-    return g_headset;
 }
 
 void recenter() { g_recenter = true; }

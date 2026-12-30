@@ -16,8 +16,6 @@ import java.util.Locale;
  * arm is the right one mirrored.
  */
 final class ArmPoses {
-    static final int UNITS = 64;
-
     // Characters/Player.blockymodel, the arm hanging from the shoulder. A part
     // sits relative to the middle of its parent's shape.
     /** How the upper arm is turned in the model, before any animation. */

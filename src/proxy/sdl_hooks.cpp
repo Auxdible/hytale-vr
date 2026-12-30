@@ -519,7 +519,6 @@ void set_window(void* hwnd) {
 void* hwnd() { return g_hwnd; }
 
 void set_capture(bool on) { g_capture_wanted = on; }
-bool capture_active() { return g_capture_applied; }
 
 std::vector<MenuInput> take_menu_input() {
     std::lock_guard lock(g_input_mutex);

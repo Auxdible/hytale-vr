@@ -14,9 +14,9 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
- * Line-based TCP link to the hytale-vr dashboard and VR viewer, bound to
- * 127.0.0.1 so only programs on this PC can reach it. Each connection says
- * what it is in its HELLO line.
+ * Line-based TCP link to the VR mod in Hytale on this PC, bound to 127.0.0.1
+ * so nothing else can reach it. Each connection says what it is in its HELLO
+ * line.
  */
 final class BridgeServer implements AutoCloseable {
     static final int PORT = 47823;
@@ -37,7 +37,7 @@ final class BridgeServer implements AutoCloseable {
         private volatile boolean left;
         private final java.util.concurrent.BlockingQueue<byte[]> queue =
                 new java.util.concurrent.LinkedBlockingQueue<>(MAX_QUEUED);
-        /** Set from the HELLO line: "hytale-vr" (dashboard) or "hytale-vr-viewer". */
+        /** What the HELLO line calls it, for the log: "hytale-vr" is the mod. */
         volatile String role = "";
         /** The OFFHAND line last sent, so it's only sent when it changes. */
         volatile String sentOffHand = "";
@@ -104,10 +104,6 @@ final class BridgeServer implements AutoCloseable {
             }
         }
 
-        boolean isOpen() {
-            return through != null ? !left : !socket.isClosed();
-        }
-
         void closeQuietly() {
             left = true;
             if (through != null) return;
@@ -143,22 +139,13 @@ final class BridgeServer implements AutoCloseable {
         thread.start();
     }
 
-    /** Open connections that introduced themselves with the given role. */
-    java.util.List<Client> clients(String role) {
-        final java.util.List<Client> result = new java.util.ArrayList<>();
-        for (Client client : clients) {
-            if (client.isOpen() && role.equals(client.role)) result.add(client);
-        }
-        return result;
-    }
-
     private void acceptLoop() {
         while (running) {
             try (ServerSocket server = new ServerSocket()) {
                 server.setReuseAddress(true);
                 server.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), port));
                 listener = server;
-                log.accept("Listening for the VR dashboard on 127.0.0.1:" + port);
+                log.accept("Listening for the VR mod on 127.0.0.1:" + port);
                 while (running) {
                     final Socket socket = server.accept();
                     socket.setTcpNoDelay(true);
@@ -195,7 +182,7 @@ final class BridgeServer implements AutoCloseable {
                 onLine.accept(client, line);
             }
         } catch (IOException ignored) {
-            // Dashboard went away.
+            // The mod went away.
         } finally {
             client.closeQuietly();
             clients.remove(client);
