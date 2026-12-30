@@ -228,7 +228,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     }
 
     private void onConnect(BridgeServer.Client client) {
-        client.send("HELLO hytale-vr-plugin 1");
+        client.send(Release.hello());
     }
 
     private void onLine(BridgeServer.Client client, String line) {
@@ -237,7 +237,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
             if (parts.length < 2) return;
             client.role = parts[1];
             info(client.player != null ? "VR mod connected (" + client.player.getUsername() + ")" : "VR mod connected (" + client.role + ")");
-            if (client.player != null) client.send("HELLO hytale-vr-plugin 1");
+            if (client.player != null) client.send(Release.hello());
             return;
         }
         if (line.startsWith("AIM")) {

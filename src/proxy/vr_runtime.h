@@ -44,6 +44,7 @@ struct Radial {
 };
 Radial radial();
 bool plugin_connected();  // the Hytale VR server plugin is answering
+std::string plugin_mismatch();  // what to say when it is from another release than this mod, or nothing
 int eye_pixels();         // how many pixels SteamVR wants in each eye's image (0 until VR is running)
 
 

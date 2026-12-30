@@ -3,11 +3,19 @@
 Play Hytale in a SteamVR headset. Hytale VR loads inside Hytale itself, the way
 shader mods do, and adds an in-game VR menu.
 
-## What works now
+You need Windows, Hytale, SteamVR and a headset that works with it. Touch and Index
+controllers have every control; Vive wands are short of buttons (see
+[known issues](CHANGELOG.md)).
+
+Hytale VR is a fan project. Hypixel Studios doesn't make or support it, and doesn't
+support mods of Hytale's client at all, so an update of Hytale can break it, and you
+use it at your own risk.
+
+## What it does
 
 - **In-game VR menu.** Press `F6` (or `Y` on the left controller) to open it.
   Start and stop VR, place the screen, and change controls without leaving the game.
-- **Standing in the world (experimental).** In a world, Hytale's own renderer
+- **Standing in the world.** In a world, Hytale's own renderer
   draws each frame once per eye, so you see real 3D around you. Your head aims,
   the right stick turns you (snap or smooth), and the HUD floats on a panel in
   front of you. Your controllers show as gray hands, the hotbar sits
@@ -51,38 +59,50 @@ shader mods do, and adds an in-game VR menu.
 - **Renderer log.** One button writes how Hytale draws a frame (render targets,
   shaders, uniform buffers, draw calls) to `%LOCALAPPDATA%\HytaleVR\logs`.
 
-## What's next
-
-- Polish from testing: performance, transparency (water, glass) in the right
-  eye, and the HUD layout.
-
 ## Playing with friends
 
 The server plugin works for everyone in VR in a world, not only its host. The
-host's PC needs the plugin, and each VR player this mod, all from the same build.
+host's PC needs the plugin, and each VR player this mod, all of the same version. The
+VR menu says so when they differ.
 There's nothing to set up: the mod and the plugin talk through Hytale's own
 connection. With it, friends in VR get what the host gets, crafting by hand and
-the backpack included. On a server without the plugin, VR still works as
+the backpack included. A dedicated server needs `files\HytaleVR.jar` from the
+package in its mods folder. On a server without the plugin, VR still works as
 described here, less what needs the plugin.
 
 ## Install
 
-1. Download `HytaleVR-windows-x64` from the latest build and extract it.
+1. Download `HytaleVR-<version>.zip` from the
+   [latest release](https://github.com/Auxdible/hytale-vr/releases/latest) and
+   extract all of it.
 2. Run `Install.bat`. It finds Hytale (or asks for `HytaleClient.exe`), copies
    `opengl32.dll` next to `HytaleClient.exe`, and puts everything else in
-   `%LOCALAPPDATA%\HytaleVR`.
+   `%LOCALAPPDATA%\HytaleVR`. The server plugin goes in
+   `%APPDATA%\Hytale\UserData\Mods`, for the worlds you host. The files aren't
+   signed, so Windows may ask first.
 3. Start Hytale, press `F6`, and choose **Enter VR**.
 
 `Uninstall.bat` removes it and puts back Hytale's own view bobbing, camera
 shake, sprint zoom and field of view settings. A Hytale update replaces
 Hytale's game folder and with it `opengl32.dll`; run `Install.bat` again if VR
 stops showing up. Your VR settings are outside that folder, so they're kept.
-Installing over an older version moves its settings and logs out of the game
-folder.
+To update, run the new version's `Install.bat` over the old one.
 
 Aurora Shaders uses the same `opengl32.dll` file name, so the two can't run
 together yet. The installer asks before setting Aurora aside and the uninstaller
 puts it back.
+
+## If something goes wrong
+
+- **F6 does nothing.** A Hytale update removed `opengl32.dll`. Run `Install.bat` again.
+- **Much is missing in VR** (backpack, climbing, real items): the world doesn't have
+  the server plugin, or has another version. Turn on HytaleVR in the world's mods, and
+  look for a red line at the top of the VR menu.
+- **Anything else.** Open an
+  [issue](https://github.com/Auxdible/hytale-vr/issues) with what you did, your headset
+  and `hytalevr.log` ("Open logs folder" in the VR menu's General tab). Hytale VR
+  sends nothing anywhere by itself. The log has your Windows user name in its folder
+  paths, so look it over first.
 
 ## Controls
 
@@ -294,8 +314,18 @@ cmake --install build --config Release --prefix dist/HytaleVR
 `tools/gen_proxy.py` regenerates the export forwarding files in
 `src/proxy/generated` from `tools/opengl32_exports.txt`.
 
-The previous version (an injected hook with a separate dashboard) is in this
-repository's git history.
+The server plugin needs Java 25 and Gradle 9.1, and lands in `plugin/build/libs`:
+
+```
+gradle -p plugin build
+```
+
+### Releasing
+
+1. Set `version.txt`. The mod, the plugin and the package all take it from there.
+2. Give `CHANGELOG.md` a `## <version>` section. It becomes the release's text.
+3. Once that's on `main`, run the Build workflow there with "Draft a release" ticked.
+4. Check the draft under Releases and publish it, which also makes the tag.
 
 ## License
 

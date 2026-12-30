@@ -3,7 +3,8 @@ plugins {
 }
 
 group = "dev.hytalevr"
-version = "1.3.2"
+// The same as the mod's: the two only work together from the same build.
+version = file("../version.txt").readText().trim()
 
 java {
     toolchain {
@@ -31,6 +32,12 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+tasks.processResources {
+    val release = mapOf("version" to project.version.toString())
+    inputs.properties(release)
+    filesMatching(listOf("manifest.json", "hytalevr-version.txt")) { expand(release) }
 }
 
 tasks.jar {

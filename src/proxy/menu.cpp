@@ -359,7 +359,7 @@ void tab_world(Settings& s) {
     }
     hint(session::plugin_connected()
              ? "Server plugin connected: swings hit where your hand is, with no swing animation."
-             : "Server plugin not connected: swings are a left click. It's installed for single player worlds.");
+             : "Server plugin not connected: swings are a left click. It has to be on the world you play in.");
     changed |= ImGui::Checkbox("Ammo count beside bows, crossbows and guns", &s.show_ammo);
     changed |= ImGui::Checkbox("Streak behind swings and trigger attacks", &s.swing_trail);
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
@@ -608,6 +608,11 @@ void draw_window() {
     ImGui::TextUnformatted(session::status_text().c_str());
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
+    if (const std::string wrong = session::plugin_mismatch(); !wrong.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, style::color(ui::kBad));
+        ImGui::TextWrapped("%s", wrong.c_str());
+        ImGui::PopStyleColor();
+    }
     ImGui::Spacing();
 
     const ImVec2 big{-1, 48 * g_scale};

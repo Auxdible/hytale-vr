@@ -45,6 +45,7 @@
 #include "../core/oar_mesh.h"
 #include "../core/radial.h"
 #include "../core/rowing.h"
+#include "../core/release.h"
 #include "../core/room_walk.h"
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
@@ -358,6 +359,7 @@ PluginBridge& plugin() {
     return *bridge;
 }
 std::atomic<bool> g_plugin_connected{false};
+std::string g_plugin_release;  // from its HELLO, under g_text_mutex
 bool g_plugin_click = false;  // the plugin asked for Hytale's own attack (a weapon is held)
 // What your hand will interact with: how far along its ray, from the plugin,
 // and what kind of item is held ("weapon", "tool", "bow", "food", "block",
@@ -561,6 +563,11 @@ int g_pack_key_frames = 0;    // and for how much longer, by itself
 void poll_plugin(const Settings& s) {
     const bool was = plugin().connected();
     for (const std::string& line : plugin().poll(GetTickCount64())) {
+        if (std::string release; read_plugin_release(line, release)) {
+            if (const std::string wrong = release_mismatch(HVR_VERSION, release); !wrong.empty()) logf("%s", wrong.c_str());
+            const std::lock_guard lock(g_text_mutex);
+            g_plugin_release = release;
+        }
         if (line.rfind("HIT ", 0) == 0) g_swing_sent_at = 0;
         if (line.rfind("HIT click", 0) == 0) {
             // "HIT click [x y z]": the way to the mob the blade passed through.
@@ -755,7 +762,11 @@ void poll_plugin(const Settings& s) {
         if (g_bow_asked != quick && plugin().send_line(quick ? "BOW quick\n" : "BOW own\n")) g_bow_asked = quick;
     }
     if (!now) {
-        if (was) items::forget();
+        if (was) {
+            items::forget();
+            const std::lock_guard lock(g_text_mutex);
+            g_plugin_release.clear();
+        }
         g_bow_asked = -1, g_quick_bow_since = 0;
         g_strikes_told = false;
         g_held_kind = "none", g_aim_asks.clear();
@@ -3159,6 +3170,10 @@ Radial radial() {
 }
 bool take_menu_button() { return g_menu_button.exchange(false); }
 bool plugin_connected() { return g_plugin_connected; }
+std::string plugin_mismatch() {
+    const std::lock_guard lock(g_text_mutex);
+    return release_mismatch(HVR_VERSION, g_plugin_release);
+}
 int eye_pixels() { return g_gl_ready ? g_eye_pixels.load() : 0; }
 
 void begin_frame(const FrameContext& context) {

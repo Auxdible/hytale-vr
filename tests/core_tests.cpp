@@ -25,6 +25,7 @@
 #include "../src/core/hotbar_view.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
+#include "../src/core/release.h"
 #include "../src/core/rowing.h"
 #include "../src/core/oar_mesh.h"
 #include "../src/core/held_item.h"
@@ -978,6 +979,19 @@ void test_item_shape() {
         std::vector<Vec3> dot{{0, 0, 0}, {0.5f, 0.5f, 0}};
         check(!measure_item(dot).ok, "a tiny item can't be measured");
     }
+}
+
+void test_plugin_release() {
+    using namespace hvr;
+    std::string release;
+    check(read_plugin_release("HELLO hytale-vr-plugin 1 1.0.0", release) && release == "1.0.0", "the plugin's release");
+    check(release_mismatch("1.0.0", release).empty(), "the same one is fine");
+    check(release_mismatch("1.0.1", release).find("Hytale VR 1.0.0 and yours is 1.0.1") != std::string::npos, "another one isn't");
+    check(read_plugin_release("HELLO hytale-vr-plugin 1", release) && release == "older", "one from before 1.0 doesn't say");
+    check(release_mismatch("1.0.0", release).find("before 1.0") != std::string::npos, "and that's told too");
+    check(release_mismatch("1.0.0", "").empty(), "nothing before it has answered");
+    release = "kept";
+    check(!read_plugin_release("HIT miss", release) && release == "kept", "other lines aren't it");
 }
 
 void test_ability4_binding() {
@@ -3931,6 +3945,7 @@ int main() {
     test_benches();
     test_hands_on();
     test_held_moves();
+    test_plugin_release();
     test_ability4_binding();
     test_stereo_math();
     test_view_cover();

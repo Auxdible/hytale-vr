@@ -11,8 +11,7 @@ namespace hvr::eye_shot {
 // From the menu: saves once the menu has been closed for a moment. Any thread.
 void request();
 bool pending();
-// Once per frame in the world, after the eyes are finished. Also saves twice by
-// itself per run of the game: 45 seconds in and 4 minutes in.
+// Once per frame in the world, after the eyes are finished.
 void step(const GLuint eye_fbo[2], int width, int height, bool menu_open);
 
 }  // namespace hvr::eye_shot

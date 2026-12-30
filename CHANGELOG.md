@@ -1,6 +1,52 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
+
+The first release. Hytale VR loads inside Hytale and lets you stand in its worlds
+with a SteamVR headset, with the whole game playable from the controllers.
+
+**See and move**
+- Real 3D: Hytale's own renderer draws each eye. Menus and loading show on a big
+  screen in a dark room.
+- Walk with the stick, by teleporting or by moving in your room. Climb walls,
+  swim, fly a glider and row a boat with your own arms.
+- Comfort presets, a vignette, and Hytale's camera shake and view bobbing off.
+  Uninstalling puts those settings back.
+
+**Hands**
+- What you hold is its real model in your hand, a mod's items too. Swing, punch,
+  throw, catch, block, parry, draw a bow, reload a crossbow, and hold tools and
+  weapons with both hands.
+- Your gear hangs on your body, your inventory is a backpack you sort by hand, the
+  map is a sheet in your hand, and health, stamina and mana are on your wrist.
+- Doors, chests and plants work by grabbing them, and benches by doing the work:
+  hammer, chop, shake and stir.
+- Each of these has its own switch in the VR menu's Interactions tab.
+
+**Playing together**
+- Everyone in the world sees your head and arms move, without any mod of their own.
+- Friends in VR get everything the host gets. The host needs the server plugin,
+  which `Install.bat` adds, and everyone in VR needs the same version. The VR menu
+  says so when the world's plugin is from another version.
+
+**Known issues**
+- Several people in VR in one world hasn't been tried by real players yet, and
+  some newer hand features haven't had much play either. Please report what you find.
+- Voice chat has no controller button. Hytale's Voice Activity mode needs none.
+- If you changed keys in Hytale, the controllers still press the default ones, but
+  for Ability 4. The `key_` lines in `settings.ini` change that.
+- Vive wands have too few buttons for everything: using what you look at,
+  abilities, pick block and recentering have none. Touch and Index controllers have
+  them all.
+- A chest's contents show on Hytale's flat screen, and searching items by name is
+  only in Hytale's own inventory (hold X).
+- Hytale VR can't run together with Aurora Shaders.
+- High view distances take a strong graphics card.
+
+## Test builds before 1.0
+
+What changed from build to build after 2.3.2. The builds before 1.0 were numbered
+2.0 to 2.3.2, but none of them was a release.
 
 - Friends who join your world in VR get all that needs the server plugin too:
   everyone sees their head and arms move, and crafting by hand, the backpack,

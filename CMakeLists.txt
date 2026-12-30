@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hytale_vr VERSION 2.3.2 LANGUAGES C CXX)
+# The one place the version is set, for the server plugin too.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" HVR_RELEASE LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
+project(hytale_vr VERSION ${HVR_RELEASE} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -112,3 +115,8 @@ install(FILES
     LICENSE
     NOTICE
     DESTINATION .)
+# Their licenses ask to come along with the built files.
+install(FILES third_party/imgui/LICENSE.txt DESTINATION licenses RENAME DearImGui.txt)
+install(FILES third_party/minhook/LICENSE.txt DESTINATION licenses RENAME MinHook.txt)
+install(FILES third_party/nlohmann/LICENSE.MIT DESTINATION licenses RENAME nlohmann-json.txt)
+install(FILES third_party/openvr/LICENSE DESTINATION licenses RENAME OpenVR.txt)
