@@ -71,6 +71,8 @@ because it compiles or its tests pass.
 - **Exceptions in the plugin can throw players out.** Packet filters run on Hytale's
   network thread. Catch, log once and carry on. Leaving a list or field of a packet
   null, or a text longer than Hytale allows, disconnects whoever receives it.
+- **`ServerVersion` in the plugin's `manifest.json` stays a range** (`*`). Hytale warns
+  players about a missing one, and doesn't load a plugin with a bare `0.8.3`.
 - **World changes run on the world's thread**: `world.execute(...)`.
 - **Our own GL calls go through `glr`**, not the exports Hytale uses, and put back all
   the state they change. Reading back from the GPU stalls the frame.

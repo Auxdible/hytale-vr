@@ -2,6 +2,7 @@
   "Group": "hytalevr",
   "Name": "HytaleVR",
   "Version": "${version}",
+  "ServerVersion": "*",
   "Description": "Server half of Hytale VR: hands, items, crafting, climbing and more for everyone who plays in VR.",
   "Main": "dev.hytalevr.plugin.HytaleVrPlugin"
 }
