@@ -3,7 +3,7 @@
 ## 1.0.0
 
 The first release. Hytale VR loads inside Hytale and lets you stand in its worlds
-with a SteamVR headset, with the whole game playable from the controllers.
+with a SteamVR headset and play it with your hands.
 
 **See and move**
 - Real 3D: Hytale's own renderer draws each eye. Menus and loading show on a big
