@@ -30,9 +30,30 @@
           "inputs": {
             "position": {
               "output": "/actions/main/in/move"
-            },
-            "click": {
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/trackpad",
+          "mode": "dpad",
+          "parameters": {
+            "sub_mode": "click"
+          },
+          "inputs": {
+            "center": {
               "output": "/actions/main/in/sprint"
+            },
+            "north": {
+              "output": "/actions/main/in/sprint"
+            },
+            "east": {
+              "output": "/actions/main/in/sprint"
+            },
+            "west": {
+              "output": "/actions/main/in/sprint"
+            },
+            "south": {
+              "output": "/actions/main/in/inventory"
             }
           }
         },
@@ -42,9 +63,30 @@
           "inputs": {
             "position": {
               "output": "/actions/main/in/look"
-            },
-            "click": {
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trackpad",
+          "mode": "dpad",
+          "parameters": {
+            "sub_mode": "click"
+          },
+          "inputs": {
+            "center": {
               "output": "/actions/main/in/jump"
+            },
+            "north": {
+              "output": "/actions/main/in/jump"
+            },
+            "east": {
+              "output": "/actions/main/in/jump"
+            },
+            "west": {
+              "output": "/actions/main/in/jump"
+            },
+            "south": {
+              "output": "/actions/main/in/recenter"
             }
           }
         },
@@ -98,7 +140,7 @@
           "mode": "button",
           "inputs": {
             "click": {
-              "output": "/actions/main/in/inventory"
+              "output": "/actions/main/in/hotbar_next"
             }
           }
         }

@@ -50,10 +50,10 @@ std::string format_move_message(int id, int climb, int hold, int hands, const fl
 // look. power 1 is as hard as Hytale throws, and pointed a tap that throws as
 // Hytale would. Answered "THROWN id thrown", or why it wasn't.
 std::string format_throw_message(int id, const HandRay& ray, float power, bool pointed, const float look[3]);
-// Asks what your hands could use: "USE id hands" (1 left + 2 right), look, and
-// the left and right palms. Answered "USE id hands" and the way to look for each.
 // A step of crafting at the anvil: "look", "lay", "pick" (choice), "blow" or "stop".
 std::string format_craft_message(int id, const char* step, int choice, const float look[3]);
+// Asks what your hands could use: "USE id hands" (1 left + 2 right), look, and
+// the left and right palms. Answered "USE id hands" and the way to look for each.
 std::string format_use_message(int id, int hands, const float look[3], const float palms[2][3]);
 // A hand closing on something flying: "CATCH hand px py pz" and look. Answered
 // "CATCH hand caught hand|bag <item>", or why it wasn't.
@@ -94,8 +94,6 @@ public:
     bool remote() const { return remote_; }
     bool send_line(const std::string& line);
     void close();
-    // Overrides the port; used by tests.
-    void set_port(uint16_t port) { port_ = port; }
 
 private:
     std::vector<std::string> poll_tcp(uint64_t now_ms);
@@ -109,7 +107,6 @@ private:
     State state_ = State::Idle;
     uint64_t next_attempt_ms_ = 0;
     uint64_t connect_started_ms_ = 0;
-    uint16_t port_ = kPluginBridgePort;
     bool winsock_ready_ = false;
     std::string role_;
     size_t max_inbox_;

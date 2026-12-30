@@ -49,13 +49,16 @@
 #include "../core/room_walk.h"
 #include "../core/stereo_math.h"
 #include "../core/text_entry.h"
+#include "../core/talk_button.h"
 #include "../core/teleport.h"
 #include "../core/trigger_attack.h"
+#include "../core/first_steps.h"
 #include "../core/fists.h"
 #include "../core/hand_moves.h"
 #include "../core/glider.h"
 #include "../core/two_hands.h"
 #include "../core/view_cover.h"
+#include "app.h"
 #include "avatar.h"
 #include "eye_shot.h"
 #include "gl_api.h"
@@ -78,7 +81,6 @@ std::atomic<bool> g_gl_ready{false};
 std::atomic<int> g_eye_pixels{0};
 std::mutex g_text_mutex;
 std::string g_status = "VR is off";
-std::string g_headset;
 HANDLE g_worker = nullptr;
 
 // Render thread
@@ -88,8 +90,6 @@ SceneView g_view;
 bool g_screen_placed = false;
 std::atomic<bool> g_recenter{false};
 std::atomic<bool> g_menu_button{false};
-// Lining up the held item: the item goes back in front of your face, you put
-// your hand where it is and squeeze a grip, and that's remembered.
 ::vr::TrackedDevicePose_t g_poses[::vr::k_unMaxTrackedDeviceCount];
 Mat4 g_hmd;
 bool g_hmd_valid = false;
@@ -230,10 +230,6 @@ DWORD WINAPI start_worker(void*) {
     char model[128] = {};
     ::vr::VRSystem()->GetStringTrackedDeviceProperty(::vr::k_unTrackedDeviceIndex_Hmd, ::vr::Prop_ModelNumber_String, model,
                                                    sizeof(model));
-    {
-        std::lock_guard lock(g_text_mutex);
-        g_headset = model;
-    }
     logf("SteamVR started with %s", model);
     set_status("Hytale is on the big screen. Point at it to use the mouse.");
     g_screen_placed = false;
@@ -256,11 +252,15 @@ struct RadialKey {
     int key = 0;
     int frames = 0;
     float seconds = 0;
+    bool until_pick = false;  // or until a trigger has been pulled and let go, for Hytale's own wheel
+    bool pulled = false;
 } g_radial_key;
 
 // Typing with SteamVR's keyboard (render thread).
 TypingMode g_typing;
 TypeQueue g_type_queue;
+bool g_searching = false;     // the keyboard is up for the backpack's search, not for Hytale
+std::string g_search_text;
 uint64_t g_keyboard_id = 0;  // goes with each opening, so a late event from the last one isn't taken for this one's
 
 void close_keyboard(const char* why) {
@@ -559,6 +559,10 @@ int g_pack_id = 0;
 uint64_t g_pack_opened_at = 0, g_pack_looked_at = 0;
 bool g_pack_key = false;      // Hytale's own inventory key is down
 int g_pack_key_frames = 0;    // and for how much longer, by itself
+// A chest the plugin keeps from Hytale's own screen: since when it waits for the
+// pack to open beside it (0 = none does), and whether it's open in the pack.
+uint64_t g_chest_waits = 0;
+bool g_chest_open = false, g_chest_shut = false;
 
 void poll_plugin(const Settings& s) {
     const bool was = plugin().connected();
@@ -661,6 +665,12 @@ void poll_plugin(const Settings& s) {
         }
         if (line.rfind("FILE ", 0) == 0) {
             items::take_file(line);
+            continue;
+        }
+        if (line == "PACK chest 1" || line == "PACK chest 0") {
+            const bool opened = line.back() == '1';
+            g_chest_waits = opened && !g_pack_open ? GetTickCount64() : 0;
+            g_chest_shut = !opened && g_chest_open;
             continue;
         }
         if (parse_offhand(line, g_offhand) || parse_hotbar(line, g_hotbar) || parse_stacks(line, g_stacks) || g_pack.take(line)) continue;
@@ -1213,6 +1223,7 @@ bool swing_start(int hand, float world_scale, HandRay& ray) {
     ray.direction[0] = direction.x, ray.direction[1] = direction.y, ray.direction[2] = direction.z;
     return true;
 }
+void take_first_steps(const Settings& s, bool playing, bool stick_moves, bool stick_turns, float dt);
 float g_motion = 0;          // 0..1: how hard the stick is moving or smoothly turning you
 CarriedMotion g_carried_motion;
 float g_carried = 0;         // 0..1: how hard you're moved without the stick (falling, gliding, knockback)
@@ -1339,7 +1350,7 @@ struct HotbarTouch {
 // Taps the number key of a hotbar slot, from 0.
 void press_slot(int slot) {
     if (g_touch.key) input::key(g_touch.key, false);  // sliding across: let go of the last one
-    g_touch.key = 30 + slot;                          // SDL scancodes for 1-9
+    g_touch.key = g_context.settings->key_slots[slot];
     g_touch.press_frames = 3;
 }
 bool g_hand_hotbar = false;  // a hotbar shows over that hand, the mod's own or a piece of the HUD
@@ -1362,7 +1373,8 @@ uint64_t g_chat_check_at = 0;  // when to log whether Hytale opened its chat (0 
 
 // Shows SteamVR's keyboard, and opens Hytale's chat for it first if asked to.
 // start: what the message begins with.
-void open_keyboard(const Settings& s, bool chat, const char* start = "") {
+// at: where to put it, or null for under the screen.
+void open_keyboard(const Settings& s, bool chat, const char* start = "", const Mat4* where = nullptr) {
     // Whatever happens, the buttons that asked for it do nothing else.
     g_typing.close();
     ::vr::IVROverlay* overlay = ::vr::VROverlay();
@@ -1375,12 +1387,13 @@ void open_keyboard(const Settings& s, bool chat, const char* start = "") {
         logf("SteamVR couldn't show its keyboard: %s", overlay->GetOverlayErrorNameFromEnum(error));
         return;
     }
-    const Mat4 pose = keyboard_pose(position_of(g_hmd), g_view.screen);
+    const Mat4 pose = where ? *where : keyboard_pose(position_of(g_hmd), g_view.screen);
     ::vr::HmdMatrix34_t at{};
     for (int row = 0; row < 3; ++row)
         for (int column = 0; column < 4; ++column) at.m[row][column] = pose.at(row, column);
     overlay->SetKeyboardTransformAbsolute(::vr::TrackingUniverseStanding, &at);
     g_typing.open(chat);
+    g_searching = false;
     // Hytale's keys and buttons go up before anything is typed.
     input::release_all();
     if (chat && s.key_chat > 0) g_type_queue.add({{}, s.key_chat});
@@ -1419,6 +1432,14 @@ void radial_pick(const Settings& s, RadialAction action) {
         case RadialAction::Drop: press(s.key_drop); break;
         case RadialAction::OffHand: open_offhand(); break;
         case RadialAction::Creative: press(s.key_creative); break;
+        case RadialAction::Voice:
+            if (s.key_voice > 0) press(s.key_voice);
+            break;
+        // Hytale's wheel is up while its key is down; the laser picks from it.
+        case RadialAction::Emotes: g_radial_key = {s.key_emotes, 4, 12.0f, true}; break;
+        case RadialAction::GameMode: press(s.key_game_mode); break;
+        case RadialAction::Screenshot: press(s.key_screenshot); break;
+        case RadialAction::Inventory: press(s.key_inventory); break;
     }
 }
 
@@ -1434,6 +1455,20 @@ void keyboard_event(const ::vr::VREvent_t& event) {
     g_typing.walking = 0;
     for (TypeStep& step : split_char_input(keyboard.cNewInput, sizeof(keyboard.cNewInput))) {
         const int key = step.key;
+        if (g_searching) {
+            if (key == type_key::Return || key == type_key::Escape) {
+                close_keyboard("search");
+                return;
+            }
+            if (key == type_key::Backspace) {
+                // A whole letter, however many bytes it has.
+                while (!g_search_text.empty() && (static_cast<unsigned char>(g_search_text.back()) & 0xC0) == 0x80) g_search_text.pop_back();
+                if (!g_search_text.empty()) g_search_text.pop_back();
+            } else if (!key && g_search_text.size() + step.text.size() <= kFindMost) {
+                g_search_text += step.text;
+            }
+            continue;
+        }
         g_type_queue.add(std::move(step));
         // Escape leaves the text box, and Enter sends the chat message: a
         // second Enter would only open chat again.
@@ -1539,7 +1574,8 @@ void open_pack(const Settings& s, int by_hand) {
 
 void close_pack(const char* why) {
     if (!g_pack_open) return;
-    g_pack_open = false;
+    if (g_searching) close_keyboard("the backpack closed");
+    g_pack_open = g_searching = g_chest_open = g_chest_shut = false;
     g_pack.let_go();
     plugin().send_line("PACK " + std::to_string(++g_pack_id) + " shut\n");
     // A hand still on the move from it isn't swinging at anything.
@@ -1550,7 +1586,39 @@ void close_pack(const char* why) {
 // Your backpack: the button and the reach behind you that open it, and your
 // hands in it. can: in the world, with nothing else going on. Call before
 // anything else reads the controllers' buttons.
+void send_asks(const std::vector<Backpack::Ask>& asks) {
+    for (const Backpack::Ask& ask : asks) {
+        g_pack_id = std::max(g_pack_id, ask.id);
+        plugin().send_line("PACK " + std::to_string(ask.id) + " " + ask.text + "\n");
+        logf("Backpack: %s", ask.text.c_str());
+    }
+}
+
+// SteamVR's keyboard for the pack's search, over the pack and facing you.
+void open_search(const Settings& s) {
+    const Vec3 eye = position_of(g_hmd);
+    const Mat4 at = translation(eye + Vec3{-std::sin(g_pack_yaw), 0, -std::cos(g_pack_yaw)} * 0.75f) * rotation_y(g_pack_yaw);
+    g_search_text.clear();
+    open_keyboard(s, false, "", &at);
+    g_searching = g_typing.up;
+}
+
 void use_backpack(const Settings& s, bool can, float dt) {
+    {
+        // The plugin keeps chests from Hytale's own screen only while it hears this.
+        static uint64_t said = 0;
+        const uint64_t now = GetTickCount64();
+        const bool by_hand = s.backpack && s.chest_by_hand && s.controller_input && g_plugin_connected && g_world_frame;
+        if (by_hand && now - said > 1000) {
+            said = now;
+            plugin().send_line("PACK " + std::to_string(g_pack_id) + " chests\n");
+        }
+        if (g_chest_waits && now - g_chest_waits > 5000) {
+            // Something else kept your hands busy all along.
+            g_chest_waits = 0;
+            plugin().send_line("PACK " + std::to_string(++g_pack_id) + " shut\n");
+        }
+    }
     can = can && s.backpack && g_plugin_connected && g_hmd_valid;
     const Pressed b = read_button(g_actions.back);
     const PackButton::Out button =
@@ -1569,7 +1637,11 @@ void use_backpack(const Settings& s, bool can, float dt) {
             felt[hand] = there;
             if (there && boolean(hand == 0 ? g_actions.crouch : g_actions.hotbar_next).pressed) from_back = hand;
         }
-        if (can && (button.toggle || from_back >= 0)) open_pack(s, from_back);
+        if (can && (g_chest_waits || button.toggle || from_back >= 0)) {
+            g_chest_open = g_chest_waits != 0;
+            g_chest_waits = 0;
+            open_pack(s, g_chest_open ? -1 : from_back);
+        }
     } else {
         const uint64_t now = GetTickCount64();
         const Vec3 middle = transform_point(g_pack_frame, {0, 0.5f * (g_pack.low() + g_pack.high()), 0});
@@ -1577,7 +1649,9 @@ void use_backpack(const Settings& s, bool can, float dt) {
         const bool held = g_pack.holding_bag[0] || g_pack.holding_bag[1];
         if (!can) {
             close_pack("something else came up");
-        } else if (button.toggle || b.pressed) {
+        } else if (g_chest_shut) {
+            close_pack("the chest shut");
+        } else if (button.toggle || (b.pressed && !g_searching)) {
             close_pack("the button");
         } else if (g_pack.refused) {
             haptic(s, 0, 0.12f, 50.0f, 0.5f);
@@ -1605,7 +1679,18 @@ void use_backpack(const Settings& s, bool can, float dt) {
             g_pack_placed = true;
             if (!held[0] && !held[1]) g_pack_frame = pack_before_you(eye, g_pack_yaw, g_pack.low(), g_pack.high());
         }
-        const Backpack::Out out = g_pack.step(hands, g_pack_id, dt);
+        Backpack::Out out;
+        if (g_searching) {
+            std::vector<Backpack::Ask> asks;
+            int id = g_pack_id;
+            g_pack.find(g_search_text, id, asks);
+            send_asks(asks);
+            g_pack.wait_for_buttons();
+            g_searching = g_typing.up;
+        } else {
+            out = g_pack.step(hands, g_pack_id, dt);
+        }
+        if (out.find) open_search(s);
         if (out.close) {
             close_pack("its sign");
             return;
@@ -1621,11 +1706,7 @@ void use_backpack(const Settings& s, bool can, float dt) {
             plugin().send_line(line);
             logf("Backpack: %d of %d/%d to %d/%d", m.count, m.from.section, m.from.slot, m.to.section, m.to.slot);
         }
-        for (const Backpack::Ask& ask : out.asks) {
-            g_pack_id = std::max(g_pack_id, ask.id);
-            plugin().send_line("PACK " + std::to_string(ask.id) + " " + ask.text + "\n");
-            logf("Backpack: %s", ask.text.c_str());
-        }
+        send_asks(out.asks);
         for (int hand = 0; hand < 2; ++hand) {
             if (out.took[hand]) {
                 const Pocket* from = g_pack.find(g_pack.carry[hand].from);
@@ -2190,7 +2271,7 @@ void controls(const FrameContext& context, float dt) {
     // stick's click Hytale's abilities and pick block (see GripChord).
     const bool chord_world = s.controller_input && g_world_frame && context.game_relative && !context.menu_open;
     // Not with something underway that a button holds.
-    use_backpack(s, chord_world && !g_typing.up && !g_radial.open && !g_offhand_radial.open && !g_gliding &&
+    use_backpack(s, chord_world && (!g_typing.up || g_searching) && !g_radial.open && !g_offhand_radial.open && !g_gliding &&
                         !g_climb.moving() && !g_two_hands && !g_string_grip && g_anvil.stage == Anvil::Stage::Idle &&
                         g_hands_on.hand < 0 && !boolean(g_actions.primary).down && !boolean(g_actions.secondary).down &&
                         !g_bow.drawn, dt);
@@ -2250,7 +2331,19 @@ void controls(const FrameContext& context, float dt) {
                             !g_climb.grip[1] && !g_body.holding[1] && !g_catch[1].caught &&
                             !g_hands_on.holding[1] && !g_anvil.gripped[1] && !g_rowing.grip[1];
     const bool chord_grip = chord_world && right_grip;
-    if (boolean(turn_click).pressed && !chord_grip) g_recenter = true;
+    {
+        static TalkButton button;
+        static bool talking = false;
+        const bool can_talk = s.talk_button && s.key_talk > 0 && chord_world && !g_typing.up;
+        const TalkButton::Out click = button.step(boolean(turn_click).down, chord_grip, can_talk, dt);
+        if (click.recenter) g_recenter = true;
+        if (s.key_talk > 0) input::key(s.key_talk, click.talk);
+        if (click.talk != talking) {
+            haptic(s, s.swap_sticks ? 0 : 1, 0.03f, click.talk ? 160.0f : 90.0f, 0.4f);
+            logf(click.talk ? "Talking (scancode %d)" : "Done talking (scancode %d)", s.key_talk);
+        }
+        talking = click.talk;
+    }
 
     // While SteamVR's keyboard is up, the controllers type and do nothing else.
     {
@@ -2261,7 +2354,8 @@ void controls(const FrameContext& context, float dt) {
         float x, y;
         stick(move_stick, x, y);
         const TypingMode::Out typing =
-            g_typing.step(context.menu_open || boolean(g_actions.back).pressed || boolean(move_click).pressed,
+            g_typing.step(context.menu_open || boolean(g_actions.back).pressed || boolean(move_click).pressed ||
+                              (g_searching && read_button(g_actions.back).pressed),
                           buttons, std::sqrt(x * x + y * y), dt);
         if (typing.close) {
             if (::vr::VROverlay()) ::vr::VROverlay()->HideKeyboard();
@@ -2307,16 +2401,17 @@ void controls(const FrameContext& context, float dt) {
             g_radial.was_down = boolean(g_actions.vr_menu).down;
             return;
         }
-        const RadialMenu::Out radial =
-            g_radial.step(s.radial_menu && chord_world && !chord_grip, busy, boolean(g_actions.vr_menu).down, x, y, dt);
+        const std::vector<RadialAction> slices = radial_slices(s.radial_shown);
+        const RadialMenu::Out radial = g_radial.step(s.radial_menu && chord_world && !chord_grip, busy, boolean(g_actions.vr_menu).down,
+                                                     x, y, dt, static_cast<int>(slices.size()));
         if (radial.tap && !chord_grip) g_menu_button = true;
         if (radial.opened) {
             make_way_for_radial(s);
         }
         if (radial.opened || radial.moved) haptic(s, 1, 0.015f, 160.0f, 0.35f);
-        if (radial.pick >= 0) {
+        if (radial.pick >= 0 && radial.pick < static_cast<int>(slices.size())) {
             haptic(s, 1, 0.03f, 140.0f, 0.6f);
-            radial_pick(s, static_cast<RadialAction>(radial.pick));
+            radial_pick(s, slices[static_cast<size_t>(radial.pick)]);
         }
         // Chat from the VR menu's button, now that the menu is out of the way.
         if (g_open_chat && GetTickCount64() > g_open_chat) g_open_chat = 0;
@@ -2326,6 +2421,11 @@ void controls(const FrameContext& context, float dt) {
             return;
         }
         if (g_radial_key.key) {
+            if (g_radial_key.until_pick) {
+                const bool trigger = boolean(g_actions.primary).down || boolean(g_actions.secondary).down;
+                if ((g_radial_key.pulled && !trigger) || boolean(g_actions.back).pressed) g_radial_key.seconds = 0, g_radial_key.frames = 0;
+                g_radial_key.pulled = g_radial_key.pulled || trigger;
+            }
             const bool down = !context.menu_open && (g_radial_key.frames > 0 || g_radial_key.seconds > 0);
             input::key(g_radial_key.key, down);
             --g_radial_key.frames;
@@ -3044,6 +3144,7 @@ void controls(const FrameContext& context, float dt) {
         input::key_past_windows(s.key_walk, soft || (room_steps && s.walk_softly && g_room_steps.slow));
     }
     input::key(s.key_inventory, play && (g_pack_key || g_pack_key_frames > 0) && !chord.modifier && !on_map);
+    take_first_steps(s, play && chord_world && !pointer_mode && !g_pack_open && !g_typing.up, g_stick_moving, std::fabs(lx) > 0.5f, dt);
     input::key(41 /* Escape */, play && back_button.down && !g_back_taken && !chord.modifier);
     // In the world the right grip interacts (opens benches, doors, chests,
     // mounts and dismounts): on a tap, or held on its own.
@@ -3138,11 +3239,6 @@ std::string status_text() {
     return g_status;
 }
 
-std::string headset_name() {
-    std::lock_guard lock(g_text_mutex);
-    return g_headset;
-}
-
 void recenter() { g_recenter = true; }
 void force_world() { g_force_world = true; }
 void open_chat() { g_open_chat = GetTickCount64() + 1500; }
@@ -3163,7 +3259,8 @@ Radial radial() {
     } else if (g_radial.open) {
         out.open = true;
         out.hover = g_radial.hover;
-        out.labels.assign(std::begin(kRadialLabels), std::end(kRadialLabels));
+        for (const RadialAction slice : radial_slices(g_context.settings->radial_shown))
+            out.labels.push_back(kRadialLabels[static_cast<int>(slice)]);
         out.middle = out.hover < 0 ? "Push the\nright stick" : "Let go\nto pick";
     }
     return out;
@@ -4202,6 +4299,75 @@ void show_way_out(const Settings& s) {
     g_view.loose_labels.push_back(label);
 }
 
+// What greets you in your first world (see FirstSteps): a list of the controls
+// that stands before you, and comes along when you turn away or walk off.
+FirstSteps g_first_steps;
+bool g_first_steps_up = false;
+Mat4 g_first_steps_at;
+
+// Call before the back button does anything in Hytale.
+void take_first_steps(const Settings& s, bool playing, bool stick_moves, bool stick_turns, float dt) {
+    static float away = 0;
+    const bool was = g_first_steps_up;
+    g_first_steps_up = s.first_steps && s.controller_input && playing && g_hmd_valid;
+    if (!g_first_steps_up) return;
+    const Vec3 eye = position_of(g_hmd), ahead = transform_direction(g_hmd, {0, 0, -1}), off = position_of(g_first_steps_at) - eye;
+    const float yaw = yaw_of(ahead), flat = std::sqrt(off.x * off.x + off.z * off.z);
+    const bool lost = flat < 0.5f || flat > 1.8f || off.x * -std::sin(yaw) + off.z * -std::cos(yaw) < 0.6f * flat;
+    away = lost ? away + dt : 0;
+    if (!was || away > 0.7f) {
+        away = 0;
+        g_first_steps_at = translation(eye + Vec3{-std::sin(yaw), -0.28f, -std::cos(yaw)} * 1.15f) * rotation_y(yaw) * rotation_x(-0.24f);
+    }
+    const bool grip = boolean(g_actions.hotbar_next).down;
+    const bool now[FirstSteps::kSteps] = {stick_moves,
+                                          stick_turns,
+                                          boolean(g_actions.jump).down && !grip,
+                                          boolean(s.left_handed ? g_actions.secondary : g_actions.primary).down || g_swing.click_frames > 0,
+                                          boolean(s.left_handed ? g_actions.primary : g_actions.secondary).down,
+                                          grip,
+                                          boolean(g_actions.inventory).down,
+                                          boolean(g_actions.vr_menu).down};
+    const bool close = boolean(g_actions.back).pressed && !grip && !g_back_taken;
+    if (close) g_back_taken = true;
+    if (!g_first_steps.step(now, close, dt)) return;
+    logf("First steps: %s", close ? "closed" : "all done");
+    g_first_steps_up = false;
+    app::settings().first_steps = false;
+    app::settings_changed();
+}
+
+void show_first_steps(const Settings& s) {
+    static std::string written;
+    static AmmoPicture picture;
+    static uint64_t serial = 0;
+    if (!g_first_steps_up || g_pack_open || g_radial.open || g_offhand_radial.open) return;
+    static std::string type;
+    static uint64_t looked = 0;
+    if (const uint64_t now = GetTickCount64(); !looked || now - looked > 3000) {
+        looked = now;
+        const auto hand = ::vr::VRSystem()->GetTrackedDeviceIndexForControllerRole(::vr::TrackedControllerRole_RightHand);
+        char name[64] = {};
+        if (hand != ::vr::k_unTrackedDeviceIndexInvalid)
+            ::vr::VRSystem()->GetStringTrackedDeviceProperty(hand, ::vr::Prop_ControllerType_String, name, sizeof(name));
+        if (*name) type = name;
+    }
+    const std::vector<PanelLine> lines = g_first_steps.lines(controller_names(type, s.swap_sticks, s.left_handed), s.backpack && g_plugin_connected);
+    if (const std::string key = panel_key(lines); key != written) {
+        written = key;
+        picture = draw_panel(lines);
+        serial = (1ull << 40) + g_item_mesh_serial++;  // unlike the anvil's and the backpack's
+    }
+    if (picture.width <= 0 || picture.height <= 0) return;
+    const PanelSize size = panel_size(lines);
+    const float pixel = 0.0015f;
+    LooseLabel label;
+    label.model = g_first_steps_at * scale(Vec3{pixel * static_cast<float>(size.columns), pixel * static_cast<float>(size.rows), 1});
+    label.picture = &picture;
+    label.serial = serial;
+    g_view.loose_labels.push_back(label);
+}
+
 // Your hands close around the oars they hold, with nothing else in them.
 void hold_oars(const Settings& s, stereo::EyeSetup& setup) {
     if (!g_boat.found) return;
@@ -4347,10 +4513,11 @@ void show_pack(const Settings& s) {
         const Mat4 frame = g_pack_frame * translation(pocket.at) * pocket.turn;
         const ShelfThing* thing = pocket.place.section == kPackShelf ? g_pack.shelf.thing(pocket.place.slot) : nullptr;
         const bool picture = thing && g_pack.shelf.which == kMemoriesPage;
+        const bool sought = thing || g_pack.search.empty() || g_pack.found(there.name);
         put(item, item ? frame * translation({0, 0, at ? 0.012f * size : 0}) *
                              (picture ? flat_in_pocket(item->bounds, room * (at ? 1.25f : 1.1f))
                                       : in_pocket(item->bounds, room * (at ? 1.25f : 1.0f)))
-                       : Mat4{}, (at ? 1.5f : 1.0f) * (thing && !thing->can ? 0.3f : 1.0f));
+                       : Mat4{}, (at ? 1.5f : 1.0f) * (thing && !thing->can ? 0.3f : sought ? 1.0f : 0.12f));
         if (there.key && there.count > 1)
             write(std::to_string(there.count), transform_point(frame, Vec3{0.020f, -0.024f, 0.022f} * size), 0.017f * size);
         const bool carrying = g_pack.carry[0].count > 0 || g_pack.carry[1].count > 0;
@@ -5184,6 +5351,7 @@ void end_frame(int pixels_w, int pixels_h, const Settings& settings) {
         show_hand_hotbar(settings);
         show_oars(settings);
         show_way_out(settings);
+        show_first_steps(settings);
         for (int eye = 0; eye < 2; ++eye) {
             // Your hands in Hytale's own depth, so blocks, the held item and they cover each other.
             Scene::HandDepth depth;

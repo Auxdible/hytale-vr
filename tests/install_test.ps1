@@ -66,6 +66,19 @@ try {
     Check (-not (Test-Path $data)) 'and the settings and logs'
     Check ((Get-Content $settings -Raw) -eq $before) "Hytale's settings are as they were"
 
+    # The keys the mod gives Hytale's controls go, the player's own stay.
+    $entry = { param($name, $id, $key) '"{0}": {{"Name": "{0}", "Id": {1}, "Bindings": [{{"SourceType": 0, "Scancode": {2}}}]}}' -f $name, $id, $key }
+    $mine = '{"InputActions": {' + (& $entry 'Jump' 4 9) + ', ' + (& $entry 'PushToTalk' 49 105) + '}}'
+    Set-Content -LiteralPath $settings -Value $mine -NoNewline
+    New-Item -ItemType Directory -Force -Path $data | Out-Null
+    Copy-Item -LiteralPath $settings -Destination (Join-Path $data 'hytale_settings_before_vr.json')
+    $played = '{"InputActions": {' + (& $entry 'ToggleVoiceChat' 50 106) + ', ' + (& $entry 'Jump' 4 9) + ', ' +
+        (& $entry 'PushToTalk' 49 105) + ', ' + (& $entry 'Ability4ItemAction' 15 104) + '}}'
+    Set-Content -LiteralPath $settings -Value $played -NoNewline
+    & $installer -Uninstall
+    Check ((Get-Content $settings -Raw) -eq $mine) "the keys Hytale VR gave Hytale's controls are gone, yours aren't"
+    Set-Content -LiteralPath $settings -Value $before -NoNewline
+
     # The data folder is gone, by hand: the rest still goes.
     & $installer
     Remove-Item $data -Recurse -Force

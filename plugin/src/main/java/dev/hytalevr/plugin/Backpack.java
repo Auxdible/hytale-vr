@@ -54,16 +54,31 @@ final class Backpack {
     }
 
     private Told told;
+    private final ChestWatch chest;
+
+    Backpack(ChestWatch chest) {
+        this.chest = chest;
+    }
+
+    /** Only things with these words in their name on the other pages from now on; "" for all. */
+    synchronized void search(Object client, String words) {
+        if (told != null && told.client == client) told.shelf.search(words);
+    }
 
     /** Must run on the player's world thread. client: who asks. Answers through send, a line at a time. */
     synchronized void handle(Object client, PlayerRef playerRef, World world, PackMessage message, Consumer<String> send) {
-        if (message.step() == PackMessage.Step.SHUT) {
-            told = null;
+        if (message.step() == PackMessage.Step.CHESTS) {
+            chest.want(System.nanoTime());
             return;
         }
+        if (message.step() == PackMessage.Step.SHUT) told = null;
         final Ref<EntityStore> player = playerRef.getReference();
         if (player == null || !player.isValid()) return;
         final Store<EntityStore> store = world.getEntityStore().getStore();
+        if (message.step() == PackMessage.Step.SHUT) {
+            HandChest.shut(chest, player, store);
+            return;
+        }
         if (store.getArchetype(player).contains(PreventInventoryAccess.getComponentType())) {
             told = null;
             send.accept("PACK none");
@@ -88,11 +103,17 @@ final class Backpack {
         if (result != null) send.accept("PACK done " + message.id() + " " + result);
     }
 
-    private static ItemContainer section(int section, Ref<EntityStore> player, Store<EntityStore> store) {
-        return InventoryUtils.getSectionById(player, section, store);
+    /** Hytale's own number for a section: an open chest is a window of its own. */
+    private int real(int section) {
+        return section == PackMessage.CHEST ? chest.open() : section;
     }
 
-    private static int capacity(int section, Ref<EntityStore> player, Store<EntityStore> store) {
+    private ItemContainer section(int section, Ref<EntityStore> player, Store<EntityStore> store) {
+        if (section == PackMessage.CHEST && chest.open() == ChestWatch.NONE) return null;
+        return InventoryUtils.getSectionById(player, real(section), store);
+    }
+
+    private int capacity(int section, Ref<EntityStore> player, Store<EntityStore> store) {
         final ItemContainer container = section(section, player, store);
         return container != null ? container.getCapacity() : 0;
     }
@@ -108,13 +129,15 @@ final class Backpack {
         final StringBuilder shape = new StringBuilder("PACK shape");
         for (int section : PackMessage.SECTIONS) shape.append(' ').append(capacity(section, player, store));
         shape.append(' ').append(hotbar != null ? hotbar.getActiveSlot() : -1);
+        shape.append(' ').append(capacity(PackMessage.CHEST, player, store));
         if (!shape.toString().equals(told.shape)) send.accept(shape.toString());
         told.shape = shape.toString();
         final int pages = PackShelf.pages(player, store);
         if (pages != told.pages) send.accept("PACK pages " + pages);
         told.pages = pages;
         boolean changed = false;
-        for (int section : PackMessage.SECTIONS) {
+        for (int i = 0; i <= PackMessage.SECTIONS.length; i++) {
+            final int section = i < PackMessage.SECTIONS.length ? PackMessage.SECTIONS[i] : PackMessage.CHEST;
             final ItemContainer container = section(section, player, store);
             if (container == null) continue;
             for (short slot = 0; slot < container.getCapacity(); slot++) {
@@ -175,8 +198,8 @@ final class Backpack {
         if (stack == null || to == null || message.toSlot() >= to.getCapacity()) return "gone";
         if (message.section() == message.toSection() && message.slot() == message.toSlot()) return "no";
         final ItemStack there = to.getItemStack((short) message.toSlot());
-        InventoryUtils.moveItem(player, message.section(), message.slot(), Math.min(message.count(), stack.getQuantity()),
-                message.toSection(), message.toSlot(), store);
+        InventoryUtils.moveItem(player, real(message.section()), message.slot(), Math.min(message.count(), stack.getQuantity()),
+                real(message.toSection()), message.toSlot(), store);
         final boolean moved = !same(stack, from.getItemStack((short) message.slot()))
                 || !same(there, to.getItemStack((short) message.toSlot()));
         // Hytale puts one weapon away before another comes into the hand, and moves them after that.
@@ -188,13 +211,13 @@ final class Backpack {
         return "yes";
     }
 
-    /** Sends a stack where Hytale's shift and click would: from the bag to the hotbar or back, armor onto the player. */
+    /** Sends a stack where Hytale's shift and click would: from the bag to the hotbar or back, armor onto the player, or into or out of an open chest. */
     private String quick(Ref<EntityStore> player, Store<EntityStore> store, PackMessage message) {
         final ItemContainer from = section(message.section(), player, store);
         final ItemStack stack = expected(from, message);
         if (stack == null) return "gone";
-        final boolean wear = message.section() != PackMessage.ARMOR && stack.getItem().getArmor() != null;
-        InventoryUtils.smartMoveItem(player, message.section(), message.slot(), stack.getQuantity(),
+        final boolean wear = message.section() != PackMessage.ARMOR && chest.open() == ChestWatch.NONE && stack.getItem().getArmor() != null;
+        InventoryUtils.smartMoveItem(player, real(message.section()), message.slot(), stack.getQuantity(),
                 wear ? SmartMoveType.EquipOrMergeStack : SmartMoveType.PutInHotbarOrWindow, settings(player, store), store);
         if (same(stack, from.getItemStack((short) message.slot()))) return "no";
         play(stack.getItem(), player, store);
@@ -207,7 +230,7 @@ final class Backpack {
     }
 
     /** The buttons of Hytale's own inventory screen, for the bag and the backpack upgrade. */
-    private static String button(int button, Ref<EntityStore> player, Store<EntityStore> store) {
+    private String button(int button, Ref<EntityStore> player, Store<EntityStore> store) {
         switch (button) {
             case 0 -> InventoryUtils.sortStorage(player, store);
             case 1 -> {
@@ -218,6 +241,14 @@ final class Backpack {
             case 2 -> InventoryUtils.quickStack(player, PackMessage.BACKPACK, store);
             case 3 -> InventoryUtils.putAll(player, PackMessage.BACKPACK, store);
             case 4 -> InventoryUtils.takeAll(player, PackMessage.BACKPACK, settings(player, store), store);
+            case 5, 6, 7, 8 -> {
+                final ItemContainer open = section(PackMessage.CHEST, player, store);
+                if (open == null) return "no";
+                if (button == 5) open.sortItems(SortType.TYPE);
+                else if (button == 6) InventoryUtils.quickStack(player, chest.open(), store);
+                else if (button == 7) InventoryUtils.putAll(player, chest.open(), store);
+                else InventoryUtils.takeAll(player, chest.open(), settings(player, store), store);
+            }
             default -> {
                 return "no";
             }
@@ -240,6 +271,8 @@ final class Backpack {
 
     /** Throws something out, as Hytale does with what's dragged out of its inventory. */
     private String drop(Ref<EntityStore> player, Store<EntityStore> store, PackMessage message) {
+        // Hytale's event for this is only about what the player carries.
+        if (message.section() == PackMessage.CHEST) return "no";
         if (expected(section(message.section(), player, store), message) == null) return "gone";
         final DropItemEvent.PlayerRequest asked =
                 new DropItemEvent.PlayerRequest(message.section(), (short) message.slot());

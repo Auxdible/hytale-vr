@@ -47,6 +47,7 @@ Before pushing from Linux, also check what these tests can't see:
 - The DLL's code, for syntax: `x86_64-w64-mingw32-g++-posix -std=c++20 -fsyntax-only
   -DHVR_VERSION='"x"' -DWIN32_LEAN_AND_MEAN -DNOMINMAX -Isrc -Ithird_party
   -Ithird_party/imgui -Ithird_party/minhook/include -Ithird_party/openvr/headers <file>`
+  (`avatar.cpp` and `asset_files.cpp` always fail there: MinGW can't open a `wstring` path)
 - Each header you changed in `src/core`, by itself: `g++ -std=c++20 -fsyntax-only -x c++
   <header>`. The tests include others before it, which hides a missing include.
 - Windows defines `near` and `far` as macros, so nothing can have those names.
@@ -89,7 +90,8 @@ because it compiles or its tests pass.
   package.
 - **Change nothing of the player's for good.** What the mod sets in Hytale's settings is
   backed up, and `Uninstall.bat` puts it back. If you add one to `hytale_settings.h`,
-  add it to `$vrValues` in `package/install.ps1` too.
+  add it to `$vrValues` in `package/install.ps1` too, and a key from `hytale_keys.h` to
+  `$vrKeys`.
 - **Logs and pictures stay on the PC**, and nothing is sent anywhere.
 
 ## Finding out what happened in a headset

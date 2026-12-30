@@ -201,7 +201,6 @@ private:
     bool light_pending_ = false;
     int light_age_ = 0;  // frames since it was copied
     int width_ = 0, height_ = 0;
-    Vec3 eye_;
 };
 
 }  // namespace hvr

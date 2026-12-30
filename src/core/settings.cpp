@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <sstream>
 
+#include "radial.h"
+
 namespace hvr {
 namespace {
 
@@ -63,6 +65,7 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("hip_drop", s.hip_drop);
     visit("backpack", s.backpack);
     visit("pack_size", s.pack_size);
+    visit("chest_by_hand", s.chest_by_hand);
     visit("held_map", s.held_map);
     visit("held_map_width", s.held_map_width);
     visit("map_hints", s.map_hints);
@@ -129,6 +132,14 @@ void visit_fields(Settings& s, Visit&& visit) {
     visit("key_players", s.key_players);
     visit("key_drop", s.key_drop);
     visit("key_creative", s.key_creative);
+    visit("key_emotes", s.key_emotes);
+    visit("key_game_mode", s.key_game_mode);
+    visit("key_screenshot", s.key_screenshot);
+    visit("key_talk", s.key_talk);
+    visit("key_voice", s.key_voice);
+    visit("talk_button", s.talk_button);
+    visit("radial_shown", s.radial_shown);
+    visit("first_steps", s.first_steps);
     visit("swing_releases_charge", s.swing_releases_charge);
     visit("throw_by_hand", s.throw_by_hand);
     visit("throw_strength", s.throw_strength);
@@ -252,6 +263,12 @@ void clamp(Settings& s) {
     s.key_players = clamp_key(s.key_players, defaults.key_players);
     s.key_drop = clamp_key(s.key_drop, defaults.key_drop);
     s.key_creative = clamp_key(s.key_creative, defaults.key_creative);
+    s.key_emotes = clamp_key(s.key_emotes, defaults.key_emotes);
+    s.key_game_mode = clamp_key(s.key_game_mode, defaults.key_game_mode);
+    s.key_screenshot = clamp_key(s.key_screenshot, defaults.key_screenshot);
+    s.key_talk = s.key_talk == 0 ? 0 : clamp_key(s.key_talk, defaults.key_talk);
+    s.key_voice = s.key_voice == 0 ? 0 : clamp_key(s.key_voice, defaults.key_voice);
+    if (radial_slices(s.radial_shown).size() < 2) s.radial_shown = kRadialUsual;
     s.menu_key = clamp_key(s.menu_key, defaults.menu_key);
 }
 

@@ -53,7 +53,9 @@ public final class HytaleVrPlugin extends JavaPlugin {
     private volatile boolean moveFailed;
     private PacketFilter bowWatcher;
     private PacketFilter strikeWatcher;
+    private PacketFilter chestFilter;
     private volatile boolean strikesFailed;
+    private volatile boolean chestsFailed;
     private volatile boolean bowFailed;
     private volatile boolean bodyFailed;
     private volatile boolean stepsFailed;
@@ -107,6 +109,14 @@ public final class HytaleVrPlugin extends JavaPlugin {
             getLogger().at(Level.WARNING).withCause(e).log("The benches' own menus still open");
         }
         try {
+            getEntityStoreRegistry().registerSystem(new HandChest.Used(this::known,
+                    e -> getLogger().at(Level.WARNING).withCause(e).log("Chests open on Hytale's own screen again")));
+            final PlayerPacketFilter filter = this::keepsChest;
+            chestFilter = PacketAdapters.registerOutbound(filter);
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().at(Level.WARNING).withCause(e).log("Chests open on Hytale's own screen in VR");
+        }
+        try {
             BoatOars.register();
         } catch (RuntimeException | LinkageError e) {
             getLogger().at(Level.WARNING).withCause(e).log("Boats keep Hytale's own oars in VR");
@@ -139,6 +149,7 @@ public final class HytaleVrPlugin extends JavaPlugin {
     protected void shutdown() {
         if (bowWatcher != null) PacketAdapters.deregisterInbound(bowWatcher);
         if (strikeWatcher != null) PacketAdapters.deregisterInbound(strikeWatcher);
+        if (chestFilter != null) PacketAdapters.deregisterOutbound(chestFilter);
         if (gameLines != null) PacketAdapters.deregisterInbound(gameLines);
         if (bridge != null) bridge.close();
         files.shutdownNow();
@@ -185,6 +196,20 @@ public final class HytaleVrPlugin extends JavaPlugin {
         } catch (RuntimeException | LinkageError e) {
             strikesFailed = true;
             getLogger().at(Level.WARNING).withCause(e).log("VR strikes failed");
+        }
+    }
+
+    /** Whether a packet about a chest stays away from a game whose player goes through it by hand. */
+    private boolean keepsChest(PlayerRef player, Packet packet) {
+        if (player == null || chestsFailed) return false;
+        final VrPlayer vr = known(player);
+        if (vr == null) return false;
+        try {
+            return HandChest.keeps(vr, packet);
+        } catch (RuntimeException | LinkageError e) {
+            chestsFailed = true;
+            getLogger().at(Level.WARNING).withCause(e).log("Chests by hand failed");
+            return false;
         }
     }
 
@@ -411,6 +436,14 @@ public final class HytaleVrPlugin extends JavaPlugin {
             return;
         }
         if (line.startsWith("PACK ")) {
+            final String search = PackMessage.search(line);
+            if (search != null) {
+                onWorld(client, null, (vr, world) -> {
+                    vr.backpack.search(client, search);
+                    return "";
+                });
+                return;
+            }
             final PackMessage pack = PackMessage.parse(line);
             if (pack == null) return;
             onWorld(client, null, (vr, world) -> {

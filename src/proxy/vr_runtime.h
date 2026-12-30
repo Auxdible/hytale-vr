@@ -16,7 +16,6 @@ void request_start();
 void request_stop();
 State state();
 std::string status_text();
-std::string headset_name();
 
 // Each frame on the render thread, before the menu draws.
 struct FrameContext {

@@ -31,6 +31,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,6 +56,8 @@ final class PackShelf {
     private record Tab(String name, List<Item> items) {}
 
     private int which = BAG, tab, page;
+    /** The words a thing's name must have to be shown, or "". */
+    private String search = "";
     private boolean turned;
     private long at;
     private List<String> told = List.of();
@@ -85,6 +89,13 @@ final class PackShelf {
         this.page = page;
         turned = true;
         return "yes";
+    }
+
+    void search(String words) {
+        if (words.equals(search)) return;
+        search = words;
+        page = 0;
+        turned = true;
     }
 
     /** Sends what changed on the page. changed: something in the inventory did. */
@@ -137,18 +148,25 @@ final class PackShelf {
         categories.sort(Comparator.comparingInt((FieldcraftCategory category) -> category.toPacket().order)
                 .thenComparing(FieldcraftCategory::getId));
         tab = Math.min(tab, categories.size() - 1);
-        final Set<String> ids = CraftingPlugin.getAvailableRecipesForCategory(BENCH, categories.get(tab).getId());
+        final boolean found = !search.isEmpty();
+        final Set<String> ids = new HashSet<>();
+        for (int i = 0; i < categories.size(); i++) {
+            if (!found && i != tab) continue;
+            final Set<String> here = CraftingPlugin.getAvailableRecipesForCategory(BENCH, categories.get(i).getId());
+            if (here != null) ids.addAll(here);
+        }
         final List<CraftingRecipe> all = new ArrayList<>();
-        if (ids != null)
-            for (String id : ids) {
-                final CraftingRecipe recipe = CraftingRecipe.getAssetMap().getAsset(id);
-                if (recipe != null && AnvilCraft.itemOf(recipe.getPrimaryOutput()) != null) all.add(recipe);
-            }
+        for (String id : ids) {
+            final CraftingRecipe recipe = CraftingRecipe.getAssetMap().getAsset(id);
+            final Item made = recipe != null ? AnvilCraft.itemOf(recipe.getPrimaryOutput()) : null;
+            if (made != null && (!found || PackMessage.finds(search, nameOf(made, playerRef)))) all.add(recipe);
+        }
         // Always in the same place, whatever you have.
         all.sort(Comparator.comparing((CraftingRecipe recipe) -> recipe.getPrimaryOutput().getItemId())
                 .thenComparing(CraftingRecipe::getId));
         final List<String> tabs = new ArrayList<>();
-        for (FieldcraftCategory category : categories)
+        // What's found is from all of them, side by side.
+        if (!found) for (FieldcraftCategory category : categories)
             tabs.add(ItemWords.say(category.getName(), category.getId().replace('_', ' '), playerRef));
         final List<String> lines = new ArrayList<>();
         final int first = begin(lines, tabs, all.size());
@@ -183,7 +201,7 @@ final class PackShelf {
             lines.addAll(parts);
             lines.add("PACK why " + place + " " + lock);
         }
-        lines.add("PACK note " + (all.isEmpty() ? "Nothing to make here yet" : "Crafting\tTouch something to see what it"
+        lines.add("PACK note " + (all.isEmpty() && found ? "Nothing found" : all.isEmpty() ? "Nothing to make here yet" : "Crafting\tTouch something to see what it"
                 + " takes\tTrigger: make one. Hold it to make more"));
         return lines;
     }
@@ -235,9 +253,21 @@ final class PackShelf {
         final List<String> categories = new ArrayList<>(all.keySet());
         categories.sort(Comparator.naturalOrder());
         tab = Math.min(tab, categories.size());
-        final List<String> tabs = new ArrayList<>(List.of("Carried"));
-        for (String category : categories) tabs.add(categoryName(category, playerRef));
-        final Collection<Memory> here = tab == 0 ? carried : all.get(categories.get(tab - 1));
+        final boolean found = !search.isEmpty();
+        final List<String> tabs = new ArrayList<>();
+        if (!found) {
+            tabs.add("Carried");
+            for (String category : categories) tabs.add(categoryName(category, playerRef));
+        }
+        final Collection<Memory> here;
+        if (found) {
+            here = new HashSet<>(carried);
+            for (Set<Memory> category : all.values()) here.addAll(category);
+            here.removeIf(memory -> !carried.contains(memory) && !restored.contains(memory)
+                    || !PackMessage.finds(search, ItemWords.say(memory.getTitle(), memory.getId().replace('_', ' '), playerRef)));
+        } else {
+            here = tab == 0 ? carried : all.get(categories.get(tab - 1));
+        }
         final List<Memory> shown = new ArrayList<>(here);
         shown.sort(Comparator.comparing(Memory::getId));
         final List<String> lines = new ArrayList<>();
@@ -268,7 +298,9 @@ final class PackShelf {
                 MemoriesGameplayConfig.get(store.getExternalData().getWorld().getGameplayConfig());
         final int[] steps = config != null ? config.getMemoriesAmountPerLevel() : new int[0];
         String note;
-        if (tab == 0) {
+        if (found) {
+            note = shown.isEmpty() ? "Nothing found" : "Memories\tFound: " + shown.size();
+        } else if (tab == 0) {
             int total = 0;
             for (Set<Memory> category : all.values()) total += category.size();
             note = "Memories\tCarried: " + carried.size() + " of " + mine.getMemoriesCapacity() + "\tRestored: "
@@ -297,15 +329,24 @@ final class PackShelf {
     private List<String> library(PlayerRef playerRef, ToIntFunction<Item> keyOf) {
         if (library == null) library = categories(playerRef);
         final List<String> lines = new ArrayList<>(), tabs = new ArrayList<>();
-        for (Tab each : library) tabs.add(each.name);
         tab = Math.max(0, Math.min(tab, library.size() - 1));
-        final List<Item> all = library.isEmpty() ? List.of() : library.get(tab).items;
+        final List<Item> all;
+        if (search.isEmpty()) {
+            for (Tab each : library) tabs.add(each.name);
+            all = library.isEmpty() ? List.of() : library.get(tab).items;
+        } else {
+            // One item can be in several categories.
+            final Set<Item> found = new LinkedHashSet<>();
+            for (Tab each : library)
+                for (Item item : each.items) if (PackMessage.finds(search, nameOf(item, playerRef))) found.add(item);
+            all = new ArrayList<>(found);
+        }
         final int first = begin(lines, tabs, all.size());
         for (int i = first; i < Math.min(first + PAGE, all.size()); i++) {
             thing(lines, items.size(), keyOf.applyAsInt(all.get(i)), 1, true, nameOf(all.get(i), playerRef));
             items.add(all.get(i));
         }
-        lines.add("PACK note All items\tTrigger: one for your bag. Hold it for more\tGrip: a whole stack");
+        lines.add("PACK note " + (all.isEmpty() ? "Nothing found" : "All items") + "\tTrigger: one for your bag. Hold it for more\tGrip: a whole stack");
         return lines;
     }
 
