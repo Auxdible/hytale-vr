@@ -43,8 +43,9 @@ with a SteamVR headset and play it with your hands.
 **Known issues**
 - Chests by hand, search, talking, followed keys, the new Vive layout and the first
   steps are new, and nobody has tried them in a headset yet.
-- Several people in VR in one world hasn't been tried by real players yet, and
-  some newer hand features haven't had much play either. Please report what you find.
+- Several people in VR in one world has only been tested with test players on
+  Hytale's server, not in the game itself. Some newer hand features haven't had much
+  play either. Please report what you find.
 - Hytale VR gives Push to Talk and Toggle Voice Chat keys of its own (F14, F15) from
   Hytale's second start with it, unless you chose keys yourself. Their usual keys
   don't work meanwhile.
