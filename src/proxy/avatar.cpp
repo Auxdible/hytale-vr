@@ -746,18 +746,19 @@ void start_loading() {
     std::thread([] {
         std::wstring loaded;
         for (;;) {
-            std::wstring skin = latest_skin_file();
-            std::error_code error;
-            if (!skin.empty())
-                skin += L"|" + std::to_wstring(std::filesystem::last_write_time(skin, error).time_since_epoch().count());
-            if (skin != loaded) {
-                if (!loaded.empty()) logf("Character: your skin changed; rebuilding the arms");
-                loaded = skin;
-                try {
+            // Looking for the skin can fail too, and an exception that leaves a thread closes Hytale.
+            try {
+                std::wstring skin = latest_skin_file();
+                std::error_code error;
+                if (!skin.empty())
+                    skin += L"|" + std::to_wstring(std::filesystem::last_write_time(skin, error).time_since_epoch().count());
+                if (skin != loaded) {
+                    if (!loaded.empty()) logf("Character: your skin changed; rebuilding the arms");
+                    loaded = skin;
                     load();
-                } catch (const std::exception& e) {
-                    logf("Character: loading failed: %s", e.what());
                 }
+            } catch (const std::exception& e) {
+                logf("Character: loading failed: %s", e.what());
             }
             Sleep(2000);
         }
