@@ -7,11 +7,14 @@ namespace hvr {
 
 // Key values are SDL3 scancodes, which name physical keys on any layout.
 namespace scancode {
-constexpr int A = 4, B = 5, D = 7, E = 8, F = 9, G = 10, M = 16, P = 19, Q = 20, R = 21, S = 22, W = 26, Z = 29;
+constexpr int A = 4, B = 5, D = 7, E = 8, F = 9, G = 10, M = 16, O = 18, P = 19, Q = 20, R = 21, S = 22, W = 26, X = 27, Z = 29;
+constexpr int Digit1 = 30;  // to 9 after it
 constexpr int Return = 40, Escape = 41, Tab = 43, Space = 44;
-constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104;
+constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104, F14 = 105, F15 = 106;
 constexpr int LCtrl = 224, LShift = 225, LAlt = 226;
 }  // namespace scancode
+
+constexpr int kRadialUsual = 0x1ff;  // see radial.h: all but the last few
 
 struct Settings {
     // VR
@@ -107,6 +110,7 @@ struct Settings {
     float hip_drop = 0.65f;         // meters from your eyes down to your hips
     bool backpack = true;           // your inventory is a backpack in front of you (needs the plugin; see backpack.h)
     float pack_size = 1.0f;
+    bool chest_by_hand = true;      // a chest opens as rows over your backpack, not on Hytale's screen (needs both)
     bool held_map = true;           // Hytale's map is a sheet in your other hand, not on the panel
     float held_map_width = 0.6f;    // meters
     bool map_hints = true;          // the sheet says which buttons do what
@@ -141,6 +145,8 @@ struct Settings {
     int key_back = scancode::S;
     int key_left = scancode::A;
     int key_right = scancode::D;
+    // These are the keys Hytale starts with. One you changed in Hytale's own
+    // controls is pressed instead (see hytale_keys.h).
     // Hytale's ability, rotate and pick keys (its defaults). Ability 4 has no
     // keyboard key in Hytale, so the mod gives it F13 (a key no keyboard
     // presses by accident) in Hytale's settings; a key you bound in Hytale's
@@ -159,6 +165,17 @@ struct Settings {
     int key_players = scancode::P;
     int key_drop = scancode::G;
     int key_creative = scancode::B;
+    int key_emotes = scancode::X;
+    int key_game_mode = scancode::O;
+    int key_screenshot = scancode::F12;
+    // Hytale's Push to Talk and Toggle Voice Chat. If you never set these, the
+    // mod gives them F14 and F15 in Hytale's settings, as with Ability 4 (0 = none).
+    int key_talk = scancode::F14;
+    int key_voice = scancode::F15;
+    bool talk_button = true;        // holding the turning stick's click is push to talk; a tap recenters
+    int radial_shown = kRadialUsual;  // which slices the radial menu has, a bit for each RadialAction
+    int key_slots[9] = {30, 31, 32, 33, 34, 35, 36, 37, 38};  // the hotbar's; not saved
+    bool first_steps = true;        // the list of controls that greets you in your first world; off once you closed it
     bool vr_keyboard = true;        // the left stick's click opens SteamVR's keyboard in menus, and with the right grip, chat
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.

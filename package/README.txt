@@ -16,7 +16,9 @@ First steps
     more. Its World tab has comfort presets.
   - Left stick walks, right stick turns, right trigger attacks, left trigger
     uses or places, right grip interacts.
-  - Tap X for your inventory as a backpack.
+  - Tap X for your inventory as a backpack. Chests open in it too.
+  - Hold the right stick's click to talk to other players.
+  - Your first world shows a list of the controls. B closes it.
   - Every hand feature has a switch in the VR menu's Interactions tab.
   - All controls: https://github.com/Auxdible/hytale-vr#controls
 
@@ -27,7 +29,7 @@ Playing with friends
 
 Uninstall
   Double-click Uninstall.bat. It removes your VR settings and logs too, and puts
-  back Hytale's own camera settings.
+  back Hytale's own camera settings and voice chat keys.
 
 Notes
   - Hytale VR uses the same file name as Aurora Shaders (opengl32.dll), so the

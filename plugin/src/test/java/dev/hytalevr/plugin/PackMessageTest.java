@@ -32,6 +32,19 @@ class PackMessageTest {
     }
 
     @Test
+    void readsChestsAndSearches() {
+        assertEquals(PackMessage.Step.CHESTS, PackMessage.parse("PACK 1 chests").step());
+        assertEquals(new PackMessage(4, PackMessage.Step.MOVE, 1, 53, 12, -2, 0, 7),
+                PackMessage.parse("PACK 4 move 1 53 12 -2 0 7"));
+        assertEquals("oak log", PackMessage.search("PACK 5 find Oak Log"));
+        assertEquals("", PackMessage.search("PACK 5 find "));
+        assertNull(PackMessage.search("PACK 5 look"));
+        assertEquals(true, PackMessage.finds("lo oak", "Dark Oak Log"));
+        assertEquals(true, PackMessage.finds("", "Dark Oak Log"));
+        assertEquals(false, PackMessage.finds("oak bed", "Dark Oak Log"));
+    }
+
+    @Test
     void writesSlots() {
         assertEquals("PACK slot -2 4 3 64 100 -1 Oak Log", PackMessage.slotLine(-2, 4, 3, 64, 100, -1, "Oak Log"));
         assertEquals("PACK slot -1 0 0", PackMessage.slotLine(-1, 0, 0, 0, 0, 0, ""));

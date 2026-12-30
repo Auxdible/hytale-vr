@@ -21,25 +21,33 @@ with a SteamVR headset and play it with your hands.
   map is a sheet in your hand, and health, stamina and mana are on your wrist.
 - Doors, chests and plants work by grabbing them, and benches by doing the work:
   hammer, chop, shake and stir.
+- A chest you open stands over your backpack, and you move things between them by
+  hand. SEARCH finds items, recipes and memories by name.
 - Each of these has its own switch in the VR menu's Interactions tab.
 
 **Playing together**
+- Hold the right stick's click to talk, and turn voice chat on or off by holding Y.
 - Everyone in the world sees your head and arms move, without any mod of their own.
 - Friends in VR get everything the host gets. The host needs the server plugin,
   which `Install.bat` adds, and everyone in VR needs the same version. The VR menu
   says so when the world's plugin is from another version.
 
+**Controls**
+- The controllers press the keys you set in Hytale's own controls.
+- Holding Y also has emotes, and you choose which actions it shows: game mode,
+  screenshot and inventory are there too.
+- Vive wands have every control: the right grip uses what you look at and gives
+  abilities, and the lower parts of the trackpads open the backpack and recenter.
+- Your first world shows a list of the main controls that ticks itself off.
+
 **Known issues**
+- Chests by hand, search, talking, followed keys, the new Vive layout and the first
+  steps are new, and nobody has tried them in a headset yet.
 - Several people in VR in one world hasn't been tried by real players yet, and
   some newer hand features haven't had much play either. Please report what you find.
-- Voice chat has no controller button. Hytale's Voice Activity mode needs none.
-- If you changed keys in Hytale, the controllers still press the default ones, but
-  for Ability 4. The `key_` lines in `settings.ini` change that.
-- Vive wands have too few buttons for everything: using what you look at,
-  abilities, pick block and recentering have none. Touch and Index controllers have
-  them all.
-- A chest's contents show on Hytale's flat screen, and searching items by name is
-  only in Hytale's own inventory (hold X).
+- Hytale VR gives Push to Talk and Toggle Voice Chat keys of its own (F14, F15) from
+  Hytale's second start with it, unless you chose keys yourself. Their usual keys
+  don't work meanwhile.
 - Hytale VR can't run together with Aurora Shaders.
 - High view distances take a strong graphics card.
 
