@@ -28,6 +28,13 @@ inline std::string upper_case(std::string text) {
     return text;
 }
 
+// The plugin's own words come in capitals: "METALS" as "metals".
+inline std::string lower_case(std::string text) {
+    for (char& c : text)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return text;
+}
+
 // A name in lines of about so many letters, never cutting a word.
 inline std::vector<std::string> wrap_name(const std::string& name, size_t most) {
     std::vector<std::string> lines;
