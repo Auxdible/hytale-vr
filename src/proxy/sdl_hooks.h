@@ -18,7 +18,6 @@ void* hwnd();
 // The menu owns input while capture is on: the game sees no keys or mouse,
 // the cursor is free, and events go to menu_events() instead.
 void set_capture(bool on);
-bool capture_active();
 
 struct MenuInput {
     enum Kind { Motion, Button, Wheel, Key } kind;

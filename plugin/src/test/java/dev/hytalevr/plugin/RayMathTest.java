@@ -33,7 +33,7 @@ class RayMathTest {
     }
 
     @Test
-    void parsesDashboardSwing() {
+    void parsesSwing() {
         final SwingMessage swing = SwingMessage.parse(
                 "SWING 1 0.2500 -0.3000 -0.1000 0.00000 -0.70711 -0.70711 3.500 0.00000 0.00000 -1.00000");
         assertNotNull(swing);
