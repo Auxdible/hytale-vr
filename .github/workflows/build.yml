@@ -3,12 +3,16 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Draft a release of the version in version.txt (main only)
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -73,6 +77,9 @@ jobs:
           gradle -p plugin build --no-daemon
           Copy-Item plugin/build/libs/HytaleVR.jar dist/HytaleVR/files/
 
+      - name: Check the package, and that it installs and uninstalls
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/install_test.ps1 -Package dist/HytaleVR
+
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
@@ -80,12 +87,41 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-      - name: Zip release
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: Compress-Archive -Path dist/HytaleVR -DestinationPath HytaleVR-${{ github.ref_name }}.zip
+  # A release is only made on request, and only as a draft: "Run workflow" on main
+  # with the box ticked. Nobody else sees it until you press Publish on it, which
+  # also makes the tag.
+  release:
+    needs: windows
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - uses: actions/download-artifact@v4
         with:
-          files: HytaleVR-${{ github.ref_name }}.zip
+          name: HytaleVR-windows-x64
+          path: dist
+
+      - name: Draft release
+        run: |
+          version=$(tr -d '[:space:]' < version.txt)
+          tag="v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::There is a release $tag already. Raise version.txt, or delete the old draft."
+            exit 1
+          fi
+          # The part of the changelog under this version's heading.
+          awk -v want="## $version" '/^## /{on = ($0 == want); next} on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has nothing under \"## $version\""
+            exit 1
+          fi
+          (cd dist && zip -qr "../HytaleVR-$version.zip" HytaleVR)
+          sha256sum "HytaleVR-$version.zip" > "HytaleVR-$version.zip.sha256"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Hytale VR $version" \
+            --notes-file notes.md "HytaleVR-$version.zip" "HytaleVR-$version.zip.sha256"

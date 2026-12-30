@@ -54,6 +54,13 @@ function Wait-GameClosed {
     }
 }
 
+# Whether an opengl32.dll is Hytale VR's, also when install.json is gone or from another build.
+function Test-Ours([string]$path) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+    $bytes = [IO.File]::ReadAllBytes($path)
+    return [Text.Encoding]::GetEncoding(28591).GetString($bytes).Contains('HytaleVR %s')  # its log's first line
+}
+
 function Hash([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
 
 # Older versions kept everything in a HytaleVR folder inside the Client folder.
@@ -83,6 +90,9 @@ $vrValues['FirstPersonCameraShakeIntensity'] = '0'
 $vrValues['ThirdPersonCameraShakeIntensity'] = '0'
 $vrValues['SprintFovEffect'] = 'false'
 $vrValues['EnableUtilityQuickSwap'] = 'true'
+
+# The keys it gives controls you never changed (src/core/hytale_keys.h): F13 to F15.
+$vrKeys = [ordered]@{ Ability4ItemAction = 104; PushToTalk = 105; ToggleVoiceChat = 106 }
 
 $pattern = '"([^"]+)"(\s*:\s*)([^,}\]\s"]+)'
 
@@ -136,6 +146,13 @@ function Restore-HytaleSettings([string]$backupPath) {
         }
         return $m.Value
     })
+    # Keys it gave to controls that had none of yours. Without an entry Hytale uses its own again.
+    foreach ($action in $vrKeys.Keys) {
+        if ([IO.File]::ReadAllText($backupPath) -match "`"$action`"") { continue }
+        $entry = "`"$action`"\s*:\s*\{[^{}\[\]]*`"Bindings`"\s*:\s*\[\s*\{[^{}]*`"Scancode`"\s*:\s*$($vrKeys[$action])\b[^{}]*\}\s*\][^{}\[\]]*\}"
+        $without = [regex]::Replace($result, "$entry\s*,\s*|,\s*$entry|$entry", '')
+        if ($without -cne $result) { $restored.Add($action); $result = $without }
+    }
     if ($restored.Count -eq 0) { return }
     [IO.File]::WriteAllText($settings, $result, (New-Object System.Text.UTF8Encoding $false))
     Say "Put back your own Hytale settings: $(($restored | Select-Object -Unique) -join ', ')."
@@ -161,25 +178,25 @@ Wait-GameClosed
 Move-OldData (Join-Path $client 'HytaleVR')
 
 if ($Uninstall) {
-    if (-not (Test-Path -LiteralPath $dataDir)) {
+    $pluginJar = Join-Path $env:APPDATA 'Hytale\UserData\Mods\HytaleVR.jar'
+    $ours = Test-Ours $proxy
+    if (-not $ours -and -not (Test-Path -LiteralPath $dataDir) -and -not (Test-Path -LiteralPath $pluginJar)) {
         Say 'Hytale VR is not installed.' Yellow
         exit 0
     }
-    # A Hytale update may already have removed the DLL and the record with it.
-    if (Test-Path -LiteralPath $record) {
-        $info = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
-        if ((Test-Path -LiteralPath $proxy) -and ((Hash $proxy) -eq $info.proxy_sha256)) {
-            Remove-Item -LiteralPath $proxy -Force
-        }
-    }
-    if (Test-Path -LiteralPath $backup) {
+    # A Hytale update may already have removed the DLL.
+    if ($ours) { Remove-Item -LiteralPath $proxy -Force }
+    if ((Test-Path -LiteralPath $backup) -and (Test-Path -LiteralPath $proxy)) {
+        $aside = Join-Path $client 'opengl32_before_hytalevr.dll'
+        Move-Item -LiteralPath $backup -Destination $aside -Force
+        Say "Another mod's opengl32.dll is there now, so it stays. The one from before Hytale VR is $aside." Yellow
+    } elseif (Test-Path -LiteralPath $backup) {
         Move-Item -LiteralPath $backup -Destination $proxy -Force
         Say 'Put back the opengl32.dll that was there before Hytale VR.'
     }
-    $pluginJar = Join-Path $env:APPDATA 'Hytale\UserData\Mods\HytaleVR.jar'
     if (Test-Path -LiteralPath $pluginJar) { Remove-Item -LiteralPath $pluginJar -Force }
     Restore-HytaleSettings (Join-Path $dataDir 'hytale_settings_before_vr.json')
-    Remove-Item -LiteralPath $dataDir -Recurse -Force
+    if (Test-Path -LiteralPath $dataDir) { Remove-Item -LiteralPath $dataDir -Recurse -Force }
     Say 'Hytale VR is uninstalled.' Green
     exit 0
 }
@@ -191,12 +208,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $files 'opengl32.dll'))) {
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 
 # Another mod's opengl32.dll (Aurora Shaders uses the same file name).
-$ours = $false
-if (Test-Path -LiteralPath $record) {
-    $info = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
-    $ours = (Test-Path -LiteralPath $proxy) -and ((Hash $proxy) -eq $info.proxy_sha256)
-}
-if ((Test-Path -LiteralPath $proxy) -and -not $ours) {
+if ((Test-Path -LiteralPath $proxy) -and -not (Test-Ours $proxy)) {
     Say ''
     Say 'Another mod already uses opengl32.dll in this folder (Aurora Shaders does).' Yellow
     Say 'Hytale VR and that mod cannot run at the same time yet.' Yellow
@@ -207,7 +219,7 @@ if ((Test-Path -LiteralPath $proxy) -and -not $ours) {
 }
 
 Copy-Item -LiteralPath (Join-Path $files 'opengl32.dll') -Destination $proxy -Force
-# The companion server plugin: hits where your hand swings, in singleplayer worlds.
+# The server plugin, for the worlds you host. In someone else's world, theirs counts.
 $jar = Join-Path $files 'HytaleVR.jar'
 if (Test-Path -LiteralPath $jar) {
     $mods = Join-Path $env:APPDATA 'Hytale\UserData\Mods'
@@ -239,7 +251,7 @@ try {
 }
 
 Say ''
-Say 'Hytale VR is installed.' Green
+Say "Hytale VR $version is installed." Green
 Say 'Start SteamVR if you like (Hytale VR can also start it), then start Hytale.'
 Say 'Press F6 in game for the VR menu, then choose Enter VR.'
 Say "Settings and logs are in $dataDir."

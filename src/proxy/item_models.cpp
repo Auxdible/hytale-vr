@@ -22,7 +22,7 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
-constexpr size_t kKept = 48;                 // items kept loaded, for switching between them
+constexpr size_t kKept = 160;                // items kept loaded, for switching between them: a full backpack's
 constexpr size_t kMostBytes = 8u << 20;      // of one file from the plugin
 constexpr auto kPatience = std::chrono::seconds(6);  // for the plugin to send a file
 
@@ -46,6 +46,7 @@ std::vector<std::string> g_requests;
 std::map<std::string, Download> g_downloads;  // by path
 std::map<std::string, std::shared_ptr<const Loaded>> g_kept;  // by json; null when it can't be loaded
 std::vector<std::string> g_kept_order;
+std::vector<std::string> g_loose;  // json of loose items to load, after what's in the hands
 bool g_thread_started = false;
 uint64_t g_next_serial = 1;
 
@@ -211,13 +212,13 @@ void run() {
         std::string json;
         {
             std::unique_lock lock(g_lock);
-            const auto next = [&]() -> const Slot* {
+            const auto next = [&]() -> const std::string* {
                 for (const Slot& slot : g_slots)
-                    if (slot.state == Ready::Loading) return &slot;
-                return nullptr;
+                    if (slot.state == Ready::Loading) return &slot.json;
+                return g_loose.empty() ? nullptr : &g_loose.front();
             };
             g_wake.wait(lock, [&] { return next() != nullptr; });
-            json = next()->json;
+            json = *next();
         }
         std::shared_ptr<const Loaded> made;
         try {
@@ -226,6 +227,7 @@ void run() {
             logf("Items: loading failed: %s", e.what());
         }
         std::lock_guard lock(g_lock);
+        g_loose.erase(std::remove(g_loose.begin(), g_loose.end(), json), g_loose.end());
         if (g_kept_order.size() >= kKept) {
             g_kept.erase(g_kept_order.front());
             g_kept_order.erase(g_kept_order.begin());
@@ -258,6 +260,24 @@ void append_base64(const std::string& text, size_t from, size_t to, Bytes& out) 
     }
 }
 
+void wake_loader() {
+    if (!g_thread_started) {
+        g_thread_started = true;
+        std::thread(run).detach();
+    }
+    g_wake.notify_all();
+}
+
+// The same item, sized for the hands as they are now.
+std::shared_ptr<const Loaded> settled_for(const std::shared_ptr<const Loaded>& item, float fist_unit) {
+    if (std::fabs(item->fist_unit - fist_unit) <= 0.01f * fist_unit) return item;
+    auto settled = std::make_shared<Loaded>(*item);
+    settled->item.settle(fist_unit);
+    settled->fist_unit = fist_unit;
+    settled->serial = g_next_serial++;
+    return settled;
+}
+
 }  // namespace
 
 void set_held(int slot, const std::string& json) {
@@ -275,16 +295,13 @@ void set_held(int slot, const std::string& json) {
         return;
     }
     at.state = Ready::Loading;
-    if (!g_thread_started) {
-        g_thread_started = true;
-        std::thread(run).detach();
-    }
-    g_wake.notify_all();
+    wake_loader();
 }
 
 void forget() {
     std::lock_guard lock(g_lock);
     for (Slot& slot : g_slots) slot = Slot{};
+    g_loose.clear();
     g_requests.clear();
     for (auto& [path, download] : g_downloads) download.failed = true;
     // What couldn't be loaded may load next time.
@@ -340,12 +357,8 @@ std::shared_ptr<const Loaded> held(int slot, float fist_unit) {
     std::lock_guard lock(g_lock);
     Slot& at = g_slots[slot & 1];
     if (at.state != Ready::Yes || !at.item) return nullptr;
-    if (std::fabs(at.item->fist_unit - fist_unit) > 0.01f * fist_unit) {
+    if (auto settled = settled_for(at.item, fist_unit); settled != at.item) {
         // First time in this hand, or the size of the hands was changed.
-        auto settled = std::make_shared<Loaded>(*at.item);
-        settled->item.settle(fist_unit);
-        settled->fist_unit = fist_unit;
-        settled->serial = g_next_serial++;
         const held::HeldItem& i = settled->item;
         logf("Items: %s (%s) from %s, %s, %.0f units ahead of the hand and %.0f behind%s", i.info.id.c_str(),
              i.info.kind.c_str(), i.info.has_cube ? "its block's textures" : i.info.model.c_str(),
@@ -354,6 +367,21 @@ std::shared_ptr<const Loaded> held(int slot, float fist_unit) {
         g_kept[at.json] = settled;
     }
     return at.item;
+}
+
+std::shared_ptr<const Loaded> loose(const std::string& json, float fist_unit) {
+    if (json.empty()) return nullptr;
+    std::lock_guard lock(g_lock);
+    const auto kept = g_kept.find(json);
+    if (kept == g_kept.end()) {
+        if (std::find(g_loose.begin(), g_loose.end(), json) == g_loose.end()) {
+            g_loose.push_back(json);
+            wake_loader();
+        }
+        return nullptr;
+    }
+    if (kept->second) kept->second = settled_for(kept->second, fist_unit);
+    return kept->second;
 }
 
 }  // namespace hvr::items

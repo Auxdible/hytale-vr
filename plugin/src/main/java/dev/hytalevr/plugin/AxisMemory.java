@@ -12,6 +12,8 @@ public final class AxisMemory {
     private static final double MIN_SIDE = 0.3;
     /** How many looks in a row must agree: during a quick turn the server's look lags and can fit a wrong flip. */
     private static final int AGREE = 3;
+    /** The same for giving up a known mapping. A guest's look can lag for as long as a snap turn takes to arrive. */
+    private static final int AGREE_AGAIN = 60;
 
     private AxisMapping known;
     private AxisMapping candidate;
@@ -24,7 +26,7 @@ public final class AxisMemory {
         if (found == null) return known;
         agreed = found == candidate ? agreed + 1 : 1;
         candidate = found;
-        if (agreed >= AGREE) known = found;
+        if (agreed >= (known == null ? AGREE : AGREE_AGAIN)) known = found;
         return known;
     }
 

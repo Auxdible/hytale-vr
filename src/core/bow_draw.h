@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <iterator>
 
+#include "vrmath.h"
+
 namespace hvr {
 
 // How long Hytale draws to reach each strength, seconds.
@@ -24,8 +26,23 @@ constexpr float bow_hold(int step, bool quick) {
     if (!quick) return kBowLead + kBowSteps[step];
     return 0.15f + kBowSteps[step] * kQuickDraw / kBowSteps[kBowStepCount - 1] + (step == kBowStepCount - 1 ? 0.04f : 0.0f);
 }
-constexpr float kFullDraw = 0.6f;  // meters from the bow to a string pulled all the way
-constexpr float kFullPower = 0.75f * kFullDraw;  // a pull this long already shoots as hard as it can
+constexpr float kFullPower = 0.38f;  // meters of pull: the string stops there, and a shot is as hard as it can be
+
+// Where the string is while a hand holds it: with the fingers, but no further
+// from the bow than a full pull. Only what's drawn; the pull itself is the hand's.
+inline Vec3 drawn_string(Vec3 grip, Vec3 fingers) {
+    const Vec3 back = fingers - grip;
+    const float pull = length(back);
+    return pull > kFullPower ? grip + back * (kFullPower / pull) : fingers;
+}
+
+// The way the arrow points as it's drawn: from your fingers on the string to
+// where it lies on the hand that holds the bow. That's beside the grip, toward
+// the bow's top, so with the bow held sideways it's not the way from hand to hand.
+inline Vec3 arrow_line(Vec3 grip, Vec3 fingers, Vec3 rest) {
+    const Vec3 way = rest - drawn_string(grip, fingers);
+    return length(way) > 0.01f ? normalize(way) : Vec3{0, 0, -1};
+}
 
 // The strength a pull (meters) asks for, 1 to 5. The last fifth or so of the
 // way is all full strength, so short arms and a hand at the cheek reach it.
@@ -46,6 +63,7 @@ struct BowDraw {
     float from = 0;          // how far the string hand was when it took the string
     float rest = 0;          // seconds before the next draw, so Hytale sees the button up
     bool quick = false;      // Hytale draws as fast as you do; only change it between shots
+    bool carrying = false;   // an arrow from over your shoulder is in the string hand, on its way to the string
 
     struct Out {
         bool took = false;     // the string, just now
@@ -70,7 +88,9 @@ struct BowDraw {
             return out;
         }
         if (tracked && grab_down) {
-            if (!nocked && grab_pressed && at_string) nocked = out.took = true, from = pull;
+            // An arrow you carry goes on the string as it gets there.
+            if (!nocked && (grab_pressed || carrying) && at_string)
+                nocked = out.took = true, carrying = false, from = pull;
             // Hytale starts as soon as you pull, for the best chance to keep
             // up. A quick bow waits for a real pull, or a tug would shoot hard.
             if (nocked && !drawn && rest <= 0 && (pull > from + (quick ? 0.1f : kTug) || pull > 0.3f)) drawn = true;
@@ -83,6 +103,7 @@ struct BowDraw {
             }
             return out;
         }
+        carrying = false;
         if (quick && nocked && rest <= 0 && last_pull > from + kTug) drawn = true;  // a short tug shoots too
         if (drawn) {
             out.let_go = true;

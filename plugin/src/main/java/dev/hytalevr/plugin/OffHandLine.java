@@ -1,10 +1,12 @@
 package dev.hytalevr.plugin;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * What's in the utility slots, as the VR mod reads it: "OFFHAND active shows
- * name|name|..." with nothing for an empty slot. "OFFHAND slot" from the mod
+ * name|name|..." with nothing for an empty slot, and in the hotbar: "HOTBAR
+ * active kind name|kind name|..." (see HeldKinds), and "STACKS count wear|..." for both. "OFFHAND slot" from the mod
  * asks for that one, or -1 for none. Kept free of Hytale's classes so it can
  * be tested on its own.
  */
@@ -15,7 +17,28 @@ final class OffHandLine {
     private OffHandLine() {}
 
     static String format(int active, boolean shows, List<String> names) {
-        final StringBuilder out = new StringBuilder("OFFHAND ").append(active).append(shows ? " 1 " : " 0 ");
+        return list(new StringBuilder("OFFHAND ").append(active).append(shows ? " 1 " : " 0 "), names);
+    }
+
+    /** kinds: "" for an empty slot, whose name isn't used. */
+    static String hotbar(int active, List<String> kinds, List<String> names) {
+        final List<String> items = new ArrayList<>();
+        for (int i = 0; i < kinds.size(); i++)
+            items.add(kinds.get(i).isEmpty() ? "" : kinds.get(i) + " " + names.get(i));
+        return list(new StringBuilder("HOTBAR ").append(active).append(' '), items);
+    }
+
+    /** How many are in each slot and how worn (see PackMessage.wear), the off hand's last; count 0 for an empty one. */
+    static String stacks(int[] counts, int[] wear) {
+        final StringBuilder out = new StringBuilder("STACKS ");
+        for (int i = 0; i < counts.length; i++) {
+            if (i > 0) out.append('|');
+            if (counts[i] > 0) out.append(counts[i]).append(' ').append(wear[i]);
+        }
+        return out.toString();
+    }
+
+    private static String list(StringBuilder out, List<String> names) {
         for (int i = 0; i < names.size(); i++) {
             if (i > 0) out.append('|');
             out.append(plain(names.get(i)));

@@ -202,7 +202,8 @@ void APIENTRY hvr_glTexImage2D(GLenum target, GLint level, GLint internal_format
     QueryPerformanceCounter(&start);
     real_glTexImage2D(target, level, internal_format, width, height, border, format, type, pixels);
     QueryPerformanceCounter(&end);
-    if (!hvr::internal_call()) hvr::stereo::add_call_time(hvr::stereo::CallKind::Upload, end.QuadPart - start.QuadPart);
+    if (!hvr::internal_call()) hvr::stereo::add_call_time(hvr::stereo::CallKind::Upload, end.QuadPart - start.QuadPart,
+                                                               "glTexImage2D");
     if (!hvr::internal_call()) hvr::stereo::on_bound_texture_change(target);
 }
 

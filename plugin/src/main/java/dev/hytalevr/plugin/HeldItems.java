@@ -55,9 +55,9 @@ final class HeldItems {
     private HeldItems() {}
 
     /**
-     * Sends ITEM lines for the hands whose item changed, and an OFFHAND line
-     * when the utility slots did, since this client was
-     * last told. Must run on the player's world thread.
+     * Sends ITEM lines for the hands whose item changed, and OFFHAND and HOTBAR
+     * lines when those slots did, since this client was last told. Must run on
+     * the player's world thread.
      */
     static void send(BridgeServer.Client client, PlayerRef playerRef, World world) {
         final Ref<EntityStore> player = playerRef.getReference();
@@ -68,7 +68,29 @@ final class HeldItems {
         sendSlot(client, MAIN, SwingHandler.heldItem(player, store), player, store);
         final String slots = OffHand.describe(playerRef, player, store);
         if (slots != null && !slots.equals(client.sentOffHand) && client.send(slots)) client.sentOffHand = slots;
+        final String hotbar = OffHand.describeHotbar(playerRef, player, store);
+        if (hotbar != null && !hotbar.equals(client.sentHotbar) && client.send(hotbar)) client.sentHotbar = hotbar;
+        final String stacks = OffHand.describeStacks(player, store);
+        if (stacks != null && !stacks.equals(client.sentStacks) && client.send(stacks)) client.sentStacks = stacks;
+        sendCarried(client, player, store, utility != null ? utility.getActiveItem() : null);
         sendSlot(client, OFF_HAND, utility != null ? utility.getActiveItem() : null, player, store);
+    }
+
+    /** CARRY lines for the items in the hotbar and the off hand that changed, which the mod draws on the player's body and in its own hotbar. */
+    private static void sendCarried(BridgeServer.Client client, Ref<EntityStore> player, Store<EntityStore> store,
+                                    ItemStack offHand) {
+        final InventoryComponent.Hotbar hotbar =
+                store.getComponent(player, InventoryComponent.Hotbar.getComponentType());
+        if (hotbar == null) return;
+        final int count = Math.min(hotbar.getInventory().getCapacity(), OffHand.HOTBAR_SLOTS);
+        for (short slot = 0; slot <= OffHand.HOTBAR_SLOTS; slot++) {
+            final ItemStack stack = slot < count ? hotbar.getInventory().getItemStack(slot)
+                    : slot == OffHand.HOTBAR_SLOTS ? offHand : null;
+            final Item item = ItemStack.isEmpty(stack) ? null : stack.getItem();
+            final String json = item == null ? EMPTY : describeLoose(item);
+            if (json.equals(client.sentCarried.get(slot))) continue;
+            if (client.send("CARRY " + slot + " " + json)) client.sentCarried.set(slot, json);
+        }
     }
 
     private static void sendSlot(BridgeServer.Client client, int slot, ItemStack stack, Ref<EntityStore> player,
@@ -96,6 +118,31 @@ final class HeldItems {
             look = ItemRules.pick(described.looks, wanted -> statValue(wanted, stats, movement));
         }
         return described.json(look);
+    }
+
+    /** Items that lie about rather than being held, by id: without how a player moves with them. */
+    private static final Map<String, Described> LOOSE = new ConcurrentHashMap<>();
+
+    /** The JSON for an item that isn't in a hand. Must run on a world thread. */
+    static String describeLoose(Item item) {
+        final BlockType block = blockOf(item);
+        Described described = LOOSE.get(item.getId());
+        if (described == null || described.item != item || described.block != block) {
+            described = new Described(item, block, null, SwingHandler.heldKind(new ItemStack(item.getId())));
+            LOOSE.put(item.getId(), described);
+        }
+        return described.json(null);
+    }
+
+    /** A picture of Hytale's, described like a block with it on every side; "" when the server doesn't have the file. */
+    static String describePicture(String path) {
+        final CommonAsset file = path != null && ItemRules.isServedPath(path) ? CommonAssetRegistry.getByName(path) : null;
+        if (file == null) return "";
+        final HeldItemInfo info = new HeldItemInfo();
+        info.id = "Picture";
+        info.kind = "block";
+        info.cube = new String[] {path, path, path, path, path, path};
+        return info.toJson(asked -> file.getHash());
     }
 
     private static float statValue(ItemRules.Look look, EntityStatMap stats, MovementStatesComponent movement) {
@@ -187,6 +234,7 @@ final class HeldItems {
             info.scale = base.scale;
             info.animation = base.animation;
             info.set = item.getPlayerAnimationsId();
+            info.dual = base.weapon != null && base.weapon.renderDualWielded;
             // An item's own model stands in for its block's.
             if (info.model == null && shape != null) fromBlock(info, shape);
             if (look != null) {

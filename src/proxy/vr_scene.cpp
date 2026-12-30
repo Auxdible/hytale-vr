@@ -1,6 +1,7 @@
 #include "vr_scene.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -301,7 +302,11 @@ void Scene::destroy() {
     arm_vao_ = arm_vbo_ = arm_texture_ = 0;
     arm_model_ = nullptr;
     items_[0] = items_[1] = ItemBuffers{};
-    ammo_label_ = reload_label_ = Label{};
+    loose_items_.clear();
+    ammo_label_ = reload_label_ = wrist_label_ = Label{};
+    loose_labels_.clear();
+    hotbar_items_.clear();
+    hotbar_back_ = hotbar_front_ = Label{};
     trail_vao_ = trail_vbo_ = 0;
     light_fbo_ = light_texture_ = light_pbo_ = 0;
     light_pending_ = false;
@@ -419,10 +424,8 @@ static void upload_rgba(int width, int height, const uint8_t* rgba) {
 
 // The item in a hand, from its own model. Its mesh is sent again only when
 // it moved (a bow being drawn), once for both eyes.
-void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
-    const ItemView& item = scene.items[side];
+void Scene::draw_item(ItemBuffers& b, const ItemView& item, float light, const Mat4& vp) {
     if (!item.shown || !item.mesh || item.mesh->empty() || !item.rgba) return;
-    ItemBuffers& b = items_[side];
     GLint texture = 0;
     glr.glGetIntegerv(gl::TEXTURE_BINDING_2D, &texture);
     if (!b.vao) {
@@ -455,7 +458,7 @@ void Scene::draw_item(int side, const Mat4& vp, const SceneView& scene) {
         glr.glBufferData(gl::ARRAY_BUFFER, static_cast<GLsizeiptr>(item.mesh->size() * sizeof(blocky::Vertex)),
                          item.mesh->data(), 0x88E0 /* STREAM_DRAW */);
     }
-    glr.glUniform1f(u_light_, scene.light);
+    glr.glUniform1f(u_light_, light);
     draw(0, b.count, vp, item.model, 8, nullptr);
     glr.glBindVertexArray(vao_);
     glr.glBindTexture(gl::TEXTURE_2D, static_cast<GLuint>(texture));
@@ -519,15 +522,18 @@ void Scene::draw_label(Label& label, const Mat4& vp, const Mat4& model, const Am
 
 void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     const Screen& s = scene.screen;
-    const Mat4 screen_frame = translation(s.center) * rotation_y(s.yaw);
+    const Mat4 screen_frame = s.frame();
     glr.glEnable(gl::DEPTH_TEST);
     glr.glDepthMask(1);
     glr.glEnable(gl::BLEND);
     glr.glBlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+    if (loose_items_.size() < scene.loose.size()) loose_items_.resize(scene.loose.size());
+    for (size_t i = 0; i < scene.loose.size(); ++i)
+        draw_item(loose_items_[i], scene.loose[i].view, scene.light * scene.loose[i].light, vp);
     for (int side = 0; side < 2; ++side) {
         const HandView& hand = scene.hands[side];
         if (!hand.valid) continue;
-        draw_item(side, vp, scene);
+        draw_item(items_[side], scene.items[side], scene.light, vp);
         const Mat4 palm = hand.placed ? hand.palm : hand.pose * translation(kPalm);
         // Lit up when it can take hold of a handle, brighter while it does.
         const float glow = 1.0f + 0.9f * hand.glow;
@@ -639,8 +645,9 @@ void Scene::draw_hands(const Mat4& vp, const SceneView& scene, bool in_world) {
     if (scene.dot) {
         const float dot_color[4] = {1.0f, 0.82f, 0.35f, 1.0f};
         const Vec3 local{(scene.dot_u - 0.5f) * s.width, (0.5f - scene.dot_v) * s.height, 0.004f};
+        const float size = s.posed ? 0.012f : 0.03f;
         glr.glDisable(gl::DEPTH_TEST);
-        draw(kQuadFirst, kQuadCount, vp, screen_frame * translation(local) * hvr::scale({0.03f, 0.03f, 1}), 5, dot_color);
+        draw(kQuadFirst, kQuadCount, vp, screen_frame * translation(local) * hvr::scale({size, size, 1}), 5, dot_color);
     }
 }
 
@@ -736,13 +743,66 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         glr.glDepthMask(0);
         glr.glEnable(gl::BLEND);
         glr.glBlendFuncSeparate(gl::ONE, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
-        draw(kQuadFirst, kQuadCount, vp, scene.screen.model(), 6, nullptr);
+        bool front = true;
+        if (scene.sheet) {
+            // Paper with a darker rim, and from behind nothing else.
+            const Screen& s = scene.screen;
+            const float l = std::max(scene.light, 0.35f);
+            const float rim[4] = {0.30f * l, 0.20f * l, 0.11f * l, 1.0f}, paper[4] = {0.72f * l, 0.60f * l, 0.42f * l, 1.0f};
+            const AmmoPicture* hints = scene.sheet_hints;
+            const float top = hints && hints->width ? s.width * static_cast<float>(hints->height) / static_cast<float>(hints->width) : 0;
+            const auto layer = [&](float past, const float* color) {
+                draw(kQuadFirst, kQuadCount, vp,
+                     s.frame() * translation({0, top * 0.5f, 0}) *
+                         hvr::scale({s.width + 2 * past, s.height + top + 2 * past, 1}), 1, color);
+            };
+            layer(0.016f, rim);
+            layer(0.012f, paper);
+            front = transform_point(inverse_rigid(s.frame()), scene.eye).z > 0;
+            if (front && top > 0) {
+                draw_label(sheet_label_, vp, s.frame() * translation({0, (s.height + top) * 0.5f, 0}) * hvr::scale({s.width, top, 1}),
+                           hints, scene.sheet_hints_serial);
+                glr.glBindTexture(gl::TEXTURE_2D, hud_texture);
+            }
+            glr.glUniform4f(u_color_, 1, 1, 1, 1);
+        }
+        if (front && scene.hud_cut) {
+            // The HUD around that piece: under it, over it and to its sides.
+            const float* r = scene.hud_cut_uv;
+            const float right = r[0] + r[2], top = r[1] + r[3];
+            for (const auto& [u0, v0, u1, v1] : {std::array{0.0f, 0.0f, 1.0f, r[1]}, std::array{0.0f, top, 1.0f, 1.0f},
+                                                 std::array{0.0f, r[1], r[0], top}, std::array{right, r[1], 1.0f, top}}) {
+                if (u1 <= u0 || v1 <= v0) continue;
+                glr.glUniform4f(u_uv_, u0, v0, u1 - u0, v1 - v0);
+                draw(kQuadFirst, kQuadCount, vp, scene.screen.model() *
+                     translation({(u0 + u1) * 0.5f - 0.5f, (v0 + v1) * 0.5f - 0.5f, 0}) * hvr::scale({u1 - u0, v1 - v0, 1}),
+                     6, nullptr);
+            }
+            glr.glUniform4f(u_uv_, 0, 0, 1, 1);
+        } else if (front) {
+            draw(kQuadFirst, kQuadCount, vp, scene.screen.model(), 6, nullptr);
+        }
         if (scene.hotbar) {
             const float* r = scene.hotbar_uv;
             glr.glUniform4f(u_uv_, r[0], r[1], r[2], r[3]);
             draw(kQuadFirst, kQuadCount, vp, scene.hotbar_model, 6, nullptr);
             glr.glUniform4f(u_uv_, 0, 0, 1, 1);
         }
+    }
+    if (scene.own_hotbar.shown && scene.scope < 0.5f) {
+        const SceneView::Hotbar& bar = scene.own_hotbar;
+        draw_label(hotbar_back_, vp, bar.model, bar.back, bar.back_serial);
+        GLint func = 0;
+        glr.glGetIntegerv(gl::DEPTH_FUNC, &func);
+        glr.glDepthFunc(gl::LEQUAL);
+        glr.glEnable(gl::DEPTH_TEST);
+        glr.glDepthMask(1);
+        if (hotbar_items_.size() < bar.items.size()) hotbar_items_.resize(bar.items.size());
+        for (size_t i = 0; i < bar.items.size(); ++i) draw_item(hotbar_items_[i], bar.items[i].view, bar.items[i].light, vp);
+        draw_label(hotbar_front_, vp, bar.model, bar.front, bar.front_serial);
+        glr.glDepthFunc(static_cast<GLenum>(func));
+        // Your hands go over it.
+        glr.glClear(gl::DEPTH_BUFFER_BIT);
     }
     // In Hytale's own depth, so blocks, the held item and your hands cover each
     // other properly; else on top of everything.
@@ -777,7 +837,13 @@ void Scene::render_overlay(GLuint fbo, int width, int height, const Mat4& projec
         draw_hands(shared ? depth->view_projection : vp, scene, shared);
         draw_trails(shared ? depth->view_projection : vp, scene);
         const Mat4& labels = shared ? depth->view_projection : vp;
+        if (loose_labels_.size() < scene.loose_labels.size()) loose_labels_.resize(scene.loose_labels.size());
+        for (size_t i = 0; i < scene.loose_labels.size(); ++i) {
+            const LooseLabel& l = scene.loose_labels[i];
+            draw_label(loose_labels_[i], labels, l.model, l.picture, l.serial);
+        }
         if (scene.ammo) draw_label(ammo_label_, labels, scene.ammo_model, scene.ammo_picture, scene.ammo_serial);
+        if (scene.wrist) draw_label(wrist_label_, labels, scene.wrist_model, scene.wrist_picture, scene.wrist_serial);
         if (scene.reload_label) draw_label(reload_label_, labels, scene.reload_label_model, scene.reload_picture, 1);
     }
     if (shared) glr.glDepthFunc(static_cast<GLenum>(old_func));
@@ -841,7 +907,7 @@ void Scene::render(const EyeTarget& target, const Mat4& projection, const Mat4& 
 
     // Screen glow, then the screen itself.
     const Screen& s = scene.screen;
-    const Mat4 screen_frame = translation(s.center) * rotation_y(s.yaw);
+    const Mat4 screen_frame = s.frame();
     const float glow[4] = {0.55f, 0.62f, 0.75f, 1.0f};
     glr.glDepthMask(0);
     glr.glUniform4f(u_color_, glow[0], glow[1], glow[2], glow[3]);

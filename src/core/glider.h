@@ -48,19 +48,30 @@ struct GliderSteer {
         float turn = 0;        // -1..1, positive to the right
         bool dive = false, brake = false;
         float nose = 0;        // how far the nose is tipped up, radians
+        float hands = 0;       // how far up your hands point, radians; past straight up is over 90 degrees
     };
 
     static constexpr float kDegree = 0.01745329f;
     // Banking: a little unevenness is just how you hold your arms.
     static constexpr float kBankStart = 10 * kDegree, kBankFull = 35 * kDegree;
-    static constexpr float kDiveAt = 22 * kDegree, kDiveUntil = 12 * kDegree;
-    static constexpr float kBrakeAt = 28 * kDegree, kBrakeUntil = 16 * kDegree;
-    // How you hold the bars while you settle in after opening it is level.
-    static constexpr float kSettle = 2.0f;
+    // How far your hands point up in a relaxed hold, elbows bent: that flies
+    // level. Fixed rather than taken from how you open the glider, which is
+    // often with your hands out ahead, and those are to dive.
+    static constexpr float kLevel = 35;  // degrees
+    // From there: down to pointing about straight ahead dives, and only a
+    // clear pull back, to nearly upright, slows down.
+    static constexpr float kDiveAt = 25 * kDegree, kDiveUntil = 17 * kDegree;
+    static constexpr float kBrakeAt = 35 * kDegree, kBrakeUntil = 25 * kDegree;
+    // This much either way still shows the glider level.
+    static constexpr float kNoseRest = 10 * kDegree;
+    // Time to take hold after opening it, before tipping counts.
+    static constexpr float kSettle = 1.0f;
 
     // left, right: your palms. left_way, right_way: where your hands point.
-    // gaze: where you look. All in one space with y up.
-    Out step(Vec3 left, Vec3 right, Vec3 left_way, Vec3 right_way, Vec3 gaze, float dt) {
+    // gaze: where you look. All in one space with y up. level_degrees: how far
+    // up your hands point when you fly level.
+    Out step(Vec3 left, Vec3 right, Vec3 left_way, Vec3 right_way, Vec3 gaze, float dt,
+             float level_degrees = kLevel) {
         const Vec3 between = right - left;
         const float level = std::sqrt(between.x * between.x + between.z * between.z);
         gaze.y = 0;
@@ -77,17 +88,23 @@ struct GliderSteer {
             std::clamp((std::fabs(bank) - kBankStart) / (kBankFull - kBankStart), 0.0f, 1.0f) * (bank < 0 ? -1.0f : 1.0f);
         out_.turn += (turn - out_.turn) * std::fmin(1.0f, 8.0f * dt);
 
-        const Vec3 way = left_way + right_way;
-        const float tip = length(way) > 0.5f ? std::asin(std::clamp(normalize(way).y, -1.0f, 1.0f)) : level_ + out_.nose;
-        if (!started_) level_ = tip;
+        Vec3 way = left_way + right_way;
+        if (length(way) > 0.5f) {
+            way = normalize(way);
+            float tip = std::asin(std::clamp(way.y, -1.0f, 1.0f));
+            // Pulled back past straight up is further up, not on its way down.
+            if (way.y > 0.5f && way.x * want.x + way.z * want.z < 0) tip = 3.14159265f - tip;
+            out_.hands = started_ ? out_.hands + (tip - out_.hands) * std::fmin(1.0f, 10.0f * dt) : tip;
+        } else if (!started_) {
+            out_.hands = level_degrees * kDegree;
+        }
         started_ = true;
         time_ += dt;
-        if (time_ < kSettle) level_ += (tip - level_) * std::fmin(1.0f, 2.0f * dt);
-        level_ = std::clamp(level_, -20 * kDegree, 50 * kDegree);
-        out_.nose += (tip - level_ - out_.nose) * std::fmin(1.0f, 10.0f * dt);
-        const bool settled = time_ > 0.5f;
-        out_.dive = settled && -out_.nose > (out_.dive ? kDiveUntil : kDiveAt);
-        out_.brake = settled && out_.nose > (out_.brake ? kBrakeUntil : kBrakeAt);
+        const float tipped = out_.hands - level_degrees * kDegree;
+        out_.nose = tipped - std::clamp(tipped, -kNoseRest, kNoseRest);
+        const bool settled = time_ > kSettle;
+        out_.dive = settled && -tipped > (out_.dive ? kDiveUntil : kDiveAt);
+        out_.brake = settled && tipped > (out_.brake ? kBrakeUntil : kBrakeAt);
         return out_;
     }
 
@@ -101,7 +118,7 @@ struct GliderSteer {
 private:
     Out out_;
     bool started_ = false;
-    float time_ = 0, level_ = 0;
+    float time_ = 0;
 };
 
 }  // namespace hvr

@@ -46,6 +46,7 @@ struct ItemInfo {
     float scale = 1;
     std::string cube[6];  // front, back, left, right, top, bottom; empty for none
     bool has_cube = false, has_tint = false;
+    bool dual = false;  // one in each hand, like daggers
     float tint[3] = {1, 1, 1};
     std::map<std::string, AnimationRef> animations;
     std::map<std::string, std::string> hashes;  // sha256 of each file, by path
@@ -76,6 +77,8 @@ struct HeldItem {
 
     // Set by settle():
     Mat4 hold;               // the model's axes to the hand's
+    Vec3 regrip;             // how far that moved it from where the model's own grip had it
+    Vec3 raised;             // and then down through the fist, for a hold higher up a long handle
     bool rests = false;      // sits on or against the hand instead of going through it
     bool aimed = false;      // pointed ahead (a crossbow or gun)
     bool bow = false;        // has a string to draw
@@ -104,6 +107,9 @@ struct HeldItem {
 // the item's units. Hytale puts every gun's at one height above the hand.
 // 0 for what has no such flash.
 float flash_shift(const HeldItem& item);
+// Where a drawn bow's arrow lies: on top of the hand that holds the bow, not
+// through it. In the item's axes and units.
+inline Vec3 arrow_rest(const HeldItem& item) { return {0, item.fist_top + 1, 0}; }
 
 // Which animations of the item's set are for which clip, best first. Only one
 // that moves the item's own parts is any use.
@@ -120,6 +126,8 @@ struct ItemState {
     bool nocked = false;      // your other hand has the bow's string
     float draw = 0;           // 0..1: how far the bow bends
     Vec3 nock;                // where your string hand is, in the hand's item axes
+    bool fetched = false;     // that hand has an arrow, not on the string yet
+    Vec3 arrow_way{0, 0, 1};  // the way it points then
 };
 
 // The item's triangles as it is now, in the hand's item axes.

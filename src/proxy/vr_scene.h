@@ -41,18 +41,47 @@ struct ItemView {
     uint64_t texture_serial = 0;                         // changes with the texture
 };
 
+// An item of its own in the world, not in a hand.
+struct LooseItem {
+    ItemView view;
+    float light = 1;  // times the light on the hands
+};
+// A few letters floating in the world.
+struct LooseLabel {
+    Mat4 model;
+    const AmmoPicture* picture = nullptr;
+    uint64_t serial = 0;  // changes with the picture
+};
+
 struct SceneView {
     Screen screen;
+    bool sheet = false;  // the screen is a map held in a hand: paper around and behind it
+    const AmmoPicture* sheet_hints = nullptr;  // what's written along its top
+    uint64_t sheet_hints_serial = 0;           // changes with the picture
     bool floor = true;
     Vec3 eye;
     HandView hands[2];
     ItemView items[2];  // in the left and right hand
+    std::vector<LooseItem> loose;  // what's on the anvil and floats over it
+    std::vector<LooseLabel> loose_labels;
     bool dot = false;
     float dot_u = 0, dot_v = 0;
     // A piece of the HUD (the hotbar) on a small panel, in the world view.
     bool hotbar = false;
     Mat4 hotbar_model;
     float hotbar_uv[4] = {0, 0, 1, 1};  // u, v of the bottom-left corner, then width, height
+    bool hud_cut = false;               // a piece is left out of the HUD's own panel
+    float hud_cut_uv[4] = {0, 0, 1, 1};
+    // The hotbar drawn by the mod itself: what's behind the items, the items and what's in front.
+    // It's seen through walls, as the HUD is, and your hands go over it.
+    struct Hotbar {
+        bool shown = false;
+        Mat4 model;  // for both pictures
+        const AmmoPicture* back = nullptr;
+        const AmmoPicture* front = nullptr;
+        uint64_t back_serial = 0, front_serial = 0;  // change with the pictures
+        std::vector<LooseItem> items;                // as bright as their light says, by day and night
+    } own_hotbar;
     float blackout = 0;  // 0..1: how black the world is (your head is in a block); the HUD and hands stay
     float vignette = 0;  // 0..1: how dark the edges of the view are (comfort while moving)
     // 0..1: looking through a spyglass: all but a round lens in the middle goes dark, and the hands are hidden.
@@ -73,6 +102,11 @@ struct SceneView {
     Mat4 ammo_model;
     const AmmoPicture* ammo_picture = nullptr;
     uint64_t ammo_serial = 0;  // changes with the picture
+    // Health, stamina, mana and the time, on the back of your wrist.
+    bool wrist = false;
+    Mat4 wrist_model;
+    const AmmoPicture* wrist_picture = nullptr;
+    uint64_t wrist_serial = 0;  // changes with the picture
     // The word over an empty crossbow's reload spot.
     bool reload_label = false;
     Mat4 reload_label_model;
@@ -145,24 +179,28 @@ private:
     GLuint arm_vao_ = 0, arm_vbo_ = 0, arm_texture_ = 0;
     const void* arm_model_ = nullptr;  // the character model on the GPU
     int arm_first_[2] = {}, arm_count_[2] = {}, arm_hand_[2] = {};  // arm_hand_: where the hand starts
-    void draw_item(int side, const Mat4& vp, const SceneView& scene);
     struct ItemBuffers {
         GLuint vao = 0, vbo = 0, texture = 0;
         uint64_t mesh = 0, image = 0;  // the serials of what's on the GPU
         int count = 0;
     } items_[2];
+    std::vector<ItemBuffers> loose_items_;  // as many as were ever shown at once
+    void draw_item(ItemBuffers& buffers, const ItemView& item, float light, const Mat4& vp);
     void draw_trails(const Mat4& vp, const SceneView& scene);
     GLuint trail_vao_ = 0, trail_vbo_ = 0;
     struct Label {
         GLuint texture = 0;
         uint64_t image = 0;  // the serial of what's on the GPU
-    } ammo_label_, reload_label_;
+    } ammo_label_, reload_label_, wrist_label_;
+    std::vector<Label> loose_labels_;
+    std::vector<ItemBuffers> hotbar_items_;
+    Label hotbar_back_, hotbar_front_;
+    Label sheet_label_;
     void draw_label(Label& label, const Mat4& vp, const Mat4& model, const AmmoPicture* picture, uint64_t serial);
     GLuint light_fbo_ = 0, light_texture_ = 0, light_pbo_ = 0;
     bool light_pending_ = false;
     int light_age_ = 0;  // frames since it was copied
     int width_ = 0, height_ = 0;
-    Vec3 eye_;
 };
 
 }  // namespace hvr

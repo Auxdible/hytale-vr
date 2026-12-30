@@ -1,7 +1,8 @@
 {
   "Group": "hytalevr",
   "Name": "HytaleVR",
-  "Version": "1.1.0",
-  "Description": "Lets Hytale VR aim hits and block breaking with your VR hands.",
+  "Version": "${version}",
+  "ServerVersion": "*",
+  "Description": "Server half of Hytale VR: hands, items, crafting, climbing and more for everyone who plays in VR.",
   "Main": "dev.hytalevr.plugin.HytaleVrPlugin"
 }

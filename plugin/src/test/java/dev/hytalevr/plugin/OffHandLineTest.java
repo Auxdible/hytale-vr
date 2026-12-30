@@ -14,6 +14,17 @@ class OffHandLineTest {
     }
 
     @Test
+    void listsTheHotbar() {
+        assertEquals("HOTBAR 0 weapon Iron Sword||tool Iron Pickaxe",
+                OffHandLine.hotbar(0, List.of("weapon", "", "tool"), List.of("Iron Sword", "", "Iron Pickaxe")));
+    }
+
+    @Test
+    void countsWhatsInTheSlots() {
+        assertEquals("STACKS 12 -1||1 80", OffHandLine.stacks(new int[] {12, 0, 1}, new int[] {-1, 0, 80}));
+    }
+
+    @Test
     void readsTheSlotAskedFor() {
         assertEquals(2, OffHandLine.parse("OFFHAND 2"));
         assertEquals(-1, OffHandLine.parse("OFFHAND -1"));

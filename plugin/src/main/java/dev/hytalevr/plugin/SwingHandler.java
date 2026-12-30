@@ -23,11 +23,13 @@ import com.hypixel.hytale.server.core.modules.entitystats.EntityStatMap;
 import com.hypixel.hytale.server.core.modules.entitystats.EntityStatValue;
 import com.hypixel.hytale.server.core.modules.entitystats.asset.DefaultEntityStatTypes;
 import com.hypixel.hytale.server.core.modules.interaction.BlockHarvestUtils;
+import com.hypixel.hytale.server.core.modules.time.WorldTimeResource;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.joml.Vector3d;
 import org.joml.Vector3i;
@@ -49,8 +51,9 @@ final class SwingHandler {
      * from this one. A wrong guess (looking straight down or along an axis)
      * would mirror the target and turn the client's camera away from it.
      */
-    private static AxisMapping axes(double[] clientLook, double[] serverLook) {
-        final AxisMapping known = HeadCheck.AXES.note(clientLook, serverLook);
+    static AxisMapping axes(PlayerRef player, double[] clientLook, double[] serverLook) {
+        if (serverLook == null) return null;
+        final AxisMapping known = HeadCheck.axes(player).note(clientLook, serverLook);
         return known != null ? known : AxisMapping.find(clientLook, serverLook);
     }
 
@@ -66,7 +69,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "nolook";
-        final AxisMapping mapping = axes(swing.look(), serverLook);
+        final AxisMapping mapping = axes(playerRef, swing.look(), serverLook);
         if (mapping == null) return "axes";
 
         final double[] offset = mapping.apply(swing.origin());
@@ -75,7 +78,8 @@ final class SwingHandler {
         final double oy = eye.y + offset[1];
         final double oz = eye.z + offset[2];
 
-        final ItemStack held = heldItem(player, store);
+        // An empty hand punches, whatever the other one holds.
+        final ItemStack held = swing.fist() ? null : heldItem(player, store);
         final Item heldItem = held != null ? held.getItem() : null;
         // Where the blade went: the mob it passed through, when the client
         // sent the swing's path.
@@ -222,7 +226,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "none " + kind;
-        final AxisMapping mapping = axes(aim.look(), serverLook);
+        final AxisMapping mapping = axes(playerRef, aim.look(), serverLook);
         if (mapping == null) return "none " + kind;
         final double[] offset = mapping.apply(aim.origin());
         final double[] direction = mapping.apply(aim.direction());
@@ -323,7 +327,8 @@ final class SwingHandler {
      * open, "+shield" with a shield out in the utility (off-hand) slot, and
      * "+crouching" and "+creative", in which Hytale places food instead of
      * eating it. A crossbow with room for more arrows adds "+reload", and
-     * "+empty" with none loaded. Bows, crossbows and guns say how many shots
+     * "+empty" with none loaded. What can be thrown by hand (see Throwing)
+     * adds "+throws". Bows, crossbows and guns say how many shots
      * are left (see HeldKinds.ammoFlag). Last comes the player's health (see
      * HeldKinds.healthFlag).
      */
@@ -332,7 +337,9 @@ final class SwingHandler {
         final String kind = heldKind(held);
         final StringBuilder state = new StringBuilder(kind);
         try {
-            if (store.getComponent(player, MountedComponent.getComponentType()) != null) state.append("+mounted");
+            final MountedComponent mounted = store.getComponent(player, MountedComponent.getComponentType());
+            if (mounted != null) state.append("+mounted");
+            if (BoatOars.boatOf(mounted, store) != null) state.append(mounted.isPassenger() ? "+passenger" : "+boat");
         } catch (RuntimeException | LinkageError e) {
             // Mounts are a built-in module that may not be loaded.
         }
@@ -362,14 +369,26 @@ final class SwingHandler {
                 if (ammo.get() < 1) state.append("+empty");
             }
         }
+        if (held != null && Throwing.canThrow(player, store, held.getItem(), kind)) state.append("+throws");
         if (kind.equals("crossbow") || kind.equals("gun") || kind.equals("bow"))
             state.append(Ammo.flag(player, store, held.getItem(), kind, creative));
         try {
             final EntityStatMap stats = store.getComponent(player, EntityStatMap.getComponentType());
             final EntityStatValue health = stats != null ? stats.get(DefaultEntityStatTypes.getHealth()) : null;
             if (health != null) state.append(HeldKinds.healthFlag(health.get(), health.getMax()));
+            final EntityStatValue stamina = stats != null ? stats.get(DefaultEntityStatTypes.getStamina()) : null;
+            if (stamina != null) state.append(HeldKinds.staminaFlag(stamina.get(), stamina.getMax()));
+            final EntityStatValue mana = stats != null ? stats.get(DefaultEntityStatTypes.getMana()) : null;
+            if (mana != null) state.append(HeldKinds.manaFlag(mana.get(), mana.getMax()));
         } catch (RuntimeException | LinkageError e) {
-            // Only the damage buzz needs it, so the rest still goes out without.
+            // Only the damage buzz and the wrist display need it, so the rest still goes out without.
+        }
+        try {
+            final WorldTimeResource time = store.getResource(WorldTimeResource.getResourceType());
+            final LocalDateTime now = time != null ? time.getGameDateTime() : null;
+            if (now != null) state.append(HeldKinds.timeFlag(now.getHour(), now.getMinute()));
+        } catch (RuntimeException | LinkageError e) {
+            // Likewise.
         }
         return state.toString();
     }

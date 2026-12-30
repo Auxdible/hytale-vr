@@ -24,12 +24,13 @@ class HeldItemInfoTest {
         info.scale = 0.5f;
         info.animation = "a.blockyanim";
         info.set = "Block";
+        info.dual = true;
         info.cube = new String[] {"s.png", "s.png", "s.png", "s.png", "u.png", null};
         info.tint = 0x67b62d;
         info.anims.put("Idle", new HeldItemInfo.Anim("i.blockyanim", null, 0.5f, true));
         info.vr = "{\"grip\":[0,1,0]}";
         assertEquals("{\"id\":\"B\",\"kind\":\"block\",\"model\":\"m.blockymodel\",\"texture\":\"t.png\",\"scale\":0.5,"
-                        + "\"animation\":\"a.blockyanim\",\"set\":\"Block\","
+                        + "\"animation\":\"a.blockyanim\",\"set\":\"Block\",\"dual\":true,"
                         + "\"cube\":[\"s.png\",\"s.png\",\"s.png\",\"s.png\",\"u.png\",\"\"],\"tint\":[103,182,45],"
                         + "\"anims\":{\"Idle\":{\"fp\":\"i.blockyanim\",\"speed\":0.5,\"loop\":true}},"
                         // The server doesn't have u.png.

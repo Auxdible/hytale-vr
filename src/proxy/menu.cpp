@@ -6,10 +6,12 @@
 #include <imgui.h>
 #include <backends/imgui_impl_opengl3.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 #include <utility>
 
+#include "../core/body_grab.h"
 #include "../core/item_fixes.h"
 #include "../core/two_hands.h"
 #include "../core/comfort.h"
@@ -17,6 +19,8 @@
 #include "census.h"
 #include "eye_shot.h"
 #include "gl_api.h"
+#include "hytale_style.h"
+#include "interactions_view.h"
 #include "log.h"
 #include "radial_view.h"
 #include "sdl_hooks.h"
@@ -33,62 +37,7 @@ float g_scale = 1.0f;
 LARGE_INTEGER g_last{};
 bool g_capture_waiting = false;
 
-const ImVec4 kAccent{0.98f, 0.74f, 0.28f, 1.0f};
-const ImVec4 kAccentHover{1.0f, 0.82f, 0.42f, 1.0f};
-const ImVec4 kAccentActive{0.90f, 0.64f, 0.20f, 1.0f};
-const ImVec4 kText{0.93f, 0.94f, 0.96f, 1.0f};
-const ImVec4 kDim{0.58f, 0.61f, 0.67f, 1.0f};
-const ImVec4 kPanel{0.075f, 0.085f, 0.105f, 0.97f};
-const ImVec4 kField{0.14f, 0.15f, 0.18f, 1.0f};
-const ImVec4 kFieldHover{0.18f, 0.19f, 0.23f, 1.0f};
-
-void apply_style() {
-    ImGuiStyle& style = ImGui::GetStyle();
-    style = ImGuiStyle();
-    style.WindowRounding = 14;
-    style.ChildRounding = 10;
-    style.FrameRounding = 8;
-    style.GrabRounding = 8;
-    style.PopupRounding = 8;
-    style.TabRounding = 8;
-    style.WindowBorderSize = 1;
-    style.FrameBorderSize = 0;
-    style.WindowPadding = {22, 20};
-    style.FramePadding = {12, 8};
-    style.ItemSpacing = {10, 10};
-    style.ItemInnerSpacing = {8, 6};
-    style.GrabMinSize = 14;
-    style.ScrollbarSize = 12;
-    style.TabBarBorderSize = 0;
-    style.CellPadding = {8, 5};
-    ImVec4* c = style.Colors;
-    c[ImGuiCol_Text] = kText;
-    c[ImGuiCol_TextDisabled] = kDim;
-    c[ImGuiCol_WindowBg] = kPanel;
-    c[ImGuiCol_PopupBg] = kPanel;
-    c[ImGuiCol_Border] = {1, 1, 1, 0.07f};
-    c[ImGuiCol_FrameBg] = kField;
-    c[ImGuiCol_FrameBgHovered] = kFieldHover;
-    c[ImGuiCol_FrameBgActive] = kFieldHover;
-    c[ImGuiCol_SliderGrab] = kAccent;
-    c[ImGuiCol_SliderGrabActive] = kAccentHover;
-    c[ImGuiCol_CheckMark] = kAccent;
-    c[ImGuiCol_Button] = kField;
-    c[ImGuiCol_ButtonHovered] = kFieldHover;
-    c[ImGuiCol_ButtonActive] = {0.22f, 0.23f, 0.28f, 1.0f};
-    c[ImGuiCol_Header] = kField;
-    c[ImGuiCol_HeaderHovered] = kFieldHover;
-    c[ImGuiCol_HeaderActive] = kFieldHover;
-    c[ImGuiCol_Tab] = {0, 0, 0, 0};
-    c[ImGuiCol_TabHovered] = kFieldHover;
-    c[ImGuiCol_TabSelected] = kField;
-    c[ImGuiCol_TabSelectedOverline] = kAccent;
-    c[ImGuiCol_Separator] = {1, 1, 1, 0.08f};
-    c[ImGuiCol_TableBorderLight] = {1, 1, 1, 0.06f};
-    c[ImGuiCol_TableRowBgAlt] = {1, 1, 1, 0.025f};
-    c[ImGuiCol_NavCursor] = kAccent;
-    style.ScaleAllSizes(g_scale);
-}
+const ImVec4 kText = style::color(ui::kText), kDim = style::color(ui::kDimText), kAccent = style::color(ui::kGold);
 
 bool file_exists(const char* path) { return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES; }
 
@@ -102,17 +51,12 @@ void init(int pixels_h) {
     float scale = static_cast<float>(pixels_h) / 1080.0f;
     scale = scale < 0.8f ? 0.8f : (scale > 2.2f ? 2.2f : scale);
     g_scale = scale * app::settings().menu_scale;
-    const char* regular = "C:\\Windows\\Fonts\\segoeui.ttf";
-    const char* semibold = "C:\\Windows\\Fonts\\seguisb.ttf";
-    if (file_exists(regular)) g_body = io.Fonts->AddFontFromFileTTF(regular, 18.0f * g_scale);
-    if (!g_body) {
-        ImFontConfig config;
-        config.SizePixels = 15.0f * g_scale;
-        g_body = io.Fonts->AddFontDefault(&config);
-    }
-    if (file_exists(semibold)) g_title = io.Fonts->AddFontFromFileTTF(semibold, 28.0f * g_scale);
-    if (!g_title) g_title = g_body;
-    apply_style();
+    const char* plain = "C:\\Windows\\Fonts\\segoeui.ttf";
+    style::load(g_scale, file_exists(plain) ? plain : nullptr);
+    g_body = style::look().body;
+    g_title = style::look().title;
+    io.FontDefault = g_body;
+    style::apply();
     ImGui_ImplOpenGL3_Init("#version 330 core");
     QueryPerformanceCounter(&g_last);
     g_ready = true;
@@ -186,21 +130,11 @@ void status_pill(const char* label, ImVec4 dot) {
     const float pad_x = 12 * g_scale, pad_y = 5 * g_scale, dot_size = 8 * g_scale;
     const ImVec2 size{text.x + pad_x * 2 + dot_size + 8 * g_scale, text.y + pad_y * 2};
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    const ImVec2 min{right - size.x, ImGui::GetCursorScreenPos().y + 6 * g_scale};
+    const ImVec2 min{right - size.x, ImGui::GetCursorScreenPos().y};
     const ImVec2 max{min.x + size.x, min.y + size.y};
     draw->AddRectFilled(min, max, ImGui::GetColorU32(ImVec4{1, 1, 1, 0.06f}), size.y * 0.5f);
     draw->AddCircleFilled({min.x + pad_x + dot_size * 0.5f, (min.y + max.y) * 0.5f}, dot_size * 0.5f, ImGui::GetColorU32(dot));
     draw->AddText({min.x + pad_x + dot_size + 8 * g_scale, min.y + pad_y}, ImGui::GetColorU32(kText), label);
-}
-
-bool accent_button(const char* label, ImVec2 size) {
-    ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kAccentHover);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, kAccentActive);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.08f, 0.07f, 0.05f, 1.0f});
-    const bool pressed = ImGui::Button(label, size);
-    ImGui::PopStyleColor(4);
-    return pressed;
 }
 
 void hint(const char* text) {
@@ -209,12 +143,40 @@ void hint(const char* text) {
     ImGui::PopStyleColor();
 }
 
-bool slider(const char* label, float* value, float min, float max, const char* format) {
+// The names go down one side, and a long one pushes what's beside it along.
+void beside_label(const char* label) {
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label);
-    ImGui::SameLine(150 * g_scale);
+    ImGui::SameLine(std::max(170 * g_scale, ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 14 * g_scale));
+}
+
+bool slider(const char* label, float* value, float min, float max, const char* format) {
+    beside_label(std::string(label).substr(0, std::string(label).find("##")).c_str());
+    return style::slider((std::string("##") + label).c_str(), value, min, max, format);
+}
+
+// What hangs at a place on your body: what fits, nothing, or a hotbar slot.
+bool grab_place(const std::string& label, int* choice, const Settings& s, int place) {
+    const std::string now = session::body_item(s, place);
+    const auto name = [&](int value) {
+        if (value == kPlaceNothing) return std::string("Nothing");
+        if (value == kPlaceAuto) return *choice == kPlaceAuto ? "Auto (" + now + ")" : std::string("Auto");
+        const std::string slot = "Slot " + std::to_string(value);
+        return *choice == value && now != "slot " + std::to_string(value) ? slot + " (" + now + ")" : slot;
+    };
+    beside_label(label.c_str());
     ImGui::SetNextItemWidth(-1);
-    const std::string id = std::string("##") + label;
-    return ImGui::SliderFloat(id.c_str(), value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
+    bool changed = false;
+    if (ImGui::BeginCombo(("##" + label).c_str(), name(*choice).c_str())) {
+        for (const int value : {kPlaceAuto, kPlaceNothing, 1, 2, 3, 4, 5, 6, 7, 8, 9})
+            if (ImGui::Selectable(name(value).c_str(), value == *choice) && value != *choice) {
+                *choice = value;
+                changed = true;
+                break;
+            }
+        ImGui::EndCombo();
+    }
+    return changed;
 }
 
 // Moves where your hands go on the item you're holding, kept for that item.
@@ -230,7 +192,7 @@ bool grip_areas(Settings& s) {
     }
     session::show_grip_areas();
     if (!held.name.empty()) hint(held.name.c_str());
-    GripEdit edit = grip_edit(s.item_grips, held.key);
+    GripEdit edit = keep_place(grip_edit(s.item_grips, held.key), held.regrip, held.raised);
     bool changed = false;
     const auto place = [&](const char* id, Vec3& at, float most) {
         ImGui::PushID(id);
@@ -282,8 +244,6 @@ void tab_world(Settings& s) {
     if (ImGui::Button("Switch to 3D now")) session::force_world();
     ImGui::SameLine();
     hint("if you're in a world and still see the big screen");
-    changed |= ImGui::Checkbox("Walk when you move in your room", &s.room_walk);
-    hint("Your character steps to where your head is, so leaning and walking around work.");
     changed |= ImGui::Checkbox("Draw hidden terrain too (slow)", &s.no_occlusion);
     hint("Turn on if terrain pops in at the edges of what's in front of it.");
     hint("Hytale hides what its own camera can't see; your eyes see a little more. Costs some speed.");
@@ -300,8 +260,7 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Shadows where blocks meet", &s.corner_shading);
     hint("Hytale darkens corners and the edges between blocks. Turn off if you see dark outlines around blocks.");
     ImGui::Spacing();
-    ImGui::TextUnformatted("Comfort");
-    ImGui::SameLine(150 * g_scale);
+    beside_label("Comfort");
     {
         const Comfort now = comfort_preset(s);
         const std::pair<const char*, Comfort> presets[] = {
@@ -315,8 +274,7 @@ void tab_world(Settings& s) {
         }
     }
     hint("Sets turning, the vignette, the fade inside blocks and steady view in one go. Change any of them below to make it your own.");
-    ImGui::TextUnformatted("Turning");
-    ImGui::SameLine(150 * g_scale);
+    beside_label("Turning");
     changed |= ImGui::RadioButton("Snap", &s.turn_mode, 0);
     ImGui::SameLine();
     changed |= ImGui::RadioButton("Smooth", &s.turn_mode, 1);
@@ -345,20 +303,6 @@ void tab_world(Settings& s) {
     hint("Teleporting: push the stick forward to aim an arc from that hand, let go to land there, pull back to "
          "cancel. Needs the Hytale VR server plugin on the world; without it, and while you swim, climb, ride or "
          "glide, the stick walks.");
-    ImGui::TextUnformatted("Climb with your hands");
-    ImGui::SameLine();
-    changed |= ImGui::RadioButton("any block", &s.climb_mode, 2);
-    ImGui::SameLine();
-    changed |= ImGui::RadioButton("ladders and vines", &s.climb_mode, 1);
-    ImGui::SameLine();
-    changed |= ImGui::RadioButton("off##climb", &s.climb_mode, 0);
-    hint("Hold a grip with that hand on a block and pull yourself along. Let go while pulling to leap. Pull a "
-         "ledge down to your chest to get up on it. Doors, chests and benches still open. Needs the server plugin.");
-    changed |= ImGui::Checkbox("Swim with your arms", &s.swim_strokes);
-    hint("In water, pull your hands back to swim where you look, or down to go up. The stick swims too. Needs the "
-         "server plugin.");
-    changed |= ImGui::Checkbox("Fly gliders with your body", &s.glider_lean);
-    hint("Lower one hand to turn that way, tip your hands down to dive and up to slow down. Off, the stick flies them.");
     ImGui::TextUnformatted("The stick walks where");
     ImGui::SameLine();
     changed |= ImGui::RadioButton("you look", &s.move_with, 0);
@@ -371,10 +315,6 @@ void tab_world(Settings& s) {
          "on Hold in Hytale's controls, as it is by default.");
     changed |= ImGui::Checkbox("Seated", &s.seated);
     hint("For playing sitting down: you see from your character's eyes, and leaning doesn't crouch or walk.");
-    if (!s.seated) {
-        changed |= ImGui::Checkbox("Crouch for real", &s.real_crouch);
-        if (s.real_crouch) changed |= slider("Crouch depth", &s.crouch_depth, 0.15f, 0.7f, "%.2f m");
-    }
     changed |= slider("HUD distance", &s.hud_distance, 0.6f, 5.0f, "%.1f m");
     changed |= slider("HUD width", &s.hud_width, 0.6f, 6.0f, "%.1f m");
     changed |= slider("World scale", &s.world_scale, 0.25f, 4.0f, "%.2fx");
@@ -386,8 +326,6 @@ void tab_world(Settings& s) {
     changed |= ImGui::Checkbox("Your character's arms", &s.character_arms);
     if (s.character_arms) changed |= slider("Hand size", &s.arm_size, 0.2f, 2.0f, "%.2fx");
     changed |= ImGui::Checkbox("Line to what you'll interact with", &s.target_line);
-    changed |= ImGui::Checkbox("Use and place where your hand points", &s.aim_actions_by_hand);
-    hint("Hytale's camera turns to your hand's target for the moment you click.");
     changed |= ImGui::Checkbox("Held item in your hand", &s.hytale_hand);
     if (s.hytale_hand) {
         changed |= ImGui::Checkbox("Draw items from their own models", &s.real_items);
@@ -395,8 +333,6 @@ void tab_world(Settings& s) {
         changed |= slider("Item size", &s.item_size, 0.2f, 2.0f, "%.2fx");
         changed |= ImGui::Checkbox("Blocks and items hide your hands", &s.hands_share_depth);
         hint("Hands go behind blocks, and your hand and the item cover each other as they really would. Turn off if hands go missing.");
-        changed |= ImGui::Checkbox("Hold weapons and tools with both hands", &s.two_hand_grip);
-        hint("Put your other hand on the yellow area, hold its grip button, and both hands point the item.");
         changed |= grip_areas(s);
         if (s.character_arms) {
             changed |= slider("Item lean", &s.grip_tilt, -90.0f, 90.0f, "%.0f deg");
@@ -423,33 +359,29 @@ void tab_world(Settings& s) {
     }
     hint(session::plugin_connected()
              ? "Server plugin connected: swings hit where your hand is, with no swing animation."
-             : "Server plugin not connected: swings are a left click. It's installed for single player worlds.");
+             : "Server plugin not connected: swings are a left click. It has to be on the world you play in.");
     changed |= ImGui::Checkbox("Ammo count beside bows, crossbows and guns", &s.show_ammo);
+    changed |= ImGui::Checkbox("Streak behind swings and trigger attacks", &s.swing_trail);
     changed |= ImGui::Checkbox("Hotbar on your other hand", &s.hotbar_on_hand);
     if (s.hotbar_on_hand) {
-        changed |= slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
-        hint("Where the hotbar is on your monitor, from the off hand's slot to the last one, to cut it out of the HUD:");
-        changed |= slider("Hotbar left edge", &s.hotbar_left, 0.0f, 0.95f, "%.2f");
-        changed |= slider("Hotbar right edge", &s.hotbar_right, 0.05f, 1.0f, "%.2f");
-        changed |= slider("Hotbar top edge", &s.hotbar_top, 0.0f, 0.95f, "%.2f");
-        changed |= slider("Hotbar bottom edge", &s.hotbar_bottom, 0.02f, 1.0f, "%.2f");
+        ImGui::TextUnformatted("Bottom of the HUD in front of you, while you play:");
+        changed |= ImGui::RadioButton("Show it all", &s.hud_bottom, 0);
+        changed |= ImGui::RadioButton("Health bar, no hotbar", &s.hud_bottom, 1);
+        changed |= ImGui::RadioButton("Neither", &s.hud_bottom, 2);
+        bool moved = slider("Hotbar size", &s.hotbar_width, 0.08f, 0.6f, "%.2f m");
+        moved |= slider("Hotbar height above your hand", &s.hotbar_height, 0.03f, 0.35f, "%.2f m");
+        hint("It's hidden while this menu is open, and shows for a moment when you change it.");
+        hint("Where the hotbar is on your monitor, from the off hand's slot to the last one. Used to leave it off the HUD, and to show it "
+             "on your hand in worlds without the server plugin:");
+        moved |= slider("Hotbar left edge", &s.hotbar_left, 0.0f, 0.95f, "%.2f");
+        moved |= slider("Hotbar right edge", &s.hotbar_right, 0.05f, 1.0f, "%.2f");
+        moved |= slider("Hotbar top edge", &s.hotbar_top, 0.0f, 0.95f, "%.2f");
+        moved |= slider("Hotbar bottom edge", &s.hotbar_bottom, 0.02f, 1.0f, "%.2f");
+        if (moved) session::show_hotbar();
+        changed |= moved;
     }
     changed |= ImGui::Checkbox("Aim with your hand", &s.aim_with_hand);
     hint("Hytale aims, breaks and places where your right controller points instead of where you look.");
-    changed |= ImGui::Checkbox("Swing to hit", &s.swing_to_hit);
-    if (s.swing_to_hit) changed |= slider("Swing speed", &s.swing_speed, 0.8f, 6.0f, "%.1f m/s");
-    changed |= ImGui::Checkbox("Streak behind swings and trigger attacks", &s.swing_trail);
-    changed |= ImGui::Checkbox("The trigger strikes at once", &s.trigger_strikes);
-    hint("With a weapon. Keep the trigger down to charge its held move after that. Off, Hytale strikes as you let go.");
-    changed |= ImGui::Checkbox("Swing or throw to let go of a charge", &s.swing_releases_charge);
-    hint("Hold the trigger to charge a sword's thrust, a throw or a cast, then swing or throw to let it go.");
-    changed |= ImGui::Checkbox("Raise a shield to block", &s.raise_shield);
-    changed |= ImGui::Checkbox("Bows are ready as fast as you pull", &s.quick_bow);
-    hint("Off, a full shot takes Hytale's own 1.2 seconds, however fast you pull. Needs the server plugin.");
-    changed |= ImGui::Checkbox("Point a crossbow at the floor to reload", &s.crossbow_floor_reload);
-    changed |= ImGui::Checkbox("Touch a crossbow's yellow spot to reload", &s.crossbow_touch_reload);
-    changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.0f, 8.0f, "%.1fx");
-    hint("Raise a spyglass to your eye to look through it.");
     if (changed) app::settings_changed();
     ImGui::Spacing();
     if (ImGui::Button("Recenter")) session::recenter();
@@ -457,6 +389,56 @@ void tab_world(Settings& s) {
     hint(s.swap_sticks ? "or click the left stick" : "or click the right stick");
     ImGui::Spacing();
     hint(("Renderer: " + stereo::summary()).c_str());
+}
+
+// The settings that belong to one interaction, shown under it while it's on.
+bool interaction_details(Settings& s, const Interaction& it) {
+    bool changed = false;
+    if (it.choice == &Settings::climb_mode) {
+        changed |= ImGui::RadioButton("Any block", &s.climb_mode, 2);
+        ImGui::SameLine();
+        changed |= ImGui::RadioButton("Ladders and vines", &s.climb_mode, 1);
+    } else if (it.on == &Settings::row_boats) {
+        changed |= ImGui::Checkbox("Pull to go forward", &s.pull_to_row);
+        hint("Off, it's as with real oars: you sit facing ahead, so you push them. Turn around in your seat and you pull.");
+        changed |= slider("Stroke power", &s.row_power, 0.5f, 2.0f, "%.1fx");
+    } else if (it.on == &Settings::glider_lean) {
+        changed |= slider("Hands when level", &s.glider_level, 0.0f, 70.0f, "%.0f deg up");
+        hint("How far up your hands point when you fly level. Raise it if a relaxed hold dives, lower it if that slows "
+             "you down.");
+    } else if (it.on == &Settings::real_crouch) {
+        changed |= slider("Crouch depth", &s.crouch_depth, 0.15f, 0.7f, "%.2f m");
+    } else if (it.on == &Settings::body_grab) {
+        changed |= ImGui::Checkbox("Show them on your body", &s.show_gear);
+        hint("Your sword and tools hang at your sides, your bow on your back. Needs the server plugin.");
+        const char* main = s.left_handed ? "Left" : "Right";
+        const char* other = s.left_handed ? "Right" : "Left";
+        changed |= grab_place(std::string(main) + " shoulder", &s.grab_shoulder, s, kMainShoulder);
+        changed |= grab_place(std::string(other) + " shoulder", &s.grab_other_shoulder, s, kOtherShoulder);
+        changed |= grab_place(std::string(main) + " hip", &s.grab_hip, s, kMainHip);
+        changed |= grab_place(std::string(other) + " hip", &s.grab_other_hip, s, kOtherHip);
+        changed |= slider("Hips below your eyes", &s.hip_drop, 0.4f, 0.9f, "%.2f m");
+    } else if (it.on == &Settings::backpack) {
+        changed |= slider("Backpack size", &s.pack_size, 0.7f, 1.5f, "%.2f");
+    } else if (it.on == &Settings::held_map) {
+        changed |= slider("Map size", &s.held_map_width, 0.3f, 1.2f, "%.2f m");
+        changed |= ImGui::Checkbox("Button hints on the map", &s.map_hints);
+    } else if (it.on == &Settings::raise_spyglass) {
+        changed |= slider("Spyglass zoom", &s.spyglass_zoom, 1.5f, 8.0f, "%.1fx");
+    } else if (it.on == &Settings::wrist_display) {
+        changed |= slider("Wrist display size", &s.wrist_width, 0.06f, 0.2f, "%.2f m");
+    } else if (it.on == &Settings::swing_to_hit) {
+        changed |= slider("Swing speed", &s.swing_speed, 0.8f, 6.0f, "%.1f m/s");
+    } else if (it.on == &Settings::throw_by_hand) {
+        changed |= slider("Throwing strength", &s.throw_strength, 0.5f, 2.0f, "%.1fx");
+    }
+    return changed;
+}
+
+void tab_interactions(Settings& s) {
+    if (draw_interactions(s, g_title, kDim, session::plugin_connected(),
+                          [&](const Interaction& it) { return interaction_details(s, it); }))
+        app::settings_changed();
 }
 
 void tab_screen(Settings& s) {
@@ -485,8 +467,25 @@ void tab_controls(Settings& s) {
         app::set_menu_open(false);
     }
     changed |= ImGui::Checkbox("Hold Y for more actions", &s.radial_menu);
-    hint("Chat, commands, map, player list, drop, off hand item and creative tools: hold Y, push the right stick toward one, let go "
-         "of Y. A tap of Y still opens this menu.");
+    hint("Hold Y, push the right stick toward an action, let go of Y. A tap of Y still opens this menu.");
+    if (s.radial_menu && ImGui::TreeNode("Choose the actions")) {
+        for (int i = 0; i < kRadialSlices; ++i) {
+            std::string label = kRadialLabels[i];
+            std::replace(label.begin(), label.end(), '\n', ' ');
+            const int without = s.radial_shown & ~(1 << i);
+            bool shown = without != s.radial_shown;
+            if (i % 3) ImGui::SameLine(static_cast<float>(i % 3) * 150 * g_scale);
+            // A menu of one would leave nothing to choose.
+            ImGui::BeginDisabled(shown && radial_slices(without).size() < 2);
+            if (ImGui::Checkbox(label.c_str(), &shown)) s.radial_shown = shown ? s.radial_shown | 1 << i : without, changed = true;
+            ImGui::EndDisabled();
+        }
+        hint("Emotes opens Hytale's wheel: point at one with the laser and click it, or press B to close it.");
+        ImGui::TreePop();
+    }
+    changed |= ImGui::Checkbox("Hold the turning stick's click to talk", &s.talk_button);
+    hint("Hytale's push to talk; a tap still recenters. Hytale's voice chat has to be on, and set to Push to Talk. "
+         "Hytale VR gives it F14, and Toggle Voice Chat F15, from Hytale's next start, unless you chose keys for them in Hytale.");
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
     changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
@@ -495,7 +494,11 @@ void tab_controls(Settings& s) {
         changed |= ImGui::Checkbox("Buzz when you take damage", &s.damage_buzz);
         hint("Both controllers, harder for a bigger hit. Needs the server plugin from the same build.");
     }
+    ImGui::BeginDisabled(s.first_steps);
+    if (ImGui::Button("Show the first steps again")) s.first_steps = changed = true;
+    ImGui::EndDisabled();
     if (changed) app::settings_changed();
+    hint("Keys you change in Hytale's own controls are followed here, as long as each has a plain keyboard key.");
     ImGui::Spacing();
     const bool swap = s.swap_sticks;
     const char* rows[][2] = {
@@ -505,21 +508,27 @@ void tab_controls(Settings& s) {
         {swap ? "Right stick" : "Left stick", "Move (a light push walks slowly), click to sprint"},
         {swap ? "Right stick click in menus" : "Left stick click in menus", "Keyboard, for the text box you clicked"},
         {swap ? "Left stick" : "Right stick", "Turn (in the world), look, or scroll in menus"},
-        {"A", "Jump"},
+        {"A", "Jump. In a boat, hold it to get out"},
         {"B", "Back (Esc)"},
-        {"X", "Inventory"},
+        {"X", s.backpack ? "Tap: your backpack. Hold: Hytale's inventory" : "Inventory"},
         {"Y", "Tap: this VR menu. Hold: chat, map, drop and more"},
         {"Left grip", "Crouch"},
         {"Other hand's grip, on a yellow area", "Hold a weapon or tool with both hands"},
         {"Trigger on a bow's yellow string", "Take the string; pull back and let go to shoot"},
-        {"Right grip (tap)", "Interact: benches, doors, chests, mounts"},
+        {"Other hand's trigger, on a crossbow's yellow spot", "Take the string; pull back to reload"},
+        {"Either grip, behind a shoulder", "Take out the weapon that hangs there; again to put it back"},
+        {s.left_handed ? "Left grip at your side, then pull" : "Right grip at your side, then pull", "Take out the sword or tool there; again to put it back"},
+        {"Either grip, at a door, chest, bench or plant", "Use or pick it"},
+        {"Right grip (tap)", "Interact with what you look at: benches, doors, chests, mounts"},
         {"Right grip + A / B / X / Y", "Ability 1 / 2 / 3 / 4"},
         {swap ? "Right grip + left stick" : "Right grip + right stick", "Click to pick a block, left or right to rotate it"},
         {swap ? "Right grip + left stick up or down" : "Right grip + right stick up or down",
          "Next item in your other hand (shield, torch)"},
         {swap ? "Right grip + right stick click" : "Right grip + left stick click", "Chat, with the keyboard"},
         {swap ? "Left stick up / down" : "Right stick up / down", "Previous or next hotbar slot"},
-        {swap ? "Left stick click" : "Right stick click", "Recenter"},
+        {swap ? "Left stick click" : "Right stick click", s.talk_button ? "Tap: recenter. Hold: talk to other players" : "Recenter"},
+        {"On Vive wands", "The menu buttons are Y and B. Click the left trackpad's lower part for X, elsewhere to sprint; the right "
+                          "one's lower part to recenter or talk, elsewhere for A"},
     };
     if (ImGui::BeginTable("controls", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
         ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthFixed, 170 * g_scale);
@@ -544,8 +553,7 @@ void tab_general(Settings& s) {
     if (changed) app::settings_changed();
 
     ImGui::Spacing();
-    ImGui::TextUnformatted("Menu key");
-    ImGui::SameLine(150 * g_scale);
+    beside_label("Menu key");
     if (sdl::rebinding()) {
         ImGui::Button("Press a key...  (Esc cancels)");
     } else if (ImGui::Button(sdl::scancode_name(s.menu_key).c_str())) {
@@ -591,12 +599,18 @@ void tab_general(Settings& s) {
 void draw_window() {
     Settings& s = app::settings();
     const ImGuiIO& io = ImGui::GetIO();
-    const float width = 600 * g_scale;
-    ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
+    // The title goes above the window and the way out below it, so both stay when the window scrolls.
+    const float width = 660 * g_scale, above = (style::kHeader + 16) * g_scale, below = 64 * g_scale;
+    ImGui::SetNextWindowPos({io.DisplaySize.x * 0.5f, (io.DisplaySize.y + above - below) * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::SetNextWindowSizeConstraints({width, 0}, {width, std::max(100.0f, io.DisplaySize.y - above - below)});
     ImGui::SetNextWindowSize({width, 0});
     ImGui::Begin("Hytale VR", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+    const ImVec2 corner = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    // The frame goes around it, so the scroll bar stays inside.
+    const float rim = 7 * g_scale;
+    style::container(ImGui::GetBackgroundDrawList(), {corner.x - rim, corner.y}, {corner.x + size.x + rim, corner.y + size.y + rim}, "HYTALE VR");
 
     const session::State state = session::state();
     const char* pill = "VR off";
@@ -612,55 +626,78 @@ void draw_window() {
         dot = {0.95f, 0.38f, 0.35f, 1};
     }
     status_pill(pill, dot);
-    ImGui::PushFont(g_title);
-    ImGui::TextUnformatted("Hytale VR");
-    ImGui::PopFont();
-    hint(session::status_text().c_str());
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 130 * g_scale);
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextUnformatted(session::status_text().c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+    if (const std::string wrong = session::plugin_mismatch(); !wrong.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, style::color(ui::kBad));
+        ImGui::TextWrapped("%s", wrong.c_str());
+        ImGui::PopStyleColor();
+    }
     ImGui::Spacing();
 
     const ImVec2 big{-1, 48 * g_scale};
     if (state == session::State::Running || state == session::State::Starting) {
-        if (ImGui::Button(state == session::State::Starting ? "Cancel" : "Exit VR", big)) {
+        ImGui::PushFont(style::look().bold);
+        const bool stop = ImGui::Button(state == session::State::Starting ? "CANCEL" : "EXIT VR", big);
+        ImGui::PopFont();
+        if (stop) {
             session::request_stop();
             s.vr_enabled = false;
             app::settings_changed();
         }
-    } else if (accent_button(state == session::State::Failed ? "Try again" : "Enter VR", big)) {
+    } else if (style::primary_button(state == session::State::Failed ? "TRY AGAIN" : "ENTER VR", big)) {
         session::request_start();
         s.vr_enabled = true;
         app::settings_changed();
     }
     ImGui::Spacing();
 
+    static int chosen = 0;
     if (ImGui::BeginTabBar("tabs")) {
-        if (ImGui::BeginTabItem("World")) {
-            tab_world(s);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Screen")) {
-            tab_screen(s);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Controls")) {
-            tab_controls(s);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("General")) {
-            tab_general(s);
+        const std::pair<const char*, void (*)(Settings&)> tabs[] = {
+            {"WORLD", tab_world}, {"INTERACTIONS", tab_interactions}, {"SCREEN", tab_screen}, {"CONTROLS", tab_controls}, {"GENERAL", tab_general}};
+        for (int i = 0; i < 5; ++i) {
+            ImGui::PushFont(style::look().bold);
+            ImGui::PushStyleColor(ImGuiCol_Text, style::color(chosen == i ? ui::kGoldText : ui::kDimText));
+            const bool open = ImGui::BeginTabItem(tabs[i].first);
+            ImGui::PopStyleColor();
+            ImGui::PopFont();
+            if (!open) continue;
+            chosen = i;
+            ImGui::Spacing();
+            tabs[i].second(s);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
     }
-
-    ImGui::Spacing();
-    ImGui::Separator();
-    const std::string footer = sdl::scancode_name(s.menu_key) + " or Y on the left controller closes this menu";
-    const float text_width = ImGui::CalcTextSize(footer.c_str()).x;
-    ImGui::SetCursorPosX((ImGui::GetWindowSize().x - text_width) * 0.5f);
-    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextUnformatted(footer.c_str());
-    ImGui::PopStyleColor();
     ImGui::End();
+
+    // Windows of their own, without a frame.
+    const auto bare = [&](const char* name, ImVec2 at, const auto& inside) {
+        ImGui::SetNextWindowPos(at);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0, 0});
+        ImGui::Begin(name, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
+                                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoFocusOnAppearing);
+        ImGui::PopStyleVar();
+        inside();
+        ImGui::End();
+    };
+    bool close = false;
+    bare("close", {corner.x + size.x + rim - 32 * g_scale, corner.y - (style::kHeader + 10) * g_scale}, [&] { close |= style::close_button(42 * g_scale); });
+    bare("back", {corner.x, corner.y + size.y + 20 * g_scale}, [&] {
+        // Something dark behind it, to be read over a bright sky.
+        const ImVec2 at = ImGui::GetWindowPos(), wide = ImGui::GetWindowSize();
+        ImGui::GetBackgroundDrawList()->AddRectFilled({at.x - 8 * g_scale, at.y - 6 * g_scale}, {at.x + wide.x + 12 * g_scale, at.y + wide.y + 6 * g_scale},
+                                                      style::ink({22, 33, 47, 225}), 5 * g_scale);
+        close |= style::back_button("Y", "BACK");
+        ImGui::SameLine(0, 18 * g_scale);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted((sdl::scancode_name(s.menu_key) + " closes this menu, too").c_str());
+    });
+    if (close) app::set_menu_open(false);
 }
 
 void begin(int pixels_w, int pixels_h, float framebuffer_scale) {
@@ -707,7 +744,7 @@ void render_radial(int pixels_w, int pixels_h, const session::Radial& shown, uns
     ImGui_ImplOpenGL3_NewFrame();
     ImGui::NewFrame();
     const float w = static_cast<float>(pixels_w), h = static_cast<float>(pixels_h), radius = 0.3f * h;
-    draw_radial(ImGui::GetForegroundDrawList(), g_title, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, shown.hover,
+    draw_radial(ImGui::GetForegroundDrawList(), style::look().bold, radius * 0.12f, {w * 0.5f, h * 0.5f}, radius, shown.hover,
                 shown.labels, shown.middle.c_str(), shown.marked);
     finish(target_fbo, extra_fbo);
 }

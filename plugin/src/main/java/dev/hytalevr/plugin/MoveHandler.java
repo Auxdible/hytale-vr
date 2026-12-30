@@ -38,28 +38,27 @@ final class MoveHandler {
     /** Longest it may take to get over a ledge. */
     private static final long OVER_NANOS = 1_200_000_000L;
 
-    private static Ref<EntityStore> who;
-    private static int holding;          // the hand that has the hold, 0 none
-    private static int lost;             // the hand whose hold broke, until it lets go
-    private static double[] anchor;      // where it took hold
-    private static double[] over;        // where the feet go over a ledge
-    private static long overSince, heard;
-    private static double[] glide = new double[3];  // what's left of the strokes' speed
-    private static double lift;          // and of what keeps you from sinking
-    private static long strokeAt;
+    private Ref<EntityStore> who;
+    private int holding;          // the hand that has the hold, 0 none
+    private int lost;             // the hand whose hold broke, until it lets go
+    private double[] anchor;      // where it took hold
+    private double[] over;        // where the feet go over a ledge
+    private long overSince, heard;
+    private double level, lowest;  // how high your eyes are while you hold on, and were at the least
+    private double[] glide = new double[3];  // what's left of the strokes' speed
+    private double lift;          // and of what keeps you from sinking
+    private long strokeAt;
 
     private static final VelocityConfig HOLD = config(0.97f);
     private static final VelocityConfig FLING = config(0.98f);
     private static final VelocityConfig SWIM = config((float) ClimbMath.GLIDE);
-
-    private MoveHandler() {}
 
     /**
      * Must run on the player's world thread. Returns "touch state swim": which
      * hands could take hold (1 left + 2 right), "none", "hold", "over" (going
      * over a ledge, keep asking) or "lost", and 1 while strokes swim.
      */
-    static String handle(PlayerRef playerRef, World world, MoveMessage message) {
+    String handle(PlayerRef playerRef, World world, MoveMessage message) {
         final Ref<EntityStore> player = playerRef.getReference();
         if (player == null || !player.isValid()) return "0 none 0";
         final Store<EntityStore> store = world.getEntityStore().getStore();
@@ -89,7 +88,7 @@ final class MoveHandler {
         }
         final Vector3d way = look.getDirection();
         final double[] serverLook = RayMath.normalize(way.x, way.y, way.z);
-        final AxisMapping axes = serverLook != null ? HeadCheck.AXES.note(message.look(), serverLook) : null;
+        final AxisMapping axes = serverLook != null ? HeadCheck.axes(playerRef).note(message.look(), serverLook) : null;
         if (axes == null) return stop(message, velocity);
 
         final Vector3d at = transform.getPosition(), eyeAt = look.getPosition();
@@ -124,29 +123,30 @@ final class MoveHandler {
                     ? ClimbMath.grasp(palms[hand - 1], holds(world, palms[hand - 1], message.climb(), ClimbMath.HANDOVER),
                             ClimbMath.HANDOVER) : null;
             if ((touch & hand) != 0 || drifted != null) {
+                if (holding == 0) lowest = eye[1];  // from one hand to the other is still one pull
                 holding = hand;
                 anchor = drifted != null ? drifted : palms[hand - 1];
             } else {
-                if (holding != 0) set(velocity, ClimbMath.fling(asked), FLING);
-                holding = 0;
+                if (holding != 0 && letGo(world, velocity, feet, serverLook, asked, now)) return "0 over" + swim;
                 lost = hand;
             }
         } else if (hand == 0 && holding != 0) {
-            holding = 0;
-            set(velocity, ClimbMath.fling(asked), FLING);
+            if (letGo(world, velocity, feet, serverLook, asked, now)) return "0 over" + swim;
         }
         if (hand != 0 && holding == hand) {
             // Where it took hold may have been broken since.
             final double[] speed = touches(world, anchor, message.climb())
                     ? ClimbMath.hold(anchor, palms[hand - 1], asked) : null;
             if (speed == null) {
-                set(velocity, ClimbMath.fling(asked), FLING);
-                holding = 0;
+                if (letGo(world, velocity, feet, serverLook, asked, now)) return "0 over" + swim;
                 lost = hand;
             } else {
                 final List<double[]> solid = solidAround(world, feet, anchor);
-                // Only pulling up gets you over a ledge, not going along it.
-                over = speed[1] > 0.3 ? ClimbMath.over(feet, eye, anchor, solid) : null;
+                level = ClimbMath.eyeLevel(eye[1], asked[1]);
+                lowest = Math.min(lowest, level);
+                // Only pulling yourself up gets you over a ledge, not going along it.
+                over = level - lowest >= ClimbMath.PULLED && ClimbMath.pulls(feet, anchor, speed)
+                        ? ClimbMath.over(feet, level, ClimbMath.OVER, serverLook, anchor, solid) : null;
                 overSince = now;
                 final double[] go = speed.clone();
                 if (!states.onGround && !states.inFluid && !states.climbing) go[1] += ClimbMath.LIFT;
@@ -172,7 +172,28 @@ final class MoveHandler {
         return touch + " none" + swim;
     }
 
-    private static String stop(MoveMessage message, Velocity velocity) {
+    /**
+     * The hand is off its hold. Pulled up to a ledge's height you get over it,
+     * rather than dropping back down from where you already look over it.
+     * Otherwise you go the way the hand threw you. Returns whether you go over.
+     */
+    private boolean letGo(World world, Velocity velocity, double[] feet, double[] look, double[] asked, long now) {
+        holding = 0;
+        if (level - lowest >= ClimbMath.PULLED && !ClimbMath.pushesOff(feet, anchor, asked)) {
+            over = ClimbMath.over(feet, level, ClimbMath.OVER_LET_GO, look, anchor, solidAround(world, feet, anchor));
+            overSince = now;
+            final double[] speed = over != null ? ClimbMath.overSpeed(feet, over) : null;
+            if (speed != null) {
+                set(velocity, speed, HOLD);
+                return true;
+            }
+            over = null;
+        }
+        set(velocity, ClimbMath.fling(asked), FLING);
+        return false;
+    }
+
+    private String stop(MoveMessage message, Velocity velocity) {
         if (velocity != null && (holding != 0 || over != null)) set(velocity, new double[3], FLING);
         holding = 0;
         over = null;
@@ -181,7 +202,7 @@ final class MoveHandler {
     }
 
     /** Takes the place of the player's speed and of every push before it, strokes too. */
-    private static void set(Velocity velocity, double[] speed, VelocityConfig config) {
+    private void set(Velocity velocity, double[] speed, VelocityConfig config) {
         glide = new double[3];
         lift = 0;
         // A Set with a config leaves the player's own speed alone, and gravity adds to that one.
@@ -222,13 +243,13 @@ final class MoveHandler {
     }
 
     /** Doors, chests and benches: the grip opens those instead. */
-    private static boolean usable(BlockType type) {
+    static boolean usable(BlockType type) {
         return type.getInteractions() != null && type.getInteractions().containsKey(InteractionType.Use);
     }
 
     /** Everything the body could bump into, also on its way over a ledge. */
     private static List<double[]> solidAround(World world, double[] feet, double[] ledge) {
-        final double[] high = {ledge[0], Math.max(feet[1], ledge[1] + 0.4) + ClimbMath.HEIGHT, ledge[2]};
+        final double[] high = {ledge[0], Math.max(feet[1], ledge[1] + ClimbMath.TOP_ABOVE) + ClimbMath.HEIGHT, ledge[2]};
         return HeadCheck.boxes(world.getChunkStore(), feet, high, 1.1, type -> type.getMaterial() == BlockMaterial.Solid);
     }
 }

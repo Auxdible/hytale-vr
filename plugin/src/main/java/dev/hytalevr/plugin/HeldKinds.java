@@ -58,6 +58,23 @@ final class HeldKinds {
         return String.format(Locale.ROOT, "+hp%.2f/%.2f", Math.max(health, 0f), max);
     }
 
+    /** "+stamina&lt;now&gt;/&lt;max&gt;" for the mod's wrist display, or "" when there's none to tell. */
+    static String staminaFlag(float stamina, float max) {
+        if (!Float.isFinite(stamina) || !Float.isFinite(max) || max <= 0) return "";
+        return String.format(Locale.ROOT, "+stamina%.1f/%.1f", Math.max(stamina, 0f), max);
+    }
+
+    /** "+mana&lt;now&gt;/&lt;max&gt;", likewise. */
+    static String manaFlag(float mana, float max) {
+        if (!Float.isFinite(mana) || !Float.isFinite(max) || max <= 0) return "";
+        return String.format(Locale.ROOT, "+mana%.1f/%.1f", Math.max(mana, 0f), max);
+    }
+
+    /** "+time&lt;minutes since midnight&gt;" in the world, for the same. */
+    static String timeFlag(int hour, int minute) {
+        return "+time" + (hour * 60 + minute);
+    }
+
     /**
      * How many shots are left: "+ammo&lt;loaded&gt;/&lt;max&gt;" for a weapon that is
      * loaded first (max above 0), then "+spare&lt;n&gt;" for the arrows carried, or
@@ -94,6 +111,19 @@ final class HeldKinds {
                 "weapon_arrow"})
             if (name.startsWith(prefix)) return true;
         return false;
+    }
+
+    /**
+     * Whether an item that launches something when used is thrown by hand, not
+     * shot, cast or set up. Rubble, eggs and barrels are blocks or plain items.
+     */
+    static boolean throwsByHand(String id, String kind) {
+        final String name = lower(id);
+        if (name.startsWith("tool_") || name.startsWith("rune_") || name.startsWith("weapon_deployable")) return false;
+        return switch (kind) {
+            case "spear", "throw", "item", "block", "food" -> true;
+            default -> false;
+        };
     }
 
     static boolean isFarming(String name) {

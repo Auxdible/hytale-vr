@@ -7,11 +7,14 @@ namespace hvr {
 
 // Key values are SDL3 scancodes, which name physical keys on any layout.
 namespace scancode {
-constexpr int A = 4, B = 5, D = 7, E = 8, F = 9, G = 10, M = 16, P = 19, Q = 20, R = 21, S = 22, W = 26, Z = 29;
+constexpr int A = 4, B = 5, D = 7, E = 8, F = 9, G = 10, M = 16, O = 18, P = 19, Q = 20, R = 21, S = 22, W = 26, X = 27, Z = 29;
+constexpr int Digit1 = 30;  // to 9 after it
 constexpr int Return = 40, Escape = 41, Tab = 43, Space = 44;
-constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104;
+constexpr int F1 = 58, F6 = 63, F12 = 69, F13 = 104, F14 = 105, F15 = 106;
 constexpr int LCtrl = 224, LShift = 225, LAlt = 226;
 }  // namespace scancode
+
+constexpr int kRadialUsual = 0x1ff;  // see radial.h: all but the last few
 
 struct Settings {
     // VR
@@ -43,8 +46,14 @@ struct Settings {
     bool walk_softly = true;        // a light push of the stick walks slowly
     int move_mode = 0;              // the stick moves you by 0 walking or 1 teleporting (needs the plugin)
     int climb_mode = 2;             // a grip at a block takes hold: 0 off, 1 ladders and vines, 2 any block (needs the plugin)
+    bool stay_off_benches = true;   // walking up to a bench or chest doesn't put you on it (needs the plugin)
     bool swim_strokes = true;       // your arms swim (needs the plugin)
+    bool row_boats = true;          // take a boat's oars in your hands and row (needs the plugin)
+    bool pull_to_row = false;       // pulling the oars goes forward; else pushing does, as with real ones facing ahead
+    float row_power = 1.0f;         // how much each stroke counts
+    bool turn_with_boat = true;     // your view turns along with the boat you're in (needs the plugin)
     bool glider_lean = true;        // a glider flies the way you hold and tip it (needs the plugin)
+    float glider_level = 35.0f;     // degrees your hands point up when it flies level; lower dives, higher slows down
     int move_with = 0;              // the stick walks where 0 your head or 1 your other hand points
     bool seated = false;            // playing sitting down: no crouching or walking by moving your head
     bool real_crouch = true;        // crouching in your room crouches your character
@@ -80,14 +89,35 @@ struct Settings {
     float arm_size = 0.4f;          // of your character's size in the world
     bool show_ammo = true;          // how many shots are left, beside a bow, crossbow or gun
     bool hotbar_on_hand = true;     // the hotbar floats over the left controller
+    int hud_bottom = 0;             // the HUD in front of you then: 0 all of it, 1 without the hotbar, 2 without the health bar too
+    bool wrist_display = true;      // health, stamina, mana and time on the back of the hotbar hand's wrist (needs the plugin)
+    float wrist_width = 0.11f;      // meters
     float hotbar_width = 0.25f;     // meters
+    float hotbar_height = 0.13f;    // its middle above the controller, meters
+    bool touch_hotbar = true;       // your other hand's fingertip picks a slot of it
     float hotbar_left = 0.2604f;     // where the hotbar is in Hytale's HUD, as fractions of the window
     float hotbar_right = 0.69f;
-    float hotbar_top = 0.862f;
+    float hotbar_top = 0.843f;
     float hotbar_bottom = 0.995f;
+    // The grip over a shoulder or at a hip takes out what hangs there: 0 what
+    // fits from the hotbar, -1 nothing, or a slot from 1 to 9 (see body_grab.h).
+    bool body_grab = true;
+    int grab_shoulder = 0;          // over the shoulder of the hand that attacks
+    int grab_other_shoulder = 0;
+    int grab_hip = 0;
+    int grab_other_hip = 0;
+    bool show_gear = true;          // and you see it hanging there (needs the plugin)
+    float hip_drop = 0.65f;         // meters from your eyes down to your hips
+    bool backpack = true;           // your inventory is a backpack in front of you (needs the plugin; see backpack.h)
+    float pack_size = 1.0f;
+    bool chest_by_hand = true;      // a chest opens as rows over your backpack, not on Hytale's screen (needs both)
+    bool held_map = true;           // Hytale's map is a sheet in your other hand, not on the panel
+    float held_map_width = 0.6f;    // meters
+    bool map_hints = true;          // the sheet says which buttons do what
     bool aim_with_hand = false;     // Hytale aims (and breaks and places) where the right controller points
     bool swing_to_hit = true;       // a quick swing of the right controller attacks
     float swing_speed = 2.2f;       // meters per second
+    bool both_fists = true;         // your other hand punches and breaks things too, while it's empty
     bool swing_trail = true;        // a streak behind a blade you swing
 
     // Screen
@@ -115,6 +145,8 @@ struct Settings {
     int key_back = scancode::S;
     int key_left = scancode::A;
     int key_right = scancode::D;
+    // These are the keys Hytale starts with. One you changed in Hytale's own
+    // controls is pressed instead (see hytale_keys.h).
     // Hytale's ability, rotate and pick keys (its defaults). Ability 4 has no
     // keyboard key in Hytale, so the mod gives it F13 (a key no keyboard
     // presses by accident) in Hytale's settings; a key you bound in Hytale's
@@ -133,22 +165,49 @@ struct Settings {
     int key_players = scancode::P;
     int key_drop = scancode::G;
     int key_creative = scancode::B;
+    int key_emotes = scancode::X;
+    int key_game_mode = scancode::O;
+    int key_screenshot = scancode::F12;
+    // Hytale's Push to Talk and Toggle Voice Chat. If you never set these, the
+    // mod gives them F14 and F15 in Hytale's settings, as with Ability 4 (0 = none).
+    int key_talk = scancode::F14;
+    int key_voice = scancode::F15;
+    bool talk_button = true;        // holding the turning stick's click is push to talk; a tap recenters
+    int radial_shown = kRadialUsual;  // which slices the radial menu has, a bit for each RadialAction
+    int key_slots[9] = {30, 31, 32, 33, 34, 35, 36, 37, 38};  // the hotbar's; not saved
+    bool first_steps = true;        // the list of controls that greets you in your first world; off once you closed it
     bool vr_keyboard = true;        // the left stick's click opens SteamVR's keyboard in menus, and with the right grip, chat
     // Hold the trigger to charge a move (a sword's thrust, a spear or bomb
     // throw, a staff's cast), then swing or throw to let it go.
     bool swing_releases_charge = true;
+    // A spear, a bomb and the like leave your hand the way and as fast as you
+    // threw them. Needs the server plugin.
+    bool throw_by_hand = true;
+    float throw_strength = 1.0f;  // how hard your throws count
+    bool hand_craft = true;       // weapons are made by hand at the Blacksmith's Anvil (needs the plugin)
+    bool grab_blocks = true;      // a grip at a door, chest, lever or plant uses it (needs the plugin)
+    bool catch_thrown = true;     // an empty hand's grip grabs what flies past it
+    bool parry = true;            // moving your weapon or shield into a blow stops it
+    bool show_hands_to_others = true;  // other players see your arms move (needs the plugin)
+    bool back_arrows = true;      // the trigger over your shoulder takes an arrow, with a bow out
     bool trigger_strikes = true;  // a pull of the trigger strikes at once with a weapon; held on, it charges
     // Raising your other hand in front of you with a shield there blocks.
     bool raise_shield = true;
+    // While Hytale blocks, your shield faces ahead and your weapon crosses in
+    // front of you, however your wrist holds them.
+    bool guard_pose = true;
     // A bow shoots as hard as you pulled it the moment you let go, instead of
     // once Hytale has counted its 1.2 seconds. Needs the server plugin.
     bool quick_bow = true;
     // Pointing a crossbow at the floor for a moment reloads it (Ability 4),
-    // the way a real one is cocked with its front on the ground.
+    // the way a real one is cocked with its front on the ground. Not while crouching.
     bool crossbow_floor_reload = true;
-    // So does your other hand on the yellow spot over its stock.
-    bool crossbow_touch_reload = true;
-    // A spyglass raised to your eye zooms by this much (1 = off), as Hytale's zoom does.
+    // So does taking its string at the yellow spot with your other hand's
+    // trigger and pulling it back.
+    bool crossbow_string_reload = true;
+    bool eat_by_hand = true;      // food brought to your mouth is eaten (needs the plugin); the use trigger always eats
+    // A spyglass raised to your eye zooms by this much, as Hytale's zoom does.
+    bool raise_spyglass = true;
     float spyglass_zoom = 4.0f;
 
     // Menu

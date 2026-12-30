@@ -7,8 +7,13 @@ namespace hvr {
 // Where things are in the piece of the HUD that hotbar_left..hotbar_bottom cut
 // out, from Hytale's own layout (Hotbar.ui, Health.ui), in its 1920x1080 units:
 // the off hand's slot from 507 to 585, nine slots of 78 from 609 to 1311, and
-// the heart and mana icons up to 144 from the bottom. Status effects end at 498.
+// the heart and mana icons up to 144 from the bottom, and the name of the item
+// you pick from 126 to 166. Status effects end at 498.
 constexpr int kOffhandSlot = 9;
+
+// How much of that piece, from its bottom, is the hotbar alone: its slots end at
+// 114, and the health bar's icon starts at 116.
+constexpr float kHotbarPart = 0.671f;
 
 // The slot at x, from 0 at the piece's left edge to 1 at its right: 0 to 8 in
 // the hotbar, kOffhandSlot for the off hand's, or -1 between them.
@@ -20,6 +25,13 @@ inline int hotbar_slot(float x) {
     if (at < 604.0f) return -1;
     const int slot = static_cast<int>(std::floor((at - 609.0f) / 78.0f));
     return slot < 0 ? 0 : slot > 8 ? 8 : slot;
+}
+
+// Whether a fingertip there touches the hotbar: across and up from its middle
+// as parts of its size, and out from it in meters. It counts a little above it,
+// but not below, where your hands pass each other.
+inline bool on_hotbar(float across, float up, float out) {
+    return std::fabs(out) < 0.04f && std::fabs(across) <= 0.5f && up >= -0.5f && up <= 0.8f;
 }
 
 // Which slot a fingertip has just touched. A finger at a slot's edge comes and

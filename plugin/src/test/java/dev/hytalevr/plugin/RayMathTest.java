@@ -1,6 +1,7 @@
 package dev.hytalevr.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,7 +33,7 @@ class RayMathTest {
     }
 
     @Test
-    void parsesDashboardSwing() {
+    void parsesSwing() {
         final SwingMessage swing = SwingMessage.parse(
                 "SWING 1 0.2500 -0.3000 -0.1000 0.00000 -0.70711 -0.70711 3.500 0.00000 0.00000 -1.00000");
         assertNotNull(swing);
@@ -51,6 +52,17 @@ class RayMathTest {
         assertEquals(-0.25, swing.fromOrigin()[0], 1e-9);
         assertEquals(-1.0, swing.fromDirection()[0], 1e-9);
         assertEquals(1.2, swing.reach(), 1e-9);
+    }
+
+    @Test
+    void parsesPunch() {
+        final SwingMessage punch = SwingMessage.parse("SWING 0 0.25 -0.3 -0.1 0 0 -1 3.5 0 0 -1 fist");
+        assertNotNull(punch);
+        assertTrue(punch.fist());
+        assertEquals(0, punch.hand());
+        assertNull(punch.fromOrigin());
+        assertFalse(SwingMessage.parse("SWING 0 0.25 -0.3 -0.1 0 0 -1 3.5 0 0 -1").fist());
+        assertNull(SwingMessage.parse("SWING 0 0.25 -0.3 -0.1 0 0 -1 3.5 0 0 -1 foot"));
     }
 
     @Test

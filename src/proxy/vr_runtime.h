@@ -16,7 +16,6 @@ void request_start();
 void request_stop();
 State state();
 std::string status_text();
-std::string headset_name();
 
 // Each frame on the render thread, before the menu draws.
 struct FrameContext {
@@ -44,6 +43,7 @@ struct Radial {
 };
 Radial radial();
 bool plugin_connected();  // the Hytale VR server plugin is answering
+std::string plugin_mismatch();  // what to say when it is from another release than this mod, or nothing
 int eye_pixels();         // how many pixels SteamVR wants in each eye's image (0 until VR is running)
 
 
@@ -52,6 +52,7 @@ int eye_pixels();         // how many pixels SteamVR wants in each eye's image (
 // your own changes.
 struct HeldGrips {
     int key = 0;        // its number in item_grips, 0 when nothing is held
+    Vec3 regrip, raised;  // see keep_place
     std::string name;   // empty when Hytale draws it
     bool two_handed = false;   // your other hand can hold it by itself
     bool bow = false, crossbow = false;
@@ -60,5 +61,10 @@ struct HeldGrips {
 };
 HeldGrips held_grips();
 void show_grip_areas();  // for this frame, at full strength
+// Shows the hotbar on your hand for a moment, though the menu is open.
+void show_hotbar();
+// What a grab at this place on your body takes out (see BodyPlace), for the
+// menu: the item's name, or its slot when the server plugin hasn't said.
+std::string body_item(const Settings& s, int place);
 
 }  // namespace hvr::session

@@ -208,18 +208,6 @@ inline ItemMeasure measure_item(const std::vector<Vec3>& points, ItemFacing faci
 // string. tip is how far its front is from the grip.
 inline Vec3 reload_spot(float tip) { return {0, -(0.14f * tip + 0.04f), std::max(0.55f * tip, 0.14f)}; }
 
-// Your other hand touching that spot: true once each time it comes in, after
-// having been away.
-struct ReloadTouch {
-    bool armed = false;
-    bool step(float apart) {
-        if (apart > 0.14f) armed = true;
-        if (!armed || apart > 0.08f) return false;
-        armed = false;
-        return true;
-    }
-};
-
 // How long the marked place for your other hand is, meters.
 constexpr float kOffHandSpot = 0.1f;
 
@@ -227,15 +215,21 @@ constexpr float kOffHandSpot = 0.1f;
 // of the marked place, in meters up the item from your grip (negative is
 // below it). It follows along, where your other hand is, but stays on the
 // item (tip above the grip, tail below), within reach and clear of the hand
-// already there. False when the item has no room for a second hand.
+// already there. A handle that ends just under your hand can be held there too,
+// but only once it slides up by handle_slide. False when the item has no room
+// for a second hand.
+constexpr float kNearestOffHand = 0.1f, kShortHandle = 0.07f;
 inline bool off_hand_spot(float along, float reach, float tip, float tail, float& spot) {
-    const float half = kOffHandSpot * 0.5f, nearest = 0.1f;
-    const float above = std::min(reach, tip) - half, below = std::min(reach, tail) - half;
-    const bool can_above = above >= nearest, can_below = below >= nearest;
+    const float half = kOffHandSpot * 0.5f, nearest = kNearestOffHand;
+    const float above = std::min(reach, tip) - half, below = std::max(std::min(reach, tail) - half, nearest);
+    const bool can_above = above >= nearest, can_below = tail >= kShortHandle && reach >= nearest + half;
     if (!can_above && !can_below) return false;
     if (can_below && (along < 0 || !can_above)) spot = -std::clamp(-along, nearest, below);
     else spot = std::clamp(along, nearest, above);
     return true;
 }
+
+// How far your main hand goes up a handle too short below it for both, meters.
+inline float handle_slide(float tail) { return std::max(kNearestOffHand + kOffHandSpot * 0.5f - tail, 0.0f); }
 
 }  // namespace hvr

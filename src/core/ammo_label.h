@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ui_skin.h"
 #include "held_moves.h"
 #include "vrmath.h"
 
@@ -26,70 +27,26 @@ inline bool ammo_out(const HeldState& held) {
     return held.max_loaded > 0 ? held.loaded <= 0 : !held.endless && held.spare == 0;
 }
 
-struct AmmoPicture {
-    int width = 0, height = 0;
-    std::vector<uint8_t> rgba;  // premultiplied, bottom row first
-};
+// How much higher a label's picture is than the plain size asked for, so its
+// letters come out that size with room for the edge and for tails below the line.
+constexpr float kLabelRoom = 1.25f;
 
-// Blocky digits with a dark edge, so they read against snow and caves alike.
-// The first number is white, or red when out; what follows is dimmer.
+// Words that float by themselves, white with a dark edge, so they read against
+// snow and caves alike. The first number is white, or red when out; what
+// follows a slash is dimmer. A star is endless.
 inline AmmoPicture draw_ammo(const std::string& text, bool out) {
-    constexpr int kRows = 7, kPixel = 6;  // texture pixels per blocky one, for clean edges up close
-    struct Glyph {
-        char c;
-        int width;
-        uint8_t rows[kRows];  // top first, the leftmost column in the highest of width bits
-    };
-    static constexpr Glyph kGlyphs[] = {
-        {'0', 5, {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}}, {'1', 5, {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}},
-        {'2', 5, {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}}, {'3', 5, {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E}},
-        {'4', 5, {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02}}, {'5', 5, {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E}},
-        {'6', 5, {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E}}, {'7', 5, {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}},
-        {'8', 5, {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}}, {'9', 5, {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}},
-        {'A', 5, {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}}, {'D', 5, {0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E}},
-        {'E', 5, {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}}, {'L', 5, {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}},
-        {'O', 5, {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}}, {'R', 5, {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}},
-        {'/', 5, {0x02, 0x02, 0x04, 0x04, 0x04, 0x08, 0x08}}, {'*', 7, {0x00, 0x36, 0x49, 0x49, 0x49, 0x36, 0x00}},
-    };
-    std::vector<const Glyph*> glyphs;
-    int columns = 1;  // an edge all around, and a gap after each
-    for (char c : text)
-        for (const Glyph& g : kGlyphs)
-            if (g.c == c) glyphs.push_back(&g), columns += g.width + 1;
-    AmmoPicture picture;
-    if (glyphs.empty()) return picture;
-    const int rows = kRows + 2;
-    std::vector<uint8_t> cells(static_cast<size_t>(columns * rows));  // 0 clear, 1 edge, 2 first number, 3 the rest
-    int left = 1;
-    uint8_t ink = 2;
-    for (const Glyph* g : glyphs) {
-        if (g->c == '/') ink = 3;
-        for (int y = 0; y < kRows; ++y)
-            for (int x = 0; x < g->width; ++x)
-                if (g->rows[y] >> (g->width - 1 - x) & 1) cells[static_cast<size_t>((y + 1) * columns + left + x)] = ink;
-        left += g->width + 1;
-    }
-    for (int y = 0; y < rows; ++y)
-        for (int x = 0; x < columns; ++x) {
-            uint8_t& cell = cells[static_cast<size_t>(y * columns + x)];
-            for (int dy = -1; dy <= 1 && !cell; ++dy)
-                for (int dx = -1; dx <= 1 && !cell; ++dx)
-                    if (y + dy >= 0 && y + dy < rows && x + dx >= 0 && x + dx < columns &&
-                        cells[static_cast<size_t>((y + dy) * columns + x + dx)] > 1)
-                        cell = 1;
-        }
-    const uint8_t colors[4][4] = {{0, 0, 0, 0}, {10, 11, 14, 215}, {255, 255, 255, 255}, {176, 184, 198, 255}};
-    const uint8_t red[4] = {255, 84, 60, 255};
-    picture.width = columns * kPixel;
-    picture.height = rows * kPixel;
-    picture.rgba.resize(static_cast<size_t>(picture.width * picture.height * 4));
-    for (int y = 0; y < picture.height; ++y)
-        for (int x = 0; x < picture.width; ++x) {
-            const uint8_t cell = cells[static_cast<size_t>((rows - 1 - y / kPixel) * columns + x / kPixel)];
-            std::copy_n(cell == 2 && out ? red : colors[cell], 4,
-                        &picture.rgba[static_cast<size_t>((y * picture.width + x) * 4)]);
-        }
-    return picture;
+    constexpr float kHigh = 34, kSize = 28, kEdge = 2.5f, kScale = 2;
+    const bool font = !ui::skin().fonts[static_cast<int>(ui::Font::Bold)].empty();
+    const size_t slash = text.find('/');
+    const auto shown = [&](const std::string& s) { return s == "*" && font ? std::string("\xE2\x88\x9E") : s; };
+    const std::string first = shown(text.substr(0, slash)), rest = slash == std::string::npos ? "" : text.substr(slash);
+    const float wide = ui::text_width(first, ui::Font::Bold, kSize), more = ui::text_width(rest, ui::Font::Bold, kSize);
+    if (wide + more <= 0) return {};
+    const float gap = rest.empty() ? 0.0f : 2.0f;
+    ui::Canvas canvas(wide + gap + more + 2 * kEdge + 2, kHigh, kScale);
+    if (!rest.empty()) canvas.text(rest, kEdge + 1 + wide + gap, 0.47f * kHigh, ui::Font::Bold, kSize, ui::kDimText, kEdge);
+    canvas.text(first, kEdge + 1, 0.47f * kHigh, ui::Font::Bold, kSize, out ? ui::Color{255, 84, 60} : ui::kWhite, kEdge);
+    return canvas.label();
 }
 
 // A unit quad scaled to size at a place, upright and turned to face you. ahead
@@ -115,7 +72,7 @@ inline Mat4 ammo_place(Vec3 palm, Vec3 ahead, Vec3 up, bool right_hand, Vec3 eye
     Vec3 right = cross(ahead, up);
     right = length(right) > 1e-3f ? normalize(right) : Vec3{1, 0, 0};
     const Vec3 above = cross(right, ahead);
-    const float height = 0.03f;
+    const float height = 0.03f * kLabelRoom;
     const float width = height * static_cast<float>(picture.width) / static_cast<float>(std::max(picture.height, 1));
     // Its near edge stays put, so a long count grows away from the weapon.
     const float out = 0.05f + width * 0.5f;
@@ -126,7 +83,7 @@ inline Mat4 ammo_place(Vec3 palm, Vec3 ahead, Vec3 up, bool right_hand, Vec3 eye
 // Where the word on an empty crossbow goes: just over the spot your other hand
 // touches to reload it, facing you.
 inline Mat4 reload_place(Vec3 spot, Vec3 ahead, Vec3 eye, const AmmoPicture& picture) {
-    const float height = 0.025f;
+    const float height = 0.025f * kLabelRoom;
     const float width = height * static_cast<float>(picture.width) / static_cast<float>(std::max(picture.height, 1));
     return label_place(spot + Vec3{0, 0.07f, 0}, normalize(ahead), {width, height, 1}, eye);
 }

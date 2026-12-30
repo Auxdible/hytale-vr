@@ -26,6 +26,8 @@ final class HeldItemInfo {
     String[] cube;
     /** 0xRRGGBB, or null when the block isn't tinted. */
     Integer tint;
+    /** Hytale draws one in each hand, like daggers. */
+    boolean dual;
     final Map<String, Anim> anims = new TreeMap<>();
     /** The mod author's .hytalevr.json, already reserialized as a JSON object on one line. */
     String vr;
@@ -55,6 +57,7 @@ final class HeldItemInfo {
         name(out, "scale").append(number(scale));
         field(out, "animation", animation);
         field(out, "set", set);
+        if (dual) name(out, "dual").append(true);
         if (cube != null) {
             name(out, "cube").append('[');
             for (int i = 0; i < cube.length; i++) {

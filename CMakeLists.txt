@@ -1,13 +1,16 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(hytale_vr VERSION 2.3.2 LANGUAGES C CXX)
+# The one place the version is set, for the server plugin too.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" HVR_RELEASE LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt")
+project(hytale_vr VERSION ${HVR_RELEASE} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Platform-free logic, tested on any OS.
-add_library(hvr_core STATIC src/core/blocky_model.cpp src/core/held_item.cpp src/core/settings.cpp)
+add_library(hvr_core STATIC src/core/blocky_model.cpp src/core/held_item.cpp src/core/settings.cpp src/core/ui_skin.cpp)
 target_include_directories(hvr_core PUBLIC src)
 
 enable_testing()
@@ -63,10 +66,12 @@ add_library(hytalevr_proxy SHARED
     src/proxy/item_models.cpp
     src/proxy/log.cpp
     src/proxy/menu.cpp
+    src/proxy/net_hooks.cpp
     src/proxy/plugin_bridge.cpp
     src/proxy/proxy.cpp
     src/proxy/sdl_hooks.cpp
     src/proxy/stereo.cpp
+    src/proxy/ui_files.cpp
     src/proxy/view_fill.cpp
     src/proxy/vr_runtime.cpp
     src/proxy/vr_scene.cpp
@@ -110,3 +115,8 @@ install(FILES
     LICENSE
     NOTICE
     DESTINATION .)
+# Their licenses ask to come along with the built files.
+install(FILES third_party/imgui/LICENSE.txt DESTINATION licenses RENAME DearImGui.txt)
+install(FILES third_party/minhook/LICENSE.txt DESTINATION licenses RENAME MinHook.txt)
+install(FILES third_party/nlohmann/LICENSE.MIT DESTINATION licenses RENAME nlohmann-json.txt)
+install(FILES third_party/openvr/LICENSE DESTINATION licenses RENAME OpenVR.txt)

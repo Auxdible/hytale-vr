@@ -48,11 +48,13 @@ struct EyeSetup {
     bool offhand_shield = false;  // and whether the item in the other hand is a shield
     float item_size = 1;
     // Items we draw from their own models, by hand: Hytale's drawing of them
-    // is hidden, and its particles go to the grip. For the item hand's, how far
+    // is hidden, and its effects go to own_place: from the model's own units to
+    // the headset's space (meters). For the item hand's, how far
     // it goes past the grip and behind it (world units), and its item_fixes key.
     bool own_item[2] = {};
     float own_reach = 0, own_tail = 0;
-    float own_flash = 0;  // how far up its muzzle flash moves, in its own units
+    Mat4 own_place[2];
+    bool own_placed[2] = {};
     int own_model = 0;
     // Your character's hands: each palm from the head (meters), how many
     // meters a model unit is, and where the hand and its item point sit in the
@@ -87,6 +89,9 @@ struct FrameResult {
     GLuint eye_fbo[2] = {};
     GLuint hud_texture = 0;
     GLuint hud_fbo = 0;
+    bool page = false;       // one of Hytale's full screens (map, chapters) is on the panel
+    bool map_tiles = false;  // squares of its map were drawn
+    Mat4 map_view;           // and from chunks (x, z) to where on the map they went, in clip space
     int width = 0, height = 0;
     // The depth Hytale drew the world (and the held item) into this frame, per
     // eye, so your hands can be drawn in it and hide behind blocks: its
@@ -125,6 +130,10 @@ void set_item_fixes(const std::string& fixes);
 // The HUD target for the menu to draw into this frame (0 when not stereo).
 GLuint hud_fbo_this_frame();
 
+// The boat you're in, as Hytale drew it last frame: its matrix, from the boat
+// model's units to blocks from Hytale's camera. Only looked for once wanted.
+void want_boat(bool wanted);
+bool own_boat(Mat4& body);
 // Hytale's own camera this frame, read from SceneData: rotation-only view
 // (camera-relative), forward direction. Valid once a stereo frame ran.
 bool engine_camera(Mat4& view, Vec3& forward, Vec3& position);
@@ -158,6 +167,7 @@ void on_buffer_sub_data(GLuint buffer, GLintptr offset, GLsizeiptr size, const v
 void on_map(GLuint buffer, GLintptr offset, GLsizeiptr length, GLbitfield access, void* pointer);
 void on_flush(GLuint buffer, GLintptr offset, GLsizeiptr length);  // relative to the mapped range
 void on_unmap(GLuint buffer);
+void on_delete_buffers(GLsizei count, const GLuint* buffers);  // before the real one
 GLuint buffer_bound(GLenum target);
 GLuint current_program();
 void on_uniform(GLuint program, GLint location, GLsizei count, const GLfloat* value, int floats_each);
@@ -260,8 +270,10 @@ struct FrameCost {
     int draws = 0, shadow_draws = 0, checks = 0;
     long long call_ticks[3] = {};
     int calls[3] = {};
+    long long slowest_call_ticks = 0;  // of those, the slowest one
+    const char* slowest_call = "none";
 };
-void add_call_time(CallKind kind, long long ticks);
+void add_call_time(CallKind kind, long long ticks, const char* name);
 FrameCost take_frame_cost();  // since the last call
 
 // Virtual back buffer: Hytale's window drawing goes to an offscreen buffer of

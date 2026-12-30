@@ -9,6 +9,7 @@
 #include <vector>
 #include <string>
 
+#include "../core/hytale_keys.h"
 #include "../core/hytale_settings.h"
 #include "../core/window_fit.h"
 #include "census.h"
@@ -19,8 +20,10 @@
 #include "internal.h"
 #include "log.h"
 #include "menu.h"
+#include "net_hooks.h"
 #include "sdl_hooks.h"
 #include "stereo.h"
+#include "ui_files.h"
 #include "vr_runtime.h"
 
 namespace hvr::app {
@@ -188,16 +191,13 @@ void tune_hytale(const char* when) {
         if (!read_file(path, json)) continue;
         // The field of view only for players who start in VR: it changes how Hytale looks on a monitor too.
         std::vector<std::string> changed = tune_hytale_settings(json, g_settings.vr_enabled);
-        // Ability 4 needs a keyboard key for the VR controls to press.
-        if (g_settings.key_ability4 > 0) {
-            const bool had = ability4_key(json) != 0;
-            const int key = bind_ability4(json, g_settings.key_ability4);
-            if (key && !had) changed.push_back("InputActions.Ability4ItemAction");
-            if (key && key != g_settings.key_ability4) {
-                logf("Ability 4 is on scancode %d in Hytale's controls; the VR controls press that", key);
-                g_settings.key_ability4 = key;
-            }
-        }
+        // Some controls need a keyboard key for the VR controls to press.
+        const auto give = [&](const char* action, int id, int key) {
+            if (key > 0 && give_key(json, action, id, key)) changed.push_back(std::string("InputActions.") + action);
+        };
+        give("Ability4ItemAction", kAbility4Id, g_settings.key_ability4);
+        give("PushToTalk", kPushToTalkId, g_settings.key_talk);
+        give("ToggleVoiceChat", kToggleVoiceChatId, g_settings.key_voice);
         if (changed.empty()) {
             if (std::strcmp(when, "start") == 0) logf("Hytale's settings are already set for VR (%ls)", path.c_str());
             return;
@@ -219,6 +219,47 @@ void tune_hytale(const char* when) {
     if (std::strcmp(when, "start") == 0) logf("Didn't find Hytale's settings file under %ls", base.c_str());
 }
 
+// The keys the player gave Hytale's controls, now and as they change them.
+ChangedKeys g_changed_keys;
+Settings g_playing;  // the settings with those laid over them
+
+void follow_keys() {
+    static uint64_t next = 0;
+    static std::wstring path;
+    static FILETIME written{};
+    static bool read = false;
+    const uint64_t now = GetTickCount64();
+    if (now < next) return;
+    next = now + 2000;
+    if (path.empty()) {
+        wchar_t appdata[MAX_PATH] = {};
+        const DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH) return;
+        for (const wchar_t* name : {L"\\Hytale\\UserData\\Settings.json", L"\\Hytale\\Settings.json"})
+            if (path.empty() && GetFileAttributesW((std::wstring(appdata) + name).c_str()) != INVALID_FILE_ATTRIBUTES)
+                path = std::wstring(appdata) + name;
+        if (path.empty()) return;
+    }
+    WIN32_FILE_ATTRIBUTE_DATA about{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &about)) return;
+    if (read && CompareFileTime(&about.ftLastWriteTime, &written) == 0) return;
+    std::string json;
+    if (!read_file(path, json) || !whole_json(json)) return;  // Hytale is writing it; look again
+    written = about.ftLastWriteTime;
+    const bool first = !read;
+    read = true;
+    ChangedKeys keys = changed_keys(json);
+    if (!first && keys == g_changed_keys) return;
+    // A key that's down would never come up again.
+    input::release_all();
+    g_changed_keys = std::move(keys);
+    int slots = 0;
+    for (const int key : g_changed_keys.slots) slots += key != 0;
+    logf("Hytale's controls: pressing your own key for %d of them", static_cast<int>(g_changed_keys.keys.size()) + slots);
+    for (const std::string& action : g_changed_keys.no_key)
+        logf("Hytale's %s has no key by itself now, so the controllers can't press it", action.c_str());
+}
+
 // Older versions kept settings in the HytaleVR folder inside Hytale's Client
 // folder. Copy them over once, unless the new folder already has its own.
 void move_old_settings() {
@@ -237,6 +278,7 @@ void start() {
     logf("Settings and logs: %ls", data_dir().c_str());
     move_old_settings();
     load_settings();
+    ui::load_files();
     sdl::set_menu_key(g_settings.menu_key);
     logf("Menu key: scancode %d. Start in VR: %s", g_settings.menu_key, g_settings.vr_enabled ? "yes" : "no");
     if (g_settings.vr_enabled) session::request_start();
@@ -280,6 +322,7 @@ void before_swap(HDC dc) {
 
     HWND hwnd = WindowFromDC(dc);
     sdl::install();
+    net::install();
     if (g_settings.draw_at_gaze) gaze_cull::install();
     sdl::set_window(hwnd);
     input::set_target(hwnd);
@@ -307,8 +350,11 @@ void before_swap(HDC dc) {
     if (g_menu_open || vr_active) {
         InternalScope scope;
         GlStateGuard guard;
+        follow_keys();
+        g_playing = g_settings;
+        g_changed_keys.lay_over(g_playing);
         session::FrameContext context;
-        context.settings = &g_settings;
+        context.settings = &g_playing;
         context.menu_open = g_menu_open;
         context.game_relative = sdl::game_mouse_look();
         static int last_look = -1;
@@ -327,7 +373,7 @@ void before_swap(HDC dc) {
         else if (const session::Radial radial = session::radial(); radial.open)
             menu::render_radial(view.width, view.height, radial, stereo::virtual_backbuffer(), sharp,
                                 stereo::hud_fbo_this_frame());
-        session::end_frame(frame_w, frame_h, g_settings);
+        session::end_frame(frame_w, frame_h, g_playing);
     }
     if (g_sharp.width || vr_active) {
         {

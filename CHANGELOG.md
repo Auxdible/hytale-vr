@@ -1,8 +1,322 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
-- A bow's string and arrow follow your hand, even past a full draw.
+The first release. Hytale VR loads inside Hytale and lets you stand in its worlds
+with a SteamVR headset and play it with your hands.
+
+**See and move**
+- Real 3D: Hytale's own renderer draws each eye. Menus and loading show on a big
+  screen in a dark room.
+- Walk with the stick, by teleporting or by moving in your room. Climb walls,
+  swim, fly a glider and row a boat with your own arms.
+- Comfort presets, a vignette, and Hytale's camera shake and view bobbing off.
+  Uninstalling puts those settings back.
+
+**Hands**
+- What you hold is its real model in your hand, a mod's items too. Swing, punch,
+  throw, catch, block, parry, draw a bow, reload a crossbow, and hold tools and
+  weapons with both hands.
+- Your gear hangs on your body, your inventory is a backpack you sort by hand, the
+  map is a sheet in your hand, and health, stamina and mana are on your wrist.
+- Doors, chests and plants work by grabbing them, and benches by doing the work:
+  hammer, chop, shake and stir.
+- A chest you open stands over your backpack, and you move things between them by
+  hand. SEARCH finds items, recipes and memories by name.
+- Each of these has its own switch in the VR menu's Interactions tab.
+
+**Playing together**
+- Hold the right stick's click to talk, and turn voice chat on or off by holding Y.
+- Everyone in the world sees your head and arms move, without any mod of their own.
+- Friends in VR get everything the host gets. The host needs the server plugin,
+  which `Install.bat` adds, and everyone in VR needs the same version. The VR menu
+  says so when the world's plugin is from another version.
+
+**Controls**
+- The controllers press the keys you set in Hytale's own controls.
+- Holding Y also has emotes, and you choose which actions it shows: game mode,
+  screenshot and inventory are there too.
+- Vive wands have every control: the right grip uses what you look at and gives
+  abilities, and the lower parts of the trackpads open the backpack and recenter.
+- Your first world shows a list of the main controls that ticks itself off.
+
+**Known issues**
+- Chests by hand, search, talking, followed keys, the new Vive layout and the first
+  steps are new, and nobody has tried them in a headset yet.
+- Several people in VR in one world has only been tested with test players on
+  Hytale's server, not in the game itself. Some newer hand features haven't had much
+  play either. Please report what you find.
+- Hytale VR gives Push to Talk and Toggle Voice Chat keys of its own (F14, F15) from
+  Hytale's second start with it, unless you chose keys yourself. Their usual keys
+  don't work meanwhile.
+- Hytale VR can't run together with Aurora Shaders.
+- High view distances take a strong graphics card.
+
+## Test builds before 1.0
+
+What changed from build to build after 2.3.2. The builds before 1.0 were numbered
+2.0 to 2.3.2, but none of them was a release.
+
+- Friends who join your world in VR get all that needs the server plugin too:
+  everyone sees their head and arms move, and crafting by hand, the backpack,
+  climbing, throwing and real item models work for them. Several can play in VR
+  at once. Before, all of it was only for the player on the host's own PC. There's
+  nothing to set up, but host and friends need this same build. Tried with
+  Hytale's network library and server code, not in the game yet.
+- Mana shows on your wrist too, under health and stamina. Needs the server plugin
+  of this same build. Not tried in a headset yet.
+- Gliders fly level with your hands in a relaxed hold, pointing about 35 degrees
+  up. Pointing them straight ahead dives, without bending your wrists, and only
+  pulling them well back slows you down. Before, level was however you held your
+  hands when it opened. "Hands when level" under "Fly gliders with your body"
+  (Interactions tab) moves all of it. Not tried in a headset yet.
+- Pickaxes, axes, shovels, hoes, battleaxes and maces are held higher up the
+  handle, a little under its middle, instead of near its end. That leaves room
+  for your other hand below, for a two-handed swing. Your hand stops short of the
+  head, and a grip you moved yourself stays where you put it. Not tried in a
+  headset yet.
+- Rowing takes you along with the boat. The view stayed fixed in your room while
+  the oars moved the boat, and you fell behind out of it. You now sit in the seat
+  as you get in, and can lean up to half a block from it. Not tried in a headset
+  yet.
+- Hold A for a moment to get out of a boat; a sign over the bow says so. A grip
+  that misses an oar no longer throws you out or crouches. Not tried in a
+  headset yet.
+- The hotbar on your hand is drawn by the mod in Hytale's look, instead of being
+  cut out of the HUD: the items are their real models, with how many there are,
+  how worn they are, a gold frame around the one in your hand and its name for a
+  moment when you take it out. The HUD's place on your monitor no longer matters
+  for it. Needs the server plugin of this same build; without it, it's still the
+  piece of the HUD. Not tried in a headset yet.
+- The HUD in front of you is whole again: the hotbar and health bar show there
+  too, while the hotbar is on your hand. "Bottom of the HUD in front of you" (VR
+  menu, World tab) can show the health bar without the hotbar, or neither. This
+  replaces "Leave the hotbar off the HUD in front of you", and everyone starts
+  with the whole HUD. Not tried in a headset yet.
+- Health and stamina on your wrist are long bars like on Hytale's own HUD, with
+  the numbers on them. Not tried in a headset yet.
+- Other players see your head and arms move more like yours. Your character's
+  head follows the headset now, tilt included. Before, it followed Hytale's
+  camera, which also turns to whatever your hand points at, so it twitched. Your
+  body stays steady through Hytale's own attack, hurt and running movements,
+  the left arm no longer drops for a moment after each attack, looking up or
+  down with a weapon no longer swings your arms along, and arms move more evenly
+  from pose to pose. Needs the mod and server plugin of this same build. Not
+  tried in the game yet.
+- Everything the mod draws itself looks like Hytale's own interface now: the
+  panels and signs at benches, the backpack, the ammo count, the wrist display,
+  the map's hints, the radial menus and the VR menu. Fonts, frames, buttons and
+  icons come from your own Hytale's files as it starts; if an update moves them,
+  plain shapes stand in. Not tried in a headset yet.
+- Going back is easier to find. At a bench its sign hangs lower, near your
+  hands, and shows the button that does the same: B. The backpack has a CLOSE
+  sign, and the VR menu a Back button and a cross. Not tried in a headset yet.
+- Walking in your room keeps your character much closer under your head. It
+  starts after you've moved 12 cm instead of 22, holds Hytale's Walk key for the
+  pace of real steps, and lets go early enough to stop where you do instead of
+  running past and back. In a simulation of Hytale's walking it stays 4 to 8 cm
+  off on a walk, where it was 12 to 25 before. It also stops
+  walking in place against a wall you've stepped through. Not tried in a headset yet.
+- After walking in your room, turning with the stick turns you on the spot.
+  Before, it swung you around the place where you had started or last recentered,
+  and your view hopped every 2 blocks you walked.
+- Letting go of the stick, being knocked back and riding carry your view along
+  until your character stops. Before, the view stopped at once and your character
+  ran on and came back. Not tried in a headset yet.
+- A boat you row keeps its size. Hiding Hytale's oars also shrank the boat to
+  half in your own game, so you floated outside it and couldn't take the oars.
+  Not tried in the game yet.
+- Pulling yourself up over a ledge takes much less: once your eyes are just over
+  its edge you go up onto it, where the edge had to be down at your chest before.
+  Letting go there takes you up too, instead of dropping you back to where your
+  character still hung. It also works holding the wall's side up to about half a block
+  below its top, or with the hand beside you. Push down or away to drop. Needs the
+  server plugin of this same build. Not tried in the game yet.
+- Your other hand can hold a pickaxe or axe right under your main hand, also
+  when its handle ends there: crude and copper ones, copper clubs and more. The
+  handle slides up a little until both hands fit, and back when you let go. If
+  you moved where your main hand holds an item, the other hand's place goes by
+  that now. Not tried in a headset yet.
+- Rowing a boat, and someone being near you in multiplayer, no longer ends in
+  "Internal server error". The server plugin left out a list in the animations it
+  sends, and Hytale drops whoever such a message is for. Not tried in the game yet.
+- Row boats with the oars. Squeeze a grip with your hand on an oar and it's in
+  your hand; hands up puts its blade in the water. You sit facing ahead, so push
+  both handles away from you to go and pull them back over the water ("Pull to
+  go forward" turns that around, and so does turning around in your seat). One
+  oar turns the boat, one each way spins it, and blades held still in the water
+  stop it. An easy pace is Hytale's normal speed; row harder and it goes up to
+  its sprint speed, or click the sprint stick to make each stroke count for more.
+  The stick still steers whenever your hands are off the oars, and they row by
+  themselves then. Everyone else sees Hytale's own rowing. Needs the server plugin, the same
+  version as the mod. Not tried in a headset yet.
+- Your view turns along with the boat you're in, also as a passenger. Before, the
+  boat turned underneath you and you ended up sitting sideways in it. "Turn along
+  with your boat" (Interactions tab) turns it off.
+- Thrown spears, darts and stones fly again. They dropped right where they left
+  your hand, because the server plugin asked for their speed a moment before
+  Hytale sets it. Hold the trigger and a tick in the hand says it's ready; a spear
+  then lies along the way you look, tip ahead, and your hand is empty for a moment
+  after the throw. Needs the server plugin. Not tried in a headset yet.
+- Both daggers stay in your hands. One went missing whenever Hytale's own
+  animation brought both to one side, and a shield in the off hand took its place;
+  Hytale leaves the shield out with daggers, and so does this now. Not tried in a
+  headset yet.
+- Charged moves carry you as far as they do without VR. Hytale leaps the way its
+  camera looks, which was down along your hand, and a dagger's pounce went about
+  half as far that way. Now the camera looks level as you let go, then at your
+  target. Not tried in a headset yet.
+- Walking up to a workbench, chest or anything else you can use no longer puts
+  you on top of it. That was Hytale's Auto Step-Up, which now leaves those out,
+  and with "Walk when you move in your room" on it takes a push of the stick to be
+  walked up any block. Jump to get up on purpose. "Stay off benches and chests"
+  (Interactions tab) turns it off. Needs the server plugin of this same build. Not
+  tried in the game yet.
+- Your inventory is a backpack. Tap X, or squeeze a grip at the small of your
+  back, and it stands open in front of you with everything in it as real things
+  in pockets: the hotbar in front, the bag's rows behind it, Hytale's backpack
+  upgrade at the top, armor on the left and the off hand's slots on the right.
+  Grip takes a stack out and letting go puts it down, swaps it or, away from the
+  pack, throws it out. The trigger takes half, and the other button puts down one
+  at a time. Hold the bag itself to move it. You can still walk and turn. Holding
+  X opens Hytale's own inventory. "Open your inventory as a backpack"
+  (Interactions tab) turns it off, with a size under it. Needs the server plugin
+  of this same build. Not tried in the game yet.
+- The backpack does what Hytale's inventory screen does. Signs along its front
+  turn it to crafting without a bench, your memories and, in Creative, every
+  item. Touching a recipe shows what it makes and takes, green for what you have
+  enough of and red for what you lack; the trigger makes one, and more while you
+  hold it. Memories shows the ones you carry and, by category, which are
+  restored. The bag has signs to sort it and, with the backpack upgrade, to quick
+  stack, put all in or take all out. A quick pull of the trigger sends a stack to
+  the hotbar or back, or puts armor on you. Touching anything shows its quality,
+  wear, armor values and description. Searching for an item by name is still only
+  in Hytale's own screen. Not tried in the game yet.
+- Reload a crossbow by hand: hold your other hand's trigger at the yellow spot,
+  pull the string back until it clicks, and Hytale loads the arrows. That trigger
+  does nothing else until you let go. Just touching the spot, squeezing the grip
+  there or crouching no longer reloads. "Pull a crossbow's string back to reload"
+  (VR menu) turns it off. Not tried in a headset yet.
+- A bow held sideways shoots where its arrow points. The arrow lies on top of the
+  bow hand, but shots went from hand to hand, so they landed to the left of it
+  (and a little low with the bow upright). Not tried in a headset yet.
+- Both fists hit and break things. Your other hand punches whenever it's empty,
+  with nothing in the main one or beside a bow, a sword or anything else, and it
+  counts as a bare hand then: it doesn't wear out what you hold. With both hands
+  empty, each trigger punches with its own hand. Drawing a bow, reaching over your
+  shoulder, riding and gliding don't punch. "Hit with either fist"
+  (Interactions tab) turns it off. Needs the server plugin. Not tried in the game yet.
+- A switch for everything you do with your hands and body, in one place: the VR
+  menu's new Interactions tab. It gathers those that were spread over the World
+  tab (climbing, swimming, using blocks by hand, crafting, body grabs, throwing,
+  catching, parrying, reloading and more) and adds ones for eating and drinking
+  at your mouth, touching the hotbar, and raising a spyglass to your eye. "All
+  off" and "Back to normal" set them together, and those that wait for the server
+  plugin are marked while it isn't connected. What you had set stays as it was.
+  Not tried in a headset yet.
+- Controls for the map: the left stick moves it, the right stick zooms, and so do
+  your hands while you hold both triggers (apart zooms in, together zooms out). A
+  brings you back to the middle, X puts a marker where you point, the other
+  trigger opens Hytale's menu there and B closes it. You can zoom while you hold
+  the map with the trigger. The buttons are written along the top of the map;
+  "Button hints on the map" (VR menu) hides them. Not tried in a headset yet.
+- Craft by hand at every bench that has recipes. Squeeze the right grip while looking
+  at one, and what it works with floats over it with names: metals at the anvil and
+  the Armorer's Workbench, the blocks you have at the Builder's Workbench, the
+  bench's own tabs elsewhere. Grip one, then what you want to make; what it takes
+  shows on a panel on the right, with how much you have. Hold a grip for the tool and
+  do the work, one stroke for each second Hytale would take: hammer it, chop it at
+  the Chef's Stove, shake the bottle at the alchemist's, stir in circles at the
+  arcanist's and farmer's. A sign makes 5, 10 or as many as you can at once, and the
+  next one starts by itself. A panel on the left tells the bench's tier, the chests
+  nearby and what the next tier needs, and with enough for it, you make the bench
+  better by hammering too. Materials are only used on the last stroke, so walking
+  off loses nothing.
+- Furnaces, campfires, tanning racks and salvagers show what's in them and what you
+  have for them: carry stacks in and out by hand, see what they'd become, and light
+  the fire or put it out with a sign.
+- Recipes, costs, times and levels are Hytale's own. The menus of all these benches
+  stay shut meanwhile; "Craft by hand at benches" (VR menu, Interactions) turns it off
+  and brings them back. Needs the server plugin. Not tried in a headset yet.
+- Items that floated beside or above your hand are held now. Skewers, roasted
+  corn, a candy cane and meat on the bone are held by their stick or bone, and
+  trapdoors, shelves, signs, helmets, armor and the like touch the hand. All of
+  Hytale's items were checked against their models. A grip you moved yourself
+  stays where you put it. Not tried in a headset yet.
+- Other players see your arms move: wave, point or hold something up, and your
+  character does it too. They need no mod. Your left wrist isn't shown. "Other players see your arms
+  move" (VR menu) turns it off. Needs the server plugin. Not tried in the game yet.
+- Use blocks by grabbing them: squeeze either grip with your hand at a door,
+  chest, bench, lamp or a lever that does something, and it's used, whatever you
+  look at. At a plant you can gather, or food standing on a table, it's picked.
+  Your hand lights up there. Chairs and beds still take a tap of the right grip,
+  and Hytale's decorative Lever does nothing in Hytale either. "Use blocks by
+  grabbing them" (VR menu) turns it off. Needs the server plugin. Not tried in a
+  headset yet.
+- Eating and drinking start when the food or drink itself reaches your mouth, not
+  the hand that holds it. Meat on a bone and bottles go by the end out of your
+  fist. Not tried in a headset yet.
+- Health, stamina and the time of day on your wrist: turn the back of your other
+  wrist to your eyes, like looking at a watch. The rim turns red when your health
+  is low. The hotbar over that hand makes way meanwhile. "Health, stamina and
+  time on your wrist" (VR menu) turns it off or sizes it. Needs the server
+  plugin. Not tried in a headset yet.
+- Throwing goes by your arm: hold the trigger, throw, and let go. A spear, bomb,
+  kunai, dart or stone leaves your hand, the way and as fast as the hand moved,
+  where it used to start at your eyes and always fly as hard. Spears no longer
+  need a full second of charging first, bombs no longer leave before your arm
+  does, and a wind-up doesn't set the throw off. A tap of the trigger throws
+  where you point, or stabs with a spear; holding it and letting go with a still
+  hand keeps the item. Needs the server plugin. Not tried in a headset yet.
+- Parry by moving: swing or push your weapon or shield into a blow to stop it,
+  with a spark and a buzz, and no stamina spent. One blow at a time. Holding it
+  still in front of you is Hytale's own block, as before. Needs the server
+  plugin. Not tried in a headset yet.
+- Arrows from your back: with a bow out, pull the trigger behind your shoulder,
+  keep it down and bring the arrow to the string. Taking the string itself still
+  works. Not tried in a headset yet.
+- Catch what's thrown: squeeze the grip of an empty hand as a spear, axe, bomb or
+  stone flies past it. It goes in your hand, or your bag when that's full. Arrows
+  are too quick. Needs the server plugin. Not tried in a headset yet.
+- Grab items off your body, where you now see them hanging: your sword at your
+  left side, a pickaxe or other tool at your right one, and your bow, gun or staff
+  on your back, its end over your left shoulder. Squeeze the right grip at your
+  side and pull your hand away, or a grip with that hand behind a shoulder. The
+  item lights up when your hand can take it, and behind your back a light buzz
+  says so. The same grab again puts it back and takes out what you held before.
+  "Show them on your body" and "Grab items off your body" (VR menu) turn it off or
+  pick what hangs where. Needs the server plugin to show; without it the places are
+  hotbar slots 1 to 4. Not tried in a headset yet.
+- Playing again after leaving a world, or joining another one, should no longer
+  stay slow until you restart Hytale. The mod could take one of Hytale's big
+  buffers for the old world's camera data and keep copying all of it. Not tried
+  in a headset yet.
+- Charged moves glow where they should: Hytale's rings, sparks and trails sit on
+  the blade, bow or barrel in your hand, where they used to float above it (half
+  a meter up on a bow), and each dagger gets its own. They also match the item's
+  size in your hand.
+- Blocking holds things in front of you: your shield turns around its handle to
+  face ahead, where it used to stay edge-on, and a sword, dagger, mace,
+  battleaxe or spear crosses in front of you. A weapon held in both hands stays
+  as you hold it. "Hold it in front of you while blocking" (VR menu) turns it off.
+- The item's name over the hand's hotbar is no longer cut off at the top.
+- A bow's string and arrow stop at a full pull, 38 cm back, and your hand stays
+  on the string when your real one goes further. That's also all the pull a full
+  strength shot needs.
+- The Combat Shortbow and a few other test bows of Hytale's need a real arrow
+  even in Creative, and don't shoot without one. The count beside them now says
+  how many you carry, red at 0, instead of endless.
+- The hotbar floats higher over your hand, 13 cm instead of 7.5, and touches
+  count on it and just above it, no longer below, so hands passing each other
+  don't switch items. "Hotbar height above your hand" (VR menu) changes it.
+- The hotbar on your hand is hidden while the VR menu is open. It shows for a
+  moment when you change how it looks.
+- The map and the chapters screen show on the panel in front of you, like the
+  other menus, instead of stretched over your whole view.
+- The map is a sheet of paper in your other hand: open it as before, bring it
+  closer or tilt it, and point at it with your main hand to drag, zoom and place
+  markers. "Hold the map in your other hand" turns it off, and "Map size" sets
+  how big it is.
 - Guns shoot from the middle of their barrel. The muzzle flash was a little above
   it, the aim was thrown off by sights and rails, and with the server plugin
   bullets now leave the barrel too, not your eye.

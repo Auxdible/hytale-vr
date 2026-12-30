@@ -111,16 +111,11 @@ void step(const GLuint eye_fbo[2], int width, int height, bool menu_open) {
         if (g_copies.empty()) logf("Saved what each eye sees in the logs folder");
     } else if (!g_saving) {
         const uint64_t now = GetTickCount64();
-        static const uint64_t began = now;
         static uint64_t menu_at = 0;
-        static int automatic = 0, asked = 0;
+        static int asked = 0;
         if (menu_open) menu_at = now;
         const bool clear = now - menu_at > 1500;  // the menu is out of the way
-        if (clear && g_requested.exchange(false)) {
-            start(eye_fbo, width, height, L"eyes_" + std::to_wstring(asked++ % 5 + 1));
-        } else if (clear && automatic < 2 && now - began > (automatic == 0 ? 45000u : 240000u)) {
-            start(eye_fbo, width, height, L"eyes_auto" + std::to_wstring(++automatic));
-        }
+        if (clear && g_requested.exchange(false)) start(eye_fbo, width, height, L"eyes_" + std::to_wstring(asked++ % 5 + 1));
     }
     glr.glBindBuffer(gl::PIXEL_PACK_BUFFER, static_cast<GLuint>(pack));
 }

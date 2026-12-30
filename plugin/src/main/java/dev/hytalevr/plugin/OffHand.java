@@ -15,8 +15,11 @@ import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Hytale's utility slots, for the VR mod's off hand. Everything here must run on the player's world thread. */
+/** Hytale's utility slots, for the VR mod's off hand, and its hotbar. Everything here must run on the player's world thread. */
 final class OffHand {
+    /** How many slots of the hotbar the mod shows; the off hand's item comes after them. */
+    static final int HOTBAR_SLOTS = 9;
+
     private OffHand() {}
 
     /** What's in the slots, or null for a player without them. */
@@ -32,7 +35,46 @@ final class OffHand {
                 SwingHandler.leavesOffHandFree(SwingHandler.heldItem(player, store)), names);
     }
 
-    private static String name(ItemStack stack, PlayerRef playerRef) {
+    /** What's in the hotbar, which the mod hangs on the player's body, or null for a player without one. */
+    static String describeHotbar(PlayerRef playerRef, Ref<EntityStore> player, Store<EntityStore> store) {
+        final InventoryComponent.Hotbar hotbar =
+                store.getComponent(player, InventoryComponent.Hotbar.getComponentType());
+        if (hotbar == null) return null;
+        final ItemContainer slots = hotbar.getInventory();
+        if (slots.getCapacity() <= 0) return null;
+        final List<String> kinds = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        for (short slot = 0; slot < slots.getCapacity(); slot++) {
+            final ItemStack stack = slots.getItemStack(slot);
+            final String name = name(stack, playerRef);
+            kinds.add(name.isEmpty() ? "" : SwingHandler.heldKind(stack));
+            names.add(name);
+        }
+        return OffHandLine.hotbar(hotbar.getActiveSlot(), kinds, names);
+    }
+
+    /** How many of what's in the hotbar and the off hand there are, and how worn, or null for a player without a hotbar. */
+    static String describeStacks(Ref<EntityStore> player, Store<EntityStore> store) {
+        final InventoryComponent.Hotbar hotbar =
+                store.getComponent(player, InventoryComponent.Hotbar.getComponentType());
+        if (hotbar == null) return null;
+        final InventoryComponent.Utility utility =
+                store.getComponent(player, InventoryComponent.Utility.getComponentType());
+        final ItemContainer slots = hotbar.getInventory();
+        final int[] counts = new int[HOTBAR_SLOTS + 1];
+        final int[] wear = new int[HOTBAR_SLOTS + 1];
+        for (short slot = 0; slot <= HOTBAR_SLOTS; slot++) {
+            final ItemStack stack = slot == HOTBAR_SLOTS ? utility != null ? utility.getActiveItem() : null
+                    : slot < slots.getCapacity() ? slots.getItemStack(slot) : null;
+            if (ItemStack.isEmpty(stack)) continue;
+            counts[slot] = stack.getQuantity();
+            wear[slot] = stack.isUnbreakable() ? -1 : PackMessage.wear(stack.getDurability(), stack.getMaxDurability());
+        }
+        return OffHandLine.stacks(counts, wear);
+    }
+
+    /** An item's name in the player's language, or "" for no item. */
+    static String name(ItemStack stack, PlayerRef playerRef) {
         if (ItemStack.isEmpty(stack) || stack.getItem() == null) return "";
         final String key = stack.getItem().getTranslationKey();
         final I18nModule words = I18nModule.get();

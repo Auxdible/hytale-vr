@@ -15,16 +15,24 @@ import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import org.joml.Vector3d;
 
 /** Finds the solid blocks around a VR player's head, to fade the view when it goes into one. */
 final class HeadCheck {
-    /** How the client's axes map to the server's, learned from every AIM and HEAD. */
-    static final AxisMemory AXES = new AxisMemory();
+    /** By player, so that a guest whose look lags behind can't turn anyone else's hands around. */
+    private static final Map<PlayerRef, AxisMemory> AXES = Collections.synchronizedMap(new WeakHashMap<>());
 
     private HeadCheck() {}
+
+    /** How this player's client's axes map to the server's, learned from every look their mod sends. */
+    static AxisMemory axes(PlayerRef player) {
+        return AXES.computeIfAbsent(player, any -> new AxisMemory());
+    }
 
     /** Must run on the player's world thread. Returns "clear", "near" or "block". */
     static String check(PlayerRef playerRef, World world, HeadMessage message) {
@@ -37,7 +45,7 @@ final class HeadCheck {
         final Vector3d direction = look.getDirection();
         final double[] serverLook = RayMath.normalize(direction.x, direction.y, direction.z);
         if (serverLook == null) return "clear";
-        final AxisMapping mapping = AXES.note(message.look(), serverLook);
+        final AxisMapping mapping = axes(playerRef).note(message.look(), serverLook);
         if (mapping == null) return "clear";
         final double[] eye = {position.x, position.y, position.z};
         final double[] offset = mapping.apply(message.offset());
@@ -57,6 +65,20 @@ final class HeadCheck {
 
     /** The hitboxes of the wanted blocks between two points and this much around them, in world coordinates. */
     static List<double[]> boxes(ChunkStore chunks, double[] a, double[] b, double around, Predicate<BlockType> wanted) {
+        final List<double[]> boxes = new ArrayList<>();
+        blocks(chunks, a, b, around, (type, turn, x, y, z) -> {
+            if (wanted.test(type)) boxes.addAll(boxesOf(type.getHitboxTypeIndex(), turn, x, y, z));
+        });
+        return boxes;
+    }
+
+    /** Gets each block, by its first cell, with its rotation index. */
+    interface BlockVisitor {
+        void visit(BlockType type, int turn, int x, int y, int z);
+    }
+
+    /** Goes over the visible blocks between two points and this much around them. */
+    static void blocks(ChunkStore chunks, double[] a, double[] b, double around, BlockVisitor visitor) {
         final int[] from = new int[3];
         final int[] to = new int[3];
         for (int axis = 0; axis < 3; axis++) {
@@ -64,7 +86,6 @@ final class HeadCheck {
             from[axis] = (int) Math.floor(Math.min(a[axis], b[axis]) - around) - 1;
             to[axis] = (int) Math.floor(Math.max(a[axis], b[axis]) + around) + 1;
         }
-        final List<double[]> boxes = new ArrayList<>();
         // Sections are 32 blocks a side; only look one up on entering it. Only
         // loaded ones are returned, so this never waits for a chunk.
         for (int sx = from[0] >> 5; sx <= to[0] >> 5; sx++) {
@@ -77,18 +98,16 @@ final class HeadCheck {
                     for (int x = Math.max(from[0], sx << 5); x <= Math.min(to[0], (sx << 5) + 31); x++) {
                         for (int y = Math.max(from[1], sy << 5); y <= Math.min(to[1], (sy << 5) + 31); y++) {
                             for (int z = Math.max(from[2], sz << 5); z <= Math.min(to[2], (sz << 5) + 31); z++) {
-                                addBlock(boxes, section, x, y, z, wanted);
+                                visitBlock(section, x, y, z, visitor);
                             }
                         }
                     }
                 }
             }
         }
-        return boxes;
     }
 
-    private static void addBlock(List<double[]> boxes, BlockSection section, int x, int y, int z,
-                                 Predicate<BlockType> wanted) {
+    private static void visitBlock(BlockSection section, int x, int y, int z, BlockVisitor visitor) {
         final int lx = x & 31, ly = y & 31, lz = z & 31;
         final int id = section.get(lx, ly, lz);
         if (id == BlockType.EMPTY_ID || id == BlockType.UNKNOWN_ID) return;
@@ -96,11 +115,16 @@ final class HeadCheck {
         if (section.getFiller(lx, ly, lz) != 0) return;
         final BlockType type = BlockType.getAssetMap().getAsset(id);
         // An invisible block has no inside to see and nothing to hold.
-        if (type == null || !wanted.test(type) || type.getDrawType() == DrawType.Empty) return;
-        final BlockBoundingBoxes hitbox = BlockBoundingBoxes.getAssetMap().getAsset(type.getHitboxTypeIndex());
-        if (hitbox == null) return;
-        final BlockBoundingBoxes.RotatedVariantBoxes turned = hitbox.get(section.getRotationIndex(lx, ly, lz));
-        if (turned == null) return;
+        if (type == null || type.getDrawType() == DrawType.Empty) return;
+        visitor.visit(type, section.getRotationIndex(lx, ly, lz), x, y, z);
+    }
+
+    /** A block's boxes of this hitbox type, in world coordinates. */
+    static List<double[]> boxesOf(int hitboxType, int turn, int x, int y, int z) {
+        final List<double[]> boxes = new ArrayList<>();
+        final BlockBoundingBoxes hitbox = BlockBoundingBoxes.getAssetMap().getAsset(hitboxType);
+        final BlockBoundingBoxes.RotatedVariantBoxes turned = hitbox != null ? hitbox.get(turn) : null;
+        if (turned == null) return boxes;
         // Stairs and the like are several boxes; the rest are just the one around them.
         final Box[] parts = turned.hasDetailBoxes() ? turned.getDetailBoxes() : new Box[] {turned.getBoundingBox()};
         for (Box box : parts) {
@@ -108,5 +132,6 @@ final class HeadCheck {
             boxes.add(new double[] {x + box.min.x, y + box.min.y, z + box.min.z,
                     x + box.max.x, y + box.max.y, z + box.max.z});
         }
+        return boxes;
     }
 }
