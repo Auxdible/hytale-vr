@@ -25,6 +25,9 @@
 #include "../src/core/hotbar_view.h"
 #include "../src/core/offhand.h"
 #include "../src/core/radial.h"
+#include "../src/core/first_steps.h"
+#include "../src/core/hytale_keys.h"
+#include "../src/core/talk_button.h"
 #include "../src/core/release.h"
 #include "../src/core/rowing.h"
 #include "../src/core/oar_mesh.h"
@@ -994,31 +997,91 @@ void test_plugin_release() {
     check(!read_plugin_release("HIT miss", release) && release == "kept", "other lines aren't it");
 }
 
-void test_ability4_binding() {
+void test_hytale_keys() {
     using namespace hvr;
     {
         std::string json = "{\"InputActions\": {\"ToggleVoiceChat\": {\"Name\": \"ToggleVoiceChat\", \"Id\": 50, "
                            "\"Bindings\": [{\"SourceType\": 0, \"Scancode\": 15}]}}, \"X\": 1}";
-        check(ability4_key(json) == 0, "no ability 4 key yet");
-        check(bind_ability4(json, 104) == 104, "ability 4 gets F13");
-        check(ability4_key(json) == 104, "and reads back");
-        check(json.find("\"Id\": 15") != std::string::npos && json.find("ToggleVoiceChat") != std::string::npos,
-              "keeps the other bindings");
+        check(!hytale_key(json, "Ability4ItemAction").changed, "no ability 4 key yet");
+        check(give_key(json, "Ability4ItemAction", kAbility4Id, 104), "ability 4 gets F13");
+        check(hytale_key(json, "Ability4ItemAction").key == 104, "and reads back");
+        check(json.find("\"Id\": 15") != std::string::npos && hytale_key(json, "ToggleVoiceChat").key == 15, "keeps the others");
         const std::string once = json;
-        check(bind_ability4(json, 104) == 104 && json == once, "binding again changes nothing");
-    }
-    {
-        std::string json = "{\"InputActions\": {\"Ability4ItemAction\": {\"Name\": \"Ability4ItemAction\", \"Id\": 15, "
-                           "\"Bindings\": [{\"SourceType\": 1, \"Scancode\": 3}, {\"SourceType\": 0, \"Scancode\": 10}]}}}";
-        check(bind_ability4(json, 104) == 10, "a key the player chose is kept");
+        check(!give_key(json, "Ability4ItemAction", kAbility4Id, 104) && json == once, "giving it again changes nothing");
+        check(!give_key(json, "ToggleVoiceChat", kToggleVoiceChatId, 106) && json == once, "a key the player chose is kept");
+        check(!give_key(json, "PushToTalk", kPushToTalkId, 0) && json == once, "and 0 gives none");
     }
     {
         std::string json = "{\"InputActions\": {}}";
-        check(bind_ability4(json, 104) == 104 && json.find("{}") == std::string::npos && json.back() == '}',
-              "binds into an empty list");
+        check(give_key(json, "PushToTalk", kPushToTalkId, 105) && json.find("{}") == std::string::npos && json.back() == '}',
+              "gives into an empty list");
         std::string bare = "{\"A\": 1}";
-        check(bind_ability4(bare, 104) == 104 && bare.find("\"InputActions\": {") == 1, "adds the list when missing");
+        check(give_key(bare, "PushToTalk", kPushToTalkId, 105) && bare.find("\"InputActions\": {") == 1, "adds the list when missing");
     }
+    const std::string json =
+        "{\"Jump\": 3, \"InputActions\": {"
+        "\"Jump\": {\"Name\": \"Jump\", \"Id\": 4, \"Bindings\": [{\"SourceType\": 1, \"Scancode\": 3}, {\"SourceType\": 0, \"Scancode\": 10}]},"
+        "\"Crouch\": {\"Name\": \"Crouch\", \"Id\": 5, \"Bindings\": [{\"SourceType\": 1, \"Button\": 4}]},"
+        "\"Chat\": {\"Name\": \"Chat\", \"Id\": 40, \"Bindings\": []},"
+        "\"OpenMap\": {\"Name\": \"OpenMap\", \"Id\": 53, \"Bindings\": [{\"SourceType\": 0, \"Scancode\": 17, \"RequiredModifiers\": 1}]},"
+        "\"HotbarSlot3\": {\"Name\": \"HotbarSlot3\", \"Id\": 23, \"Bindings\": [{\"SourceType\": 0, \"Scancode\": 58}]}}}";
+    const ChangedKeys keys = changed_keys(json);
+    Settings s;
+    s.key_sprint = 99;
+    keys.lay_over(s);
+    check(s.key_jump == 10, "jump is the key you gave it, past a mouse button");
+    check(s.key_slots[2] == 58 && s.key_slots[3] == 33, "and so is a hotbar slot, the others stay");
+    check(s.key_sprint == 99, "what Hytale doesn't list stays as the mod has it");
+    check(s.key_crouch == Settings{}.key_crouch && s.key_chat == Settings{}.key_chat && s.key_map == Settings{}.key_map &&
+              keys.no_key.size() == 3,
+          "a mouse button, nothing and Shift with a key can't be followed");
+    check(keys == changed_keys(json) && !(keys == ChangedKeys{}), "tells when it changed");
+    check(whole_json("{\"A\": 1}\r\n") && !whole_json("{\"A\": ") && !whole_json(""), "a file that's half written");
+}
+
+void test_talk_button() {
+    using namespace hvr;
+    const float dt = 0.011f;
+    TalkButton b;
+    check(!b.step(true, false, true, dt).recenter && b.step(false, false, true, dt).recenter, "a tap recenters as you let go");
+    bool talked = false;
+    for (int i = 0; i < 40; ++i) {
+        const TalkButton::Out out = b.step(true, false, true, dt);
+        check(!out.recenter, "held it doesn't");
+        talked = out.talk;
+    }
+    TalkButton::Out out = b.step(false, false, true, dt);
+    check(talked && !out.talk && !out.recenter, "it talks until you let go");
+    check(b.step(true, false, false, dt).recenter && !b.step(true, false, false, dt).recenter, "without talk a press recenters at once");
+    b.step(false, false, false, dt);
+    // Pressed with the grip, it picks a block; letting the grip go first changes nothing.
+    b.step(true, true, true, dt);
+    for (int i = 0; i < 40; ++i) check(!b.step(true, false, true, dt).talk, "the grip's click never talks");
+    check(!b.step(false, false, true, dt).recenter, "nor recenters");
+}
+
+void test_first_steps() {
+    using namespace hvr;
+    FirstSteps steps;
+    bool now[FirstSteps::kSteps] = {};
+    now[FirstSteps::Jump] = true;
+    check(!steps.step(now, false, 0.011f), "one thing done isn't all");
+    now[FirstSteps::Jump] = false;
+    steps.step(now, false, 0.011f);
+    auto lines = steps.lines(controller_names("oculus_touch", false, false), true);
+    check(lines.size() == FirstSteps::kSteps + 2 && lines[3].ink == PanelLine::Good && lines[1].ink != PanelLine::Good, "it stays ticked");
+    check(lines[7].count == "X" && lines.back().count == "B", "with the buttons' names");
+    const PanelSize size = panel_size(lines);
+    check(size.columns > 0 && !draw_panel(lines).rgba.empty(), "it can be drawn");
+    check(steps.step(now, true, 0.011f), "B closes it");
+    for (bool& it : now) it = true;
+    check(!steps.step(now, false, 0.011f), "it says all done");
+    check(steps.step(now, false, FirstSteps::kThanks), "and goes by itself");
+    check(std::string(controller_names("knuckles", false, false).back) == "Right B", "Index names");
+    check(std::string(controller_names("oculus_touch", true, false).move) == "Right stick", "sticks swapped");
+    check(std::string(controller_names("", false, true).hit) == "Left trigger", "left-handed");
+    for (const char* type : {"vive_controller", "knuckles", ""})
+        for (const PanelLine& l : steps.lines(controller_names(type, true, false), false)) check(!l.text.empty(), "each line says something");
 }
 
 void test_food_use() {
@@ -1861,7 +1924,9 @@ void test_radial() {
         const float at = 2 * 3.14159265f * static_cast<float>(i) / kRadialSlices;
         check(radial_slice(std::sin(at), std::cos(at), kRadialSlices, -1) == i, "each slice is where it's drawn");
     }
-    check(static_cast<int>(RadialAction::Command) == kRadialSlices - 1, "every action has a slice");
+    check(static_cast<int>(RadialAction::Inventory) == kRadialSlices - 1, "every action has a slice");
+    check(radial_slices(kRadialUsual).size() == 9 && radial_slices(kRadialUsual).back() == RadialAction::Emotes, "the usual ones");
+    check(radial_slices(1 << 3 | 1 << 11).back() == RadialAction::Inventory, "or the ones you choose");
     {
         const float edge = 3.14159265f / kRadialSlices + 0.05f;  // just past the first slice's edge
         check(radial_slice(std::sin(edge), std::cos(edge), kRadialSlices, -1) == 1, "past the edge is the next slice");
@@ -3477,6 +3542,71 @@ void test_pack_pages() {
     check(!draw_sign("MORE 2/24", SignLook::Over).rgba.empty(), "signs have a picture");
 }
 
+// A chest over the bag, and looking for something by name.
+void test_pack_chest() {
+    using namespace hvr;
+    Backpack pack = filled_pack();
+    int id = 20;
+    Backpack::Hand hands[2];
+    const auto step = [&](Vec3 tip, bool grip, bool trigger) {
+        hands[1] = {true, grip, trigger, tip};
+        Backpack::Out out = pack.step(hands, id, 0.011f);
+        for (const Backpack::Ask& a : out.asks) id = a.id;
+        return out;
+    };
+    const auto sign = [&](int which) -> const ShelfSign* {
+        for (const ShelfSign& s : pack.signs)
+            if (s.id == which) return &s;
+        return nullptr;
+    };
+    const auto press = [&](int which) {
+        const Vec3 at = sign(which)->at;
+        step(at, false, false);
+        const Backpack::Out out = step(at, true, false);
+        step(at, false, false);
+        return out;
+    };
+    const auto clear = [&] {
+        for (size_t i = 0; i < pack.signs.size(); ++i)
+            if (sign_at(pack.signs, pack.signs[i].at) != static_cast<int>(i)) return false;
+        for (const Pocket& p : pack.pockets)
+            if (sign_at(pack.signs, p.at) >= 0) return false;
+        return true;
+    };
+    check(!pack.chest_open() && !pack.find({kPackChest, 0}), "no chest");
+    for (const int slots : {18, 54}) {
+        check(pack.take("PACK shape 9 36 9 4 4 2 " + std::to_string(slots)), "one opens");
+        check(pack.chest_open() && pack.find({kPackChest, slots - 1}) && !pack.find({kPackUpgrade, 0}), "over the bag, where the upgrade was");
+        check(clear() && pack.high() < 0.95f, "its signs and pockets keep apart, in reach");
+    }
+    check(pack.take("PACK slot 1 0 1 5 100 -1 Oak Log") && pack.find({kPackChest, 0})->item.count == 5, "with what's in it");
+    const Vec3 logs = pack.find({kPackChest, 0})->at;
+    step(logs, false, false), step(logs, false, true);
+    Backpack::Out out = step(logs, false, false);
+    check(out.asks.size() == 1 && out.asks[0].text == "quick 1 0 1", "a tap sends it across");
+    check(sign(kSignActions + 5) && sign(kSignActions + 7) && sign(kSignActions + 8) && !sign(kSignActions + 1), "the chest's buttons");
+    press(kSignSwap);
+    check(pack.find({kPackUpgrade, 0}) && !pack.find({kPackChest, 0}) && clear(), "a sign shows the upgrade instead");
+    press(kSignSwap);
+    check(pack.find({kPackChest, 0}) != nullptr, "and the chest again");
+    check(pack.take("PACK shape 9 36 9 4 4 2 0") && !pack.chest_open() && pack.find({kPackUpgrade, 0}), "until it shuts");
+
+    out = press(kSignFind);
+    check(out.find && out.asks.empty(), "SEARCH asks for words");
+    std::vector<Backpack::Ask> asks;
+    pack.find("Oak l", id, asks);
+    check(asks.size() == 1 && asks[0].text.rfind("find ", 0) == 0, "the plugin hears them");
+    check(pack.found("Oak Log") && pack.found("Dark Oak Leaves") && !pack.found("Iron Sword"), "each word counts");
+    check(clear(), "the sign with the words fits");
+    asks.clear();
+    pack.find("Oak l", id, asks);
+    check(asks.empty(), "and only when they change");
+    pack.find(std::string(kFindMost, 'w'), id, asks);
+    check(clear(), "also the longest");
+    out = press(kSignFind);
+    check(!out.find && out.asks.size() == 1 && pack.search.empty() && pack.found("Iron Sword"), "pressed again, it's cleared");
+}
+
 void test_backpack() {
     using namespace hvr;
     Backpack pack = filled_pack();
@@ -3910,6 +4040,7 @@ int main() {
     test_interactions();
     test_backpack();
     test_pack_pages();
+    test_pack_chest();
     test_body_grab();
     test_guard();
     test_strings();
@@ -3946,7 +4077,9 @@ int main() {
     test_hands_on();
     test_held_moves();
     test_plugin_release();
-    test_ability4_binding();
+    test_hytale_keys();
+    test_talk_button();
+    test_first_steps();
     test_stereo_math();
     test_view_cover();
     test_screen_placement_and_hits();

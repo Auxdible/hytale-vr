@@ -4,8 +4,8 @@ Play Hytale in a SteamVR headset. Hytale VR loads inside Hytale itself, the way
 shader mods do, and adds an in-game VR menu.
 
 You need Windows, Hytale, SteamVR and a headset that works with it. Touch and Index
-controllers have every control; Vive wands are short of buttons (see
-[known issues](CHANGELOG.md)).
+controllers have a button for everything; on Vive wands some share the trackpads (see
+[Controls](#controls)).
 
 Hytale VR is a fan project. Hypixel Studios doesn't make or support it, and doesn't
 support mods of Hytale's client at all, so an update of Hytale can break it, and you
@@ -121,10 +121,13 @@ puts it back.
 | X (hold) | Hytale's own inventory screen |
 | In the backpack: grip | Take a whole stack out; let go at another pocket to put it there or swap, away from the pack to throw it out |
 | In the backpack: trigger | Hold it to take half of a stack; a quick pull sends the stack to the hotbar or back, or puts armor on you. While you carry something, the other button puts one down |
-| In the backpack: a sign (BAG, CRAFTING, MEMORIES, ALL ITEMS, SORT BAG, CLOSE...) | Touch it and squeeze either button. In Crafting, touching a recipe shows what it takes and the trigger makes it, over and over while held. All Items is Creative's library: trigger for one, grip for a stack |
+| In the backpack: a sign (BAG, CRAFTING, MEMORIES, ALL ITEMS, SEARCH, SORT BAG, CLOSE...) | Touch it and squeeze either button. In Crafting, touching a recipe shows what it takes and the trigger makes it, over and over while held. All Items is Creative's library: trigger for one, grip for a stack |
+| In the backpack: SEARCH | Type part of a name on SteamVR's keyboard. In the bag everything else dims; Crafting, Memories and All Items show only what matches. CLEAR ends it |
+| Open a chest | Its slots stand over your bag's, and your hands move things between them. A quick pull of the trigger sends a stack across, and signs sort the chest, take all or put all. X or B closes it |
 | In the backpack: grip on the bag itself | Move the pack |
 | Y (tap) | VR menu |
-| Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, off hand, creative tools, or a command |
+| Y (hold), right stick toward an action, let go of Y | Chat, map, player list, drop item, off hand, creative tools, a command, voice chat on or off, or emotes. "Choose the actions" (Controls tab) adds game mode, screenshot and inventory, or takes some away |
+| Emotes: laser + trigger | Pick one from Hytale's wheel; B closes it |
 | Left grip | Crouch (or crouch for real) |
 | Either grip, with that hand on a block | Hold on and pull yourself along; let go while pulling to leap. Pull up until you look over a ledge, and you get up on it, also when you let go there |
 | In water, pull your hands back or down | Swim where you look, or up |
@@ -165,7 +168,8 @@ puts it back.
 | Raise a spyglass to your eye | Look through it (zooms, and reveals map markers) |
 | Touch the hotbar | Pick that slot. The off hand's slot at the left only shows what's in it; hold Y to change that. Does nothing while both hands hold a weapon or a bow's string, and it's hidden while the VR menu is open |
 | Off hand items: push the right stick toward one, let the stick go | Take it out, or "Nothing" to put it away. Y or B closes |
-| Right stick click | Recenter |
+| Right stick click (tap) | Recenter |
+| Right stick click (hold) | Talk to other players (Hytale's Push to Talk), until you let go |
 
 Your gear hangs on your body, where you can see it: your sword at your left side,
 a tool at your right one, and your bow, gun or staff on your back with its end
@@ -215,14 +219,29 @@ With "Swap the sticks" (Controls tab), the left and right stick trade places in
 this list, clicks and the right grip's pick and rotate included. "Left-handed"
 swaps the triggers, laser and item hand.
 
-Bindings can be changed in SteamVR's controller settings. The ability keys
-follow Hytale's defaults (Q, E, R; Rotate Block is R too). Hytale has no
-keyboard key for Ability 4 (the crossbow's manual reload), so Hytale VR binds
-it to F13 in Hytale's settings (from the next time Hytale starts). If you've
-bound Ability 4 to a key yourself, that key is used instead. Walking slowly
-holds Hytale's Walk key, Left Alt: if you bound Walk to another key, set
-`key_walk` in `settings.ini` to its SDL scancode (0 for none), and keep Walk
-Behavior on Hold in Hytale's controls. Switching your other hand's item goes
+On Vive wands the menu buttons are Y (left) and B (right). Clicking the lower part
+of the left trackpad is X and the rest of it sprints; the lower part of the right
+one is the stick's click and the rest is A.
+
+Your first world greets you with a list of the main controls, ticked off as you try
+them. B closes it for good; the Controls tab can show it again.
+
+Bindings can be changed in SteamVR's controller settings. The controllers press
+the keys you've set in Hytale's own controls, also when you change them while
+playing. A control needs a plain keyboard key for that: one with only a mouse
+button, or a key together with Ctrl, Shift or Alt, keeps the key from
+`settings.ini` (the `key_` lines, SDL scancodes).
+
+Hytale has no keyboard key for Ability 4 (the crossbow's manual reload), so Hytale
+VR binds it to F13 in Hytale's settings, from the next time Hytale starts. It gives
+Push to Talk F14 and Toggle Voice Chat F15 in the same way, in place of the key
+Hytale gave them. If you've set a key for one of these yourself, that one stays.
+`key_talk = 0` and `key_voice = 0` leave them alone, and uninstalling puts them back.
+Talking needs Hytale's voice chat on, and set to Push to Talk; its Voice Activity
+mode needs no button.
+
+Walking slowly holds Hytale's Walk key: keep Walk Behavior on Hold in Hytale's
+controls. Switching your other hand's item goes
 through the server plugin. On a server without it, it taps Z (`key_offhand`) with
 Hytale's Utility Quick Swap, which Install.bat turns on. While you ride a boat or mount, the left stick steers it as it is
 (A and D turn) instead of walking where you look.

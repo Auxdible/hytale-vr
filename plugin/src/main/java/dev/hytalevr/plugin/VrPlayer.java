@@ -10,7 +10,8 @@ final class VrPlayer {
     final QuickBow quickBow = new QuickBow();
     final Strikes strikes = new Strikes();
     final AnvilCraft anvil = new AnvilCraft();
-    final Backpack backpack = new Backpack();
+    final ChestWatch chest = new ChestWatch();
+    final Backpack backpack = new Backpack(chest);
     final BodyPoser body = new BodyPoser();
     final BoatOars oars = new BoatOars();
     final StepGuard steps = new StepGuard();

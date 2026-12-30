@@ -467,8 +467,25 @@ void tab_controls(Settings& s) {
         app::set_menu_open(false);
     }
     changed |= ImGui::Checkbox("Hold Y for more actions", &s.radial_menu);
-    hint("Chat, commands, map, player list, drop, off hand item and creative tools: hold Y, push the right stick toward one, let go "
-         "of Y. A tap of Y still opens this menu.");
+    hint("Hold Y, push the right stick toward an action, let go of Y. A tap of Y still opens this menu.");
+    if (s.radial_menu && ImGui::TreeNode("Choose the actions")) {
+        for (int i = 0; i < kRadialSlices; ++i) {
+            std::string label = kRadialLabels[i];
+            std::replace(label.begin(), label.end(), '\n', ' ');
+            const int without = s.radial_shown & ~(1 << i);
+            bool shown = without != s.radial_shown;
+            if (i % 3) ImGui::SameLine(static_cast<float>(i % 3) * 150 * g_scale);
+            // A menu of one would leave nothing to choose.
+            ImGui::BeginDisabled(shown && radial_slices(without).size() < 2);
+            if (ImGui::Checkbox(label.c_str(), &shown)) s.radial_shown = shown ? s.radial_shown | 1 << i : without, changed = true;
+            ImGui::EndDisabled();
+        }
+        hint("Emotes opens Hytale's wheel: point at one with the laser and click it, or press B to close it.");
+        ImGui::TreePop();
+    }
+    changed |= ImGui::Checkbox("Hold the turning stick's click to talk", &s.talk_button);
+    hint("Hytale's push to talk; a tap still recenters. Hytale's voice chat has to be on, and set to Push to Talk. "
+         "Hytale VR gives it F14, and Toggle Voice Chat F15, from Hytale's next start, unless you chose keys for them in Hytale.");
     changed |= slider("Look speed", &s.look_speed, 100.0f, 4000.0f, "%.0f");
     changed |= slider("Stick deadzone", &s.deadzone, 0.0f, 0.6f, "%.2f");
     changed |= slider("Vibration strength", &s.haptics, 0.0f, 1.5f, "%.2f");
@@ -477,7 +494,11 @@ void tab_controls(Settings& s) {
         changed |= ImGui::Checkbox("Buzz when you take damage", &s.damage_buzz);
         hint("Both controllers, harder for a bigger hit. Needs the server plugin from the same build.");
     }
+    ImGui::BeginDisabled(s.first_steps);
+    if (ImGui::Button("Show the first steps again")) s.first_steps = changed = true;
+    ImGui::EndDisabled();
     if (changed) app::settings_changed();
+    hint("Keys you change in Hytale's own controls are followed here, as long as each has a plain keyboard key.");
     ImGui::Spacing();
     const bool swap = s.swap_sticks;
     const char* rows[][2] = {
@@ -505,7 +526,9 @@ void tab_controls(Settings& s) {
          "Next item in your other hand (shield, torch)"},
         {swap ? "Right grip + right stick click" : "Right grip + left stick click", "Chat, with the keyboard"},
         {swap ? "Left stick up / down" : "Right stick up / down", "Previous or next hotbar slot"},
-        {swap ? "Left stick click" : "Right stick click", "Recenter"},
+        {swap ? "Left stick click" : "Right stick click", s.talk_button ? "Tap: recenter. Hold: talk to other players" : "Recenter"},
+        {"On Vive wands", "The menu buttons are Y and B. Click the left trackpad's lower part for X, elsewhere to sprint; the right "
+                          "one's lower part to recenter or talk, elsewhere for A"},
     };
     if (ImGui::BeginTable("controls", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
         ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthFixed, 170 * g_scale);

@@ -4,7 +4,8 @@
 // makes the moves; this decides where the pockets are and what your hands are
 // doing there. Signs along its front turn it to the rest of Hytale's inventory
 // screen, on a shelf where the bag's rows were: what you can make by hand, your
-// memories and, in Creative, every item. Platform-free.
+// memories and, in Creative, every item. A chest you open stands over the bag's
+// rows, and a search dims or leaves out what doesn't have the words. Platform-free.
 //
 // Places here are in the pack's own frame, in meters: the origin at the middle
 // of the hotbar's row, over the mouth of the bag, +y up, +z toward you.
@@ -25,7 +26,7 @@
 namespace hvr {
 
 // Hytale's numbers for the parts of an inventory.
-constexpr int kPackHotbar = -1, kPackBag = -2, kPackArmor = -3, kPackOffhand = -5, kPackUpgrade = -9;
+constexpr int kPackHotbar = -1, kPackBag = -2, kPackArmor = -3, kPackOffhand = -5, kPackUpgrade = -9, kPackChest = 1;
 constexpr int kPackShelf = 100;  // ours: a thing on the shelf, not a slot
 
 // What the pack is turned to, the plugin's numbers.
@@ -33,7 +34,8 @@ enum PackPage { kBagPage, kCraftPage, kMemoriesPage, kItemsPage, kPackPages };
 constexpr int kShelfWide = 6, kShelfRows = 5;  // the plugin sends pages of this many
 
 // The numbers of the signs: the pages from 0, then these.
-constexpr int kSignBack = 10, kSignMore = 11, kSignClose = 12, kSignTabs = 100, kSignActions = 200;
+constexpr size_t kFindMost = 24;  // letters in a search
+constexpr int kSignBack = 10, kSignMore = 11, kSignClose = 12, kSignSwap = 13, kSignFind = 14, kSignTabs = 100, kSignActions = 200;
 
 struct PackPlace {
     int section = 0, slot = -1;
@@ -94,6 +96,7 @@ public:
         bool over[2] = {}, took[2] = {}, put[2] = {}, back[2] = {}, refused[2] = {}, threw[2] = {};
         bool grabbed_bag[2] = {}, pressed[2] = {};
         bool close = false;
+        bool find = false;  // the sign to search was pressed: ask for words
     };
 
     std::vector<Pocket> pockets;
@@ -111,6 +114,28 @@ public:
     int over[2] = {-1, -1};            // the pocket each hand is at
     bool holding_bag[2] = {};
     uint64_t layout = 0;               // changes with where the pockets are
+    std::string search;                // only what has these words in its name
+
+    // While words are typed, and with "" to see everything again. What the
+    // plugin has to be told of it goes in asks.
+    void find(const std::string& words, int& next_id, std::vector<Ask>& asks) {
+        const std::string before = search;
+        search = words.substr(0, std::min(words.size(), kFindMost));
+        if (search == before) return;
+        lay_out();
+        asks.push_back({++next_id, "find " + search});
+    }
+    // Whether a name has every word that's looked for, in any order.
+    bool found(const std::string& name) const {
+        const std::string in = lower_case(name), words = lower_case(search);
+        for (size_t from = 0; from < words.size();) {
+            const size_t to = std::min(words.find(' ', from), words.size());
+            if (in.find(words.substr(from, to - from)) == std::string::npos) return false;
+            from = to + 1;
+        }
+        return true;
+    }
+    bool chest_open() const { return chest_ > 0; }
 
     float size() const { return size_; }
     void set_size(float size) {
@@ -150,11 +175,13 @@ public:
             if (v[0] != pages_) pages_ = v[0], lay_out();
         } else if (shelf.take(rest)) {
             if (line == "PACK shown") lay_out();
-        } else if (std::sscanf(rest, "shape %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) {
+        } else if (std::sscanf(rest, "shape %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) >= 6) {
             for (int i = 0; i < 5; ++i) v[i] = std::clamp(v[i], 0, 90);
+            v[6] = std::clamp(v[6], 0, 90);
             active = v[5];
-            const bool same = std::equal(v, v + 5, counts_);
+            const bool same = std::equal(v, v + 5, counts_) && v[6] == chest_;
             std::copy(v, v + 5, counts_);
+            chest_ = v[6];
             if (!same || pockets.empty()) lay_out();
             known = true;
         } else if (std::sscanf(rest, "slot %d %d %d%n", &v[0], &v[1], &v[2], &used) == 3) {
@@ -253,6 +280,9 @@ public:
         const auto it = looks.find(key);
         return it != looks.end() ? it->second : "";
     }
+
+    // What's held down now does nothing until it's let go and pressed again.
+    void wait_for_buttons() { was_[0][0] = was_[0][1] = was_[1][0] = was_[1][1] = true; }
 
     // Lets go of everything, back where it came from.
     void let_go() {
@@ -417,6 +447,9 @@ private:
         else if (id == kSignBack) turn_to(shelf.which, shelf.tab, (shelf.page + shelf.pages - 1) % shelf.pages);
         else if (id == kSignMore) turn_to(shelf.which, shelf.tab, (shelf.page + 1) % shelf.pages);
         else if (id == kSignClose) out.close = true;
+        else if (id == kSignSwap) show_upgrade_ = !show_upgrade_, lay_out();
+        else if (id == kSignFind && search.empty()) out.find = true;
+        else if (id == kSignFind) find("", next_id, out.asks);
         else if (id != shelf.which) turn_to(id, 0, 0);
     }
 
@@ -500,12 +533,12 @@ private:
         };
         const float sign_high = 0.027f * size_;
         // Rows of signs from here up, the first on top.
-        const auto sign_block = [&](int first, const std::vector<std::string>& texts, int on) {
+        const auto sign_block = [&](const std::vector<int>& ids, const std::vector<std::string>& texts, int on) {
             const std::vector<SignSpot> spots = sign_rows(texts, sign_high, 9 * pitch);
             for (int r = spots.empty() ? -1 : spots.back().row; r >= 0; --r) {
                 for (size_t i = 0; i < spots.size(); ++i)
                     if (spots[i].row == r)
-                        sign(first + static_cast<int>(i), texts[i], spots[i].x, spots[i].wide, spots[i].high, static_cast<int>(i) == on);
+                        sign(ids[i], texts[i], spots[i].x, spots[i].wide, spots[i].high, static_cast<int>(i) == on);
                 high_ = row.y;
                 row = row + Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.44f * pitch);
             }
@@ -517,12 +550,14 @@ private:
             std::vector<int> ids;
             for (int i = 0; i < kPackPages; ++i)
                 if (pages_ > 1 && (pages_ >> i & 1)) texts.push_back(kNames[i]), ids.push_back(i);
+            texts.push_back(search.empty() ? "SEARCH" : "CLEAR \"" + upper_case(search) + "\""), ids.push_back(kSignFind);
             texts.push_back("CLOSE"), ids.push_back(kSignClose);
             const std::vector<SignSpot> spots = sign_rows(texts, 1.1f * sign_high, 9 * pitch, "B");
             const Vec3 hotbar_row = row;
             row = row - Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.95f * pitch);
             for (size_t i = 0; i < texts.size(); ++i)
-                sign(ids[i], texts[i], spots[i].x, spots[i].wide, spots[i].high, ids[i] == shelf.which);
+                sign(ids[i], texts[i], spots[i].x, spots[i].wide, spots[i].high,
+                     ids[i] == shelf.which || (ids[i] == kSignFind && !search.empty()));
             signs.back().key = "B";
             row = hotbar_row;
         }
@@ -548,8 +583,9 @@ private:
                 up(r > 0 ? 1.0f : 0.9f);
             }
             std::vector<std::string> tabs;
-            for (const std::string& tab : shelf.tabs) tabs.push_back(upper_case(tab));
-            sign_block(kSignTabs, tabs, shelf.tab);
+            std::vector<int> ids;
+            for (const std::string& tab : shelf.tabs) ids.push_back(kSignTabs + static_cast<int>(tabs.size())), tabs.push_back(upper_case(tab));
+            sign_block(ids, tabs, shelf.tab);
             return;
         }
         up(1.3f);
@@ -562,22 +598,35 @@ private:
             high_ = row.y;
             up(r > 0 ? 1.0f : 1.3f);
         }
-        for (int r = (upgrade + wide - 1) / wide - 1; r >= 0; --r) {
-            across(kPackUpgrade, r * wide, upgrade, wide);
+        // A chest stands over the bag, in place of the upgrade; a sign puts that there instead.
+        const bool chest = chest_ > 0 && !(show_upgrade_ && upgrade > 0);
+        const int over_bag = chest ? chest_ : upgrade;
+        for (int r = (over_bag + wide - 1) / wide - 1; r >= 0; --r) {
+            across(chest ? kPackChest : kPackUpgrade, r * wide, over_bag, wide);
             high_ = row.y;
             up(1.0f);
         }
         row = row - Vec3{0, std::cos(lean()), -std::sin(lean())} * (0.2f * pitch);
-        // Hytale's own buttons for its bag and the upgrade; the numbers are the plugin's.
-        if (storage > 0)
-            sign_block(kSignActions, upgrade > 0 ? std::vector<std::string>{"SORT BAG", "SORT UPGRADE", "QUICK STACK", "PUT ALL", "TAKE ALL"}
-                                                 : std::vector<std::string>{"SORT BAG"}, -1);
+        // Hytale's own buttons for its bag, the upgrade and a chest; the numbers are the plugin's.
+        std::vector<std::string> texts;
+        std::vector<int> ids;
+        const auto button = [&](int what, const char* text) { ids.push_back(what), texts.push_back(text); };
+        if (storage > 0) button(kSignActions, "SORT BAG");
+        if (over_bag > 0) {
+            const int first = kSignActions + (chest ? 6 : 2);
+            button(kSignActions + (chest ? 5 : 1), chest ? "SORT CHEST" : "SORT UPGRADE");
+            button(first, "QUICK STACK"), button(first + 1, "PUT ALL"), button(first + 2, "TAKE ALL");
+        }
+        if (chest_ > 0 && upgrade > 0) button(kSignSwap, chest ? "SHOW UPGRADE" : "SHOW CHEST");
+        if (!texts.empty()) sign_block(ids, texts, -1);
         panel_at = row;
         panel_turn = rotation_x(-lean());
     }
 
     float size_ = 1, low_ = 0, high_ = 0;
     int counts_[5] = {};
+    int chest_ = 0;              // the open chest's slots
+    bool show_upgrade_ = false;  // and whether the upgrade shows in its place
     std::map<int, std::map<int, PackItem>> items_;  // by section and slot, on whichever page
     int opening_ = 0;
     int pages_ = 1;  // which pages there are, a bit for each

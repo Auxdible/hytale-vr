@@ -91,6 +91,9 @@ $vrValues['ThirdPersonCameraShakeIntensity'] = '0'
 $vrValues['SprintFovEffect'] = 'false'
 $vrValues['EnableUtilityQuickSwap'] = 'true'
 
+# The keys it gives controls you never changed (src/core/hytale_keys.h): F13 to F15.
+$vrKeys = [ordered]@{ Ability4ItemAction = 104; PushToTalk = 105; ToggleVoiceChat = 106 }
+
 $pattern = '"([^"]+)"(\s*:\s*)([^,}\]\s"]+)'
 
 function Find-HytaleSettings {
@@ -143,6 +146,13 @@ function Restore-HytaleSettings([string]$backupPath) {
         }
         return $m.Value
     })
+    # Keys it gave to controls that had none of yours. Without an entry Hytale uses its own again.
+    foreach ($action in $vrKeys.Keys) {
+        if ([IO.File]::ReadAllText($backupPath) -match "`"$action`"") { continue }
+        $entry = "`"$action`"\s*:\s*\{[^{}\[\]]*`"Bindings`"\s*:\s*\[\s*\{[^{}]*`"Scancode`"\s*:\s*$($vrKeys[$action])\b[^{}]*\}\s*\][^{}\[\]]*\}"
+        $without = [regex]::Replace($result, "$entry\s*,\s*|,\s*$entry|$entry", '')
+        if ($without -cne $result) { $restored.Add($action); $result = $without }
+    }
     if ($restored.Count -eq 0) { return }
     [IO.File]::WriteAllText($settings, $result, (New-Object System.Text.UTF8Encoding $false))
     Say "Put back your own Hytale settings: $(($restored | Select-Object -Unique) -join ', ')."

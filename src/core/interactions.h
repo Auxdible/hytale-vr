@@ -74,6 +74,10 @@ inline constexpr Interaction kInteractions[] = {
      "Tap X, or squeeze a grip at the small of your back. Grip takes things out, the trigger half of them. The signs "
      "on it are for crafting, memories and sorting. Hold X for Hytale's own inventory. Off, X always opens that one.",
      &Settings::backpack},
+    {"Items", "Go through chests by hand",
+     "A chest you open stands as rows over your backpack's, and your hands move things between them. A tap of the trigger "
+     "sends a stack across. Needs the backpack above. Off, chests open on Hytale's own screen.",
+     &Settings::chest_by_hand},
     {"Items", "Touch the hotbar to pick a slot",
      "With the hotbar on your other hand. Off, it only shows, and the stick switches items.",
      &Settings::touch_hotbar, nullptr, 0, false},

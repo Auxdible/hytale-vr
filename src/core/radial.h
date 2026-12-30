@@ -3,13 +3,26 @@
 #pragma once
 
 #include <cmath>
+#include <vector>
+
+#include "settings.h"
 
 namespace hvr {
 
 // The slices, clockwise from the top.
-enum class RadialAction { Chat, Map, Players, Drop, OffHand, Creative, Command };
-constexpr const char* kRadialLabels[] = {"Chat", "Map", "Players", "Drop item", "Off hand", "Creative\ntools", "Command"};
+// Which of them there are is the player's choice, a bit for each in
+// radial_shown; new ones go at the end.
+enum class RadialAction { Chat, Map, Players, Drop, OffHand, Creative, Command, Voice, Emotes, GameMode, Screenshot, Inventory };
+constexpr const char* kRadialLabels[] = {"Chat", "Map", "Players", "Drop item", "Off hand", "Creative\ntools", "Command",
+                                         "Voice\non or off", "Emotes", "Game\nmode", "Screenshot", "Inventory"};
 constexpr int kRadialSlices = sizeof(kRadialLabels) / sizeof(kRadialLabels[0]);
+
+inline std::vector<RadialAction> radial_slices(int shown) {
+    std::vector<RadialAction> out;
+    for (int i = 0; i < kRadialSlices; ++i)
+        if (shown >> i & 1) out.push_back(static_cast<RadialAction>(i));
+    return out;
+}
 
 // Which slice a stick push (x right, y up) points at. Once in a slice, the
 // push has to go a little past its edge to leave it.
@@ -50,7 +63,7 @@ struct RadialMenu {
 
     // allowed: the menu can open here; elsewhere the button acts as soon as
     // it's pressed. busy: a trigger is held, and opening would let it go.
-    Out step(bool allowed, bool busy, bool button, float x, float y, float dt) {
+    Out step(bool allowed, bool busy, bool button, float x, float y, float dt, int slices = kRadialSlices) {
         Out out;
         const bool pressed = button && !was_down;
         was_down = button;
@@ -84,7 +97,7 @@ struct RadialMenu {
                 return out;
             }
             if (push >= kPush) {
-                const int slice = radial_slice(x, y, kRadialSlices, hover);
+                const int slice = radial_slice(x, y, slices, hover);
                 out.moved = slice != hover;
                 hover = slice;
                 centered = 0;
