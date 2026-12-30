@@ -16,9 +16,15 @@ final class VrPlayer {
     final StepGuard steps = new StepGuard();
     final MoveHandler moves = new MoveHandler();
     final TeleportHandler teleports = new TeleportHandler();
+    private final ThrowPace swings = new ThrowPace();
 
     VrPlayer(PlayerRef ref) {
         this.ref = ref;
+    }
+
+    /** Whether a swing may hit now. */
+    synchronized boolean maySwing() {
+        return swings.takeSwing(System.nanoTime() * 1e-9);
     }
 
     /** Tells their mod something it didn't ask for. */

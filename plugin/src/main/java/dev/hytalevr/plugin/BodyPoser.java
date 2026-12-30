@@ -228,11 +228,11 @@ final class BodyPoser {
         show(player, store, time, true);
     }
 
-    private static AxisMapping axes(Ref<EntityStore> player, Store<EntityStore> store, BodyMessage body) {
+    private AxisMapping axes(Ref<EntityStore> player, Store<EntityStore> store, BodyMessage body) {
         final Transform look = TargetUtil.getLook(player, store);
         final Vector3d to = look != null ? look.getDirection() : null;
         final double[] serverLook = to != null ? RayMath.normalize(to.x, to.y, to.z) : null;
-        return serverLook != null ? HeadCheck.AXES.note(body.look(), serverLook) : null;
+        return serverLook != null ? HeadCheck.axes(posed).note(body.look(), serverLook) : null;
     }
 
     private static boolean asHytaleLays(Ref<EntityStore> player, Store<EntityStore> store) {

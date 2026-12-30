@@ -39,7 +39,7 @@ final class HandUse {
         if (look == null) return nothing;
         final Vector3d at = look.getPosition(), way = look.getDirection();
         final double[] serverLook = RayMath.normalize(way.x, way.y, way.z);
-        final AxisMapping axes = serverLook != null ? HeadCheck.AXES.note(message.look(), serverLook) : null;
+        final AxisMapping axes = serverLook != null ? HeadCheck.axes(playerRef).note(message.look(), serverLook) : null;
         if (axes == null) return nothing;
         final double[] eye = {at.x, at.y, at.z};
         int hands = 0;

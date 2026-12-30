@@ -165,8 +165,9 @@ void test_game_link() {
     room = 1 << 20;
     send(there);
     check(wire.empty(), "not to another connection");
+    link.before_send(here, [&] { return room; }, [](const uint8_t*, size_t) { return int64_t{-1}; });
     send(here);
-    check(wire == game_packet(219, std::string("\1\1\15") + "HytaleVR>A\nB\n"), "both lines in one packet");
+    check(wire == game_packet(219, std::string("\1\1\15") + "HytaleVR>A\nB\n"), "both lines in one packet, after a write that failed");
     send(here);
     check(wire.size() == 8 + 2 + 1 + 13, "once");
 

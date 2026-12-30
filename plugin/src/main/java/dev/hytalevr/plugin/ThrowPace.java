@@ -14,6 +14,14 @@ final class ThrowPace {
         return true;
     }
 
+    /**
+     * Takes a swing. Two arms and a trigger make 9 a second at most, and some may
+     * come at once after a lag. Only a changed mod sends more.
+     */
+    boolean takeSwing(double now) {
+        return take(now, 10, 0.1);
+    }
+
     /** Gives back a throw that didn't happen. */
     void giveBack() {
         left += 1;

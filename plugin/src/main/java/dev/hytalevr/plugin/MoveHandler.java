@@ -88,7 +88,7 @@ final class MoveHandler {
         }
         final Vector3d way = look.getDirection();
         final double[] serverLook = RayMath.normalize(way.x, way.y, way.z);
-        final AxisMapping axes = serverLook != null ? HeadCheck.AXES.note(message.look(), serverLook) : null;
+        final AxisMapping axes = serverLook != null ? HeadCheck.axes(playerRef).note(message.look(), serverLook) : null;
         if (axes == null) return stop(message, velocity);
 
         final Vector3d at = transform.getPosition(), eyeAt = look.getPosition();

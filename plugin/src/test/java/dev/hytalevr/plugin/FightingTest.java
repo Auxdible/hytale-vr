@@ -107,6 +107,16 @@ class FightingTest {
     }
 
     @Test
+    void swingsAsFastAsArmsCanAndNoFaster() {
+        final ThrowPace swings = new ThrowPace();
+        int hits = 0;
+        // Both arms and a trigger, as fast as the mod sends them.
+        for (int i = 0; i < 90; i++) assertTrue(swings.takeSwing(i / 9.0));
+        for (int i = 0; i < 1000; i++) if (swings.takeSwing(20 + i / 1000.0)) hits++;
+        assertTrue(hits <= 20, "a thousand in a second");
+    }
+
+    @Test
     void throwsComeBackOverTime() {
         final ThrowPace bombs = new ThrowPace();
         assertTrue(bombs.take(10, 1, 1));

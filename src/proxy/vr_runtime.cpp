@@ -355,7 +355,7 @@ Vec3 g_hand_velocity[2];      // meters per second, standing space, this frame
 // The Hytale VR server plugin, when it's installed on the world you're in. It
 // lands swings where your hand is, without Hytale's click and swing animation.
 PluginBridge& plugin() {
-    static PluginBridge* bridge = new PluginBridge("hytale-vr", 4 * 1024 * 1024);  // never torn down inside DllMain
+    static PluginBridge* bridge = new PluginBridge("hytale-vr", 4 * 1024 * 1024, &net::link());  // never torn down inside DllMain
     return *bridge;
 }
 std::atomic<bool> g_plugin_connected{false};

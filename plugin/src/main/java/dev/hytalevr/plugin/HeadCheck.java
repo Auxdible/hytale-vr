@@ -15,16 +15,24 @@ import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.TargetUtil;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import org.joml.Vector3d;
 
 /** Finds the solid blocks around a VR player's head, to fade the view when it goes into one. */
 final class HeadCheck {
-    /** How the client's axes map to the server's, learned from every AIM and HEAD. */
-    static final AxisMemory AXES = new AxisMemory();
+    /** By player, so that a guest whose look lags behind can't turn anyone else's hands around. */
+    private static final Map<PlayerRef, AxisMemory> AXES = Collections.synchronizedMap(new WeakHashMap<>());
 
     private HeadCheck() {}
+
+    /** How this player's client's axes map to the server's, learned from every look their mod sends. */
+    static AxisMemory axes(PlayerRef player) {
+        return AXES.computeIfAbsent(player, any -> new AxisMemory());
+    }
 
     /** Must run on the player's world thread. Returns "clear", "near" or "block". */
     static String check(PlayerRef playerRef, World world, HeadMessage message) {
@@ -37,7 +45,7 @@ final class HeadCheck {
         final Vector3d direction = look.getDirection();
         final double[] serverLook = RayMath.normalize(direction.x, direction.y, direction.z);
         if (serverLook == null) return "clear";
-        final AxisMapping mapping = AXES.note(message.look(), serverLook);
+        final AxisMapping mapping = axes(playerRef).note(message.look(), serverLook);
         if (mapping == null) return "clear";
         final double[] eye = {position.x, position.y, position.z};
         final double[] offset = mapping.apply(message.offset());

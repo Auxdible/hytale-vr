@@ -128,7 +128,7 @@ final class AnvilCraft {
         switch (message.step()) {
             case LOOK -> {
                 final double[] serverLook = RayMath.normalize(way.x, way.y, way.z);
-                final AxisMapping axes = serverLook != null ? HeadCheck.AXES.note(message.look(), serverLook) : null;
+                final AxisMapping axes = serverLook != null ? HeadCheck.axes(playerRef).note(message.look(), serverLook) : null;
                 if (axes != null) send.accept("ANVIL " + message.id() + where(site, eye, axes, player, store));
                 if (work != null && work.load != null) work.load.refresh(playerRef, player, store, send);
             }

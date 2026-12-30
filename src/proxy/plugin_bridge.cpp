@@ -142,8 +142,8 @@ std::vector<std::string> take_lines(std::string& buffer) {
     return lines;
 }
 
-PluginBridge::PluginBridge(std::string role, size_t max_inbox)
-    : socket_(static_cast<uintptr_t>(INVALID_SOCKET)), role_(std::move(role)), max_inbox_(max_inbox) {
+PluginBridge::PluginBridge(std::string role, size_t max_inbox, GameLink* game)
+    : game_(game), socket_(static_cast<uintptr_t>(INVALID_SOCKET)), role_(std::move(role)), max_inbox_(max_inbox) {
     WSADATA data{};
     winsock_ready_ = WSAStartup(MAKEWORD(2, 2), &data) == 0;
 }

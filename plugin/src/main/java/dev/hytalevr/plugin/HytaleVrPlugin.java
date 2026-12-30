@@ -444,6 +444,10 @@ public final class HytaleVrPlugin extends JavaPlugin {
                 client.send("HIT noplayer");
                 return;
             }
+            if (!vr.maySwing()) {
+                client.send("HIT miss");
+                return;
+            }
             world.execute(() -> {
                 String result;
                 try {

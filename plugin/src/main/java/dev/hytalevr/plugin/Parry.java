@@ -73,7 +73,7 @@ final class Parry extends DamageEventSystem {
         final Transform look = TargetUtil.getLook(player, world.getEntityStore().getStore());
         if (look == null) return;
         final Vector3d eye = look.getPosition(), facing = look.getDirection();
-        final AxisMapping mapping = SwingHandler.axes(message.look(), RayMath.normalize(facing.x, facing.y, facing.z));
+        final AxisMapping mapping = SwingHandler.axes(playerRef, message.look(), RayMath.normalize(facing.x, facing.y, facing.z));
         if (mapping == null) return;
         final double[] offset = mapping.apply(message.origin());
         final Guard guard = GUARDS.computeIfAbsent(playerRef.getUuid(), id -> new Guard());

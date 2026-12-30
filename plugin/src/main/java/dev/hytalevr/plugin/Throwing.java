@@ -187,7 +187,7 @@ final class Throwing {
         if (look == null) return "nolook";
         if (store.getComponent(player, DeathComponent.getComponentType()) != null) return "none";
         final Vector3d eye = look.getPosition(), facing = look.getDirection();
-        final AxisMapping mapping = SwingHandler.axes(message.look(), RayMath.normalize(facing.x, facing.y, facing.z));
+        final AxisMapping mapping = SwingHandler.axes(playerRef, message.look(), RayMath.normalize(facing.x, facing.y, facing.z));
         if (mapping == null) return "axes";
         final ItemStack held = SwingHandler.heldItem(player, store);
         final Item item = held != null ? held.getItem() : null;

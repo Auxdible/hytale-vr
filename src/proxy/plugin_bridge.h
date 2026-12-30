@@ -80,7 +80,9 @@ std::vector<std::string> take_lines(std::string& buffer);
 // reconnects in the background, so callers just call it every tick and check connected().
 class PluginBridge {
 public:
-    explicit PluginBridge(std::string role = "hytale-vr", size_t max_inbox = 64 * 1024);
+    // Prefers game whenever its server has the plugin; it outlives the bridge. Null for only the
+    // plugin on this PC. It has no default, since without it nothing works in someone else's world.
+    PluginBridge(std::string role, size_t max_inbox, GameLink* game);
     ~PluginBridge();
     PluginBridge(const PluginBridge&) = delete;
     PluginBridge& operator=(const PluginBridge&) = delete;
@@ -90,8 +92,6 @@ public:
     bool connected() const { return remote_ || state_ == State::Ready; }
     // Whether the plugin is on another PC, where every line shares the way with the game.
     bool remote() const { return remote_; }
-    // Prefers this one whenever its server has the plugin. Outlives the bridge.
-    void set_game_link(GameLink* link) { game_ = link; }
     bool send_line(const std::string& line);
     void close();
     // Overrides the port; used by tests.
@@ -102,7 +102,7 @@ private:
     enum class State { Idle, Connecting, Ready };
     bool start_connect();
 
-    GameLink* game_ = nullptr;
+    GameLink* const game_;
     bool remote_ = false;
     int world_ = 0;  // which of the game's connections, 0 for none
     uintptr_t socket_;

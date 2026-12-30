@@ -2,6 +2,7 @@ package dev.hytalevr.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -89,5 +90,9 @@ class HeadSpaceTest {
         // The server's look lagging through one quick turn doesn't change it.
         assertEquals(AxisMapping.FLIP_Z, memory.note(client, client));
         assertEquals(AxisMapping.FLIP_Z, memory.note(client, server));
+        // Nor does a snap turn over a slow connection, but a wrong first answer doesn't stay for good.
+        for (int i = 0; i < 30; i++) assertEquals(AxisMapping.FLIP_Z, memory.note(client, client));
+        for (int i = 0; i < 30; i++) memory.note(client, client);
+        assertNotEquals(AxisMapping.FLIP_Z, memory.note(client, client));
     }
 }

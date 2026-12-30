@@ -51,7 +51,7 @@ final class Catching {
         final Transform look = TargetUtil.getLook(player, store);
         if (look == null) return "nolook";
         final Vector3d eye = look.getPosition(), facing = look.getDirection();
-        final AxisMapping mapping = SwingHandler.axes(message.look(), RayMath.normalize(facing.x, facing.y, facing.z));
+        final AxisMapping mapping = SwingHandler.axes(playerRef, message.look(), RayMath.normalize(facing.x, facing.y, facing.z));
         final UUIDComponent id = store.getComponent(player, UUIDComponent.getComponentType());
         if (mapping == null || id == null) return "axes";
         final double[] offset = mapping.apply(message.palm());

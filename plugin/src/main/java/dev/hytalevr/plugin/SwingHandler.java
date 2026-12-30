@@ -51,9 +51,9 @@ final class SwingHandler {
      * from this one. A wrong guess (looking straight down or along an axis)
      * would mirror the target and turn the client's camera away from it.
      */
-    static AxisMapping axes(double[] clientLook, double[] serverLook) {
+    static AxisMapping axes(PlayerRef player, double[] clientLook, double[] serverLook) {
         if (serverLook == null) return null;
-        final AxisMapping known = HeadCheck.AXES.note(clientLook, serverLook);
+        final AxisMapping known = HeadCheck.axes(player).note(clientLook, serverLook);
         return known != null ? known : AxisMapping.find(clientLook, serverLook);
     }
 
@@ -69,7 +69,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "nolook";
-        final AxisMapping mapping = axes(swing.look(), serverLook);
+        final AxisMapping mapping = axes(playerRef, swing.look(), serverLook);
         if (mapping == null) return "axes";
 
         final double[] offset = mapping.apply(swing.origin());
@@ -226,7 +226,7 @@ final class SwingHandler {
         final Vector3d serverLookVector = look.getDirection();
         final double[] serverLook = RayMath.normalize(serverLookVector.x, serverLookVector.y, serverLookVector.z);
         if (serverLook == null) return "none " + kind;
-        final AxisMapping mapping = axes(aim.look(), serverLook);
+        final AxisMapping mapping = axes(playerRef, aim.look(), serverLook);
         if (mapping == null) return "none " + kind;
         final double[] offset = mapping.apply(aim.origin());
         final double[] direction = mapping.apply(aim.direction());

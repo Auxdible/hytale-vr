@@ -177,10 +177,10 @@ public:
         // All of it or nothing, since Hytale writes right after it.
         if (room() < static_cast<int64_t>(packet.size())) return;
         const int64_t went = write(reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
+        if (went <= 0) return;  // nothing left yet, so it goes with the next one
         outbox_.clear();
-        if (went > 0)
-            found->second.out.feed(reinterpret_cast<const uint8_t*>(packet.data()), static_cast<size_t>(went),
-                                   [](const char*, size_t) {});
+        found->second.out.feed(reinterpret_cast<const uint8_t*>(packet.data()), static_cast<size_t>(went),
+                               [](const char*, size_t) {});
     }
 
     void closed(const void* connection) {
